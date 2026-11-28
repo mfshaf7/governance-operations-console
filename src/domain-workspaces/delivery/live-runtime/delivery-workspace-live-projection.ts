@@ -6,13 +6,7 @@ import type { DeliveryBackendStatus, DeliveryComponentType, DeliveryPackagePostu
 const postures: Record<DeliveryBackendStatus, DeliveryPackagePosture> = { new: "New", ready: "Ready", "in-progress": "In Progress", blocked: "Blocked", done: "Done", parked: "Deferred", retired: "Retired" };
 const componentTypes = new Set(["Epic", "Feature", "User story", "Defect", "Task", "PI Objective", "Milestone", "Risk"]);
 
-// These are routing/display projections, never work-start or completion authority.
-// No fixture, browser-local mutation, receipt, custody or eligibility is inferred.
-export function projectCanonicalDeliveryWorkspace(value: unknown, sourceRevision: string, observedAt: string): DeliveryReadModel {
-  const source = record(value);
-  if (source.workflow_id !== "delivery-initiatives" || record(source.project).identifier !== "workspace-delivery-art") invalid();
-  const initiatives = array(source.initiatives);
-  if (initiatives.length > 512) invalid();
+function deliveryArtTreeReader() {
   let nodeCount = 0;
   const seen = new Set<number>();
   function node(value: unknown, depth = 0): DeliveryArtNode {
@@ -43,6 +37,21 @@ export function projectCanonicalDeliveryWorkspace(value: unknown, sourceRevision
       tone: tone(backendStatus), children: array(item.children).map((child) => node(child, depth + 1)),
     };
   }
+  return node;
+}
+
+export function projectRecordedDeliveryArtTree(value: unknown): DeliveryArtNode {
+  return deliveryArtTreeReader()(value);
+}
+
+// These are routing/display projections, never work-start or completion authority.
+// No fixture, browser-local mutation, receipt, custody or eligibility is inferred.
+export function projectCanonicalDeliveryWorkspace(value: unknown, sourceRevision: string, observedAt: string): DeliveryReadModel {
+  const source = record(value);
+  if (source.workflow_id !== "delivery-initiatives" || record(source.project).identifier !== "workspace-delivery-art") invalid();
+  const initiatives = array(source.initiatives);
+  if (initiatives.length > 512) invalid();
+  const node = deliveryArtTreeReader();
   const roots: DeliveryArtNode[] = [];
   const selected: DeliveryReadModel["selected_packages"] = [];
   const packages: DeliveryReadModel["packages"] = initiatives.map((entry) => {

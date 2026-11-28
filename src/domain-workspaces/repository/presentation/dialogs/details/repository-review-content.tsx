@@ -43,9 +43,9 @@ export function RepositoryReviewContent({ repository, actions, onOpenGroup }: {
       <TerasPanelHeader kicker="Repository" title={repository.name} description={repository.purpose} />
       <TerasTrayStack topOffset="section">
         <TerasMetadataList items={[
-          { label: "GitHub repository", tone: sourceUrl ? "info" : "muted", value: sourceUrl
+          { label: "GitHub repository", tone: sourceUrl ? undefined : "muted", value: sourceUrl
             ? <a href={sourceUrl} target="_blank" rel="noopener noreferrer" title="Open repository in a new browser tab">
-                <u>{sourceUrl.replace("https://github.com/", "")}</u> ↗
+                {sourceUrl.replace("https://github.com/", "")} ↗
               </a>
             : "GitHub link unavailable" },
           { label: "Workspace repository", value: repository.owner },

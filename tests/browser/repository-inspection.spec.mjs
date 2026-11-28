@@ -1125,6 +1125,8 @@ test("Repository review leads with identity, separates current status and explai
  await expect(identity.getByText(result.request.provisioning.description,{exact:true})).toBeVisible();
  await expect(identity.getByText("Workspace repository",{exact:true})).toBeVisible();
  const link=identity.getByRole("link",{name:/^synthetic-workspace\/synthetic-source/});
+ await expect(link).toHaveCSS("color","rgb(255, 193, 90)");
+ await expect(link).toHaveCSS("text-decoration-line","underline");
  await expect(link).toHaveAttribute("href",result.provider_readback.canonical_url);
  await expect(link).toHaveAttribute("rel","noopener noreferrer");
  await expect(link).toHaveAttribute("target","_blank");

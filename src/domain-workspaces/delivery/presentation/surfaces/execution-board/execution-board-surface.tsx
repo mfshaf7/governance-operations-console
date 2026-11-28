@@ -93,6 +93,7 @@ import { useDeliveryChangeLiveRuntime } from "../../../live-runtime/use-delivery
 import { useDeliveryCloseoutLiveRuntime } from "../../../live-runtime/use-delivery-closeout-live-runtime.ts";
 import { DeliveryHistoryDialog,useDeliveryOwnerHistory } from "../../workflows/shared/history/delivery-history-dialog.tsx";
 import { deliveryPackageInspectionTree } from "../../../live-runtime/delivery-history-tree.ts";
+import { projectRecordedDeliveryArtTree } from "../../../live-runtime/delivery-workspace-live-projection.ts";
 import {
   buildExecutionTreeChangePlan,
   createdWorkItemId,
@@ -264,9 +265,24 @@ export function DeliveryExecutionBoard({
   const selectedDetails = selectedPackage
     ? getPackageDetailsById(selectedPackage.delivery_package_id, model)
     : null;
-  const recordedTree = selectedPackage
+  const deliveryChangeRuntime = useDeliveryChangeLiveRuntime(
+    selectedPackage?.legacy_epic_id ?? null,
+  );
+  const historyProjection = readOnly && deliveryChangeRuntime.projectionStatus === "current"
+    ? deliveryChangeRuntime.projection : null;
+  const retainedTree = useMemo(() => {
+    if (!historyProjection || historyProjection.delivery_id !== selectedPackage?.delivery_package_id) return null;
+    const tree = historyProjection.package.execution_tree;
+    if (tree.id !== selectedPackage.legacy_epic_id || tree.record_ref !== selectedPackage.source_ref) return null;
+    try {
+      return projectRecordedDeliveryArtTree(tree);
+    } catch {
+      return null;
+    }
+  }, [historyProjection, selectedPackage]);
+  const recordedTree = retainedTree ?? (selectedPackage
     ? getPackageTree(selectedPackage.delivery_package_id, model)
-    : null;
+    : null);
   const timingPackageId = !readOnly && model.source_truth === "OpenProject-backed OOS" &&
     selectedPackage?.execution_navigation?.blocked_work_item_ids.length
     ? selectedPackage.delivery_package_id : null;
@@ -365,9 +381,6 @@ export function DeliveryExecutionBoard({
   const previousBoard = previousBoardIndex >= 0 ? boardHistory[previousBoardIndex] : undefined;
   const backLabel = previousBoard ? boardLocationLabel(previousBoard) : boardLevelLabels.execution;
 
-  const deliveryChangeRuntime = useDeliveryChangeLiveRuntime(
-    selectedPackage?.legacy_epic_id ?? null,
-  );
   const disconnectedPreview = model.source_truth === "mock" || deliveryChangeRuntime.mode === "disconnected-preview";
   const deliveryCloseoutRuntime = useDeliveryCloseoutLiveRuntime(
     !readOnly && closeoutOpen ? (selectedPackage?.legacy_epic_id ?? null) : null,
@@ -526,8 +539,9 @@ export function DeliveryExecutionBoard({
       ) ?? null
     : null;
   const selectedWorkItemId = selectedStartIntent?.target_work_item_id ?? null;
+  const viewingSavedSession = retainedSessionSnapshot?.projection?.state === "closed";
   const workSessionRuntime =
-    useDeliveryWorkSessionLiveRuntime(readOnly ? null : workSessionTarget?.workItemId ?? null, onCanonicalChanged, retainedSessionSnapshot);
+    useDeliveryWorkSessionLiveRuntime(readOnly && !viewingSavedSession ? null : workSessionTarget?.workItemId ?? null, readOnly ? undefined : onCanonicalChanged, retainedSessionSnapshot);
 
   const planRequirement = technicalPlanRequirement({deliveryId:selectedPackage?.legacy_epic_id ? `delivery-${selectedPackage.legacy_epic_id}` : "",projection:workSessionRuntime.projection,
     workItemId:workSessionTarget?.workItemId,available:model.source_truth === "OpenProject-backed OOS" && !workSessionRuntime.projectionError && workSessionRuntime.projectionStatus !== "offline"});
@@ -865,7 +879,8 @@ export function DeliveryExecutionBoard({
       return;
     }
     setRetainedSessionSnapshot(retained);
-    setWorkSessionTarget(directExecutionWorkSessionTarget(workItemId, model, selectedPackage));
+    const target = directExecutionWorkSessionTarget(workItemId, model, selectedPackage);
+    setWorkSessionTarget(readOnly ? { ...target, title: `${item.node.component_type} #${workItemId} · ${item.node.title}` } : target);
     setWorkSessionOpen(true);
   }
 
@@ -1221,8 +1236,8 @@ export function DeliveryExecutionBoard({
     : null;
 
   const inspectedWork = activeView === "work-board" ? selectedChild ?? shownFeature : null;
-  const retainedWorkSessionTarget = !readOnly && !disconnectedPreview && inspectedWork?.lane.status === "done" &&
-    !inspectedWork.sessionRecorded ? inspectedWork.node.legacy_work_package_id : null;
+  const retainedWorkSessionTarget = !disconnectedPreview && inspectedWork?.lane.status === "done" &&
+    (readOnly || !inspectedWork.sessionRecorded) ? inspectedWork.node.legacy_work_package_id : null;
   const retainedWorkSession = useRetainedWorkSessionRead(
     retainedWorkSessionTarget,
     selectedPackage?.delivery_package_id ?? null,
@@ -1364,8 +1379,9 @@ export function DeliveryExecutionBoard({
           submitting={actionSession.applying}
         />
       ) : null}
-      {!readOnly && workSessionTarget && workSessionOpen ? (
+      {(!readOnly || viewingSavedSession) && workSessionTarget && workSessionOpen ? (
         <ExecutionWorkSessionModal
+          inspectionOnly={readOnly}
           workRecords={new Map(executionWorkChoices(selectedTree ? [selectedTree] : [], "all")
             .filter(node => node.legacy_work_package_id !== null)
             .map(node => [`work-item-${node.legacy_work_package_id}`, { title: node.title, repository: node.owner_repo ?? null }]))}

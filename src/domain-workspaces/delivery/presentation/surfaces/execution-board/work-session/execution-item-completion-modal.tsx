@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { TerasActionButton, TerasActionRow, TerasDocument, TerasDraftCloseGuardDialog, TerasChoiceGroup, TerasFieldStack, TerasMetadataList, TerasModalShell, TerasNoteField, TerasPanel, TerasPanelHeader, TerasSelectField, TerasSignalItem, TerasList, TerasLoadingState, TerasTextField, TerasTechnicalDetails, TerasEmptyState } from "@/teras";
+import { TerasActionButton, TerasActionRow, TerasDocument, TerasDraftCloseGuardDialog, TerasChoiceGroup, TerasFieldStack, TerasMetadataList, TerasModalShell, TerasNoteField, TerasPanel, TerasPanelHeader, TerasReadoutField, TerasSelectField, TerasSignalItem, TerasList, TerasLoadingState, TerasTextField, TerasTechnicalDetails, TerasEmptyState } from "@/teras";
 import { assertCompletionContext, itemPiReview, type CompletedChildEvidence, type ItemPiReview, type ItemCompletionContext, type ItemCompletionEvidence } from "../../../../live-runtime/delivery-item-completion-contract.ts";
 import { completionEvidenceFromForm, type CompletionResult } from "../../../../work-model/execution/completion-evidence-form.ts";
 
@@ -209,8 +209,10 @@ export function ExecutionItemCompletionModal({ workItemId, onClose, onOpenSource
         detail={feature && complete ? `Feature #${workItemId} is done.` : context?.record_ref ?? "Read the original target."} tone="ok" /></TerasList> : null}
       {feature && complete ? <TerasPanel frame="padded" spacing="normal" treatment="neutral">
         <TerasPanelHeader kicker="Recorded result" title="Saved completion evidence" />
-        {savedOutcome && Object.keys(savedOutcome).length ? <TerasDocument ariaLabel="Saved completion evidence"
-          content={Object.entries(savedOutcome).map(([heading, value]) => `## ${heading}\n\n${value}`).join("\n\n")} />
+        {savedOutcome && Object.keys(savedOutcome).length ? <TerasReadoutField aria-label="Completion evidence text" fit="content" surface="field" value={
+          <TerasDocument ariaLabel="Saved completion evidence"
+            content={Object.entries(savedOutcome).map(([heading, value]) => `## ${heading}\n\n${value}`).join("\n\n")} />
+        } />
           : <TerasEmptyState>The Feature is done. Its saved completion evidence could not be read here.</TerasEmptyState>}
       </TerasPanel> : null}
       {context?.blocking_reasons.length ? <TerasList frame="contained">{context.blocking_reasons.map(reason => <TerasSignalItem key={reason} label="Required before completion" title="Completion unavailable" detail={reason} tone="warn" />)}</TerasList> : null}

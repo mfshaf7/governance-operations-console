@@ -4,6 +4,7 @@ import { TerasActionButton, TerasContentTray, TerasFieldStack, TerasList, TerasM
 import type { DeliverySourceRealizationProjection } from "../../../../live-runtime/delivery-source-realization-live-types.ts";
 import { useDeliverySourceRealizationLiveRuntime } from "../../../../live-runtime/use-delivery-source-realization-live-runtime.ts";
 import { SourceEditorWorkspace } from "../../../../../../console-integration/source-authoring/presentation/source-editor-workspace.tsx";
+import type { ReactNode } from "react";
 
 const draftingStages: Record<DeliverySourceRealizationProjection["state"], { label: string; help: string }> = {
   "not-started": { label: "Ready", help: "Open or import your files, or ask the assistant to draft changes." },
@@ -16,8 +17,8 @@ const draftingStages: Record<DeliverySourceRealizationProjection["state"], { lab
   failed: { label: "Needs attention", help: "The draft request failed. Check the details before trying again." },
 };
 
-export function ExecutionSourceRealizationPanel({ sessionId, sessionRevision, sourceWorkRequired, workItemId, sourceIntentRef }: {
-  sessionId: string; sessionRevision: string; sourceWorkRequired: boolean; workItemId: number; sourceIntentRef?: string | null;
+export function ExecutionSourceRealizationPanel({ sessionId, sessionRevision, sourceWorkRequired, workItemId, sourceIntentRef, workContext }: {
+  sessionId: string; sessionRevision: string; sourceWorkRequired: boolean; workItemId: number; sourceIntentRef?: string | null; workContext?: ReactNode;
 }) {
   const runtime = useDeliverySourceRealizationLiveRuntime(workItemId, sessionId);
   const [objective, setObjective] = useState("");
@@ -87,7 +88,7 @@ export function ExecutionSourceRealizationPanel({ sessionId, sessionRevision, so
       <TerasActionButton emphasis="secondary" disabled={runtime.pending} onClick={() => run(runtime.refresh)}>
         Refresh file status
       </TerasActionButton>
-      {editorOpen && current ? <SourceEditorWorkspace key={sessionId} target={{ endpoint: `/api/delivery/execution/${workItemId}/work-session/realization`, label: "Delivery source workspace",
+      {editorOpen && current ? <SourceEditorWorkspace key={sessionId} workContext={workContext} target={{ endpoint: `/api/delivery/execution/${workItemId}/work-session/realization`, label: "Delivery source workspace",
         current: { sessionId, revision: current.revision, state: current.state, attempt: current.attempt ? { requestId: current.attempt.request_id, executionId: current.attempt.execution_id ?? "", objectiveDigest: current.attempt.objective_digest, digest: current.attempt.change_set?.digest ?? null } : null },
         objective, objectiveMin: 20, objectiveMax: 12000, scope: null, sectionEditing: true, retainedDraftAvailable: current.retained_draft_available }} onClose={() => setEditorOpen(false)} onSaved={() => { setReviewed(null); run(runtime.refresh); }} onReviewed={draft => setReviewed({ digest: draft.digest, revision: draft.revision })} /> : null}
     </TerasFieldStack>

@@ -15,12 +15,11 @@ export type TerasReadoutFieldProps = Omit<
   "children"
 > & {
   fit?: TerasReadoutFieldFit;
-  label: ReactNode;
   scrollHeight?: TerasReadoutFieldScrollHeight;
   surface?: "field";
   treatment?: TerasReadoutFieldTreatment;
   value: ReactNode;
-};
+} & ({ label: ReactNode } | { label?: never; "aria-label": string });
 
 export function TerasReadoutField({
   className,
@@ -37,14 +36,14 @@ export function TerasReadoutField({
   return (
     <section
       {...props}
-      aria-labelledby={props["aria-labelledby"] ?? labelId}
+      aria-labelledby={props["aria-labelledby"] ?? (label != null ? labelId : undefined)}
       className={cx(styles.terasReadoutField, className)}
       data-fit={fit}
       data-scroll-height={scrollHeight ?? "none"}
       data-surface={surface}
       data-treatment={treatment}
     >
-      <span id={labelId}>{label}</span>
+      {label != null ? <span id={labelId}>{label}</span> : null}
       <div className={styles.terasReadoutFieldBox} tabIndex={scrollHeight === "fill" ? 0 : undefined}>{value}</div>
     </section>
   );

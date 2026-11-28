@@ -1,43 +1,24 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { advisorWorkContext, useDraftAdvisor } from "@/agent-console";
 import { TerasActionButton, TerasActionRow, TerasContentTray, TerasLoadingState, TerasPanel, TerasPanelHeader } from "@/teras";
 import {
   parseTechnicalPlanGuidance, parseTechnicalPlanStarter, technicalPlanGuidancePrompt, technicalPlanStarterPrompt,
   type TechnicalPlanGuidanceScope, type TechnicalPlanStarter,
 } from "../../../../work-model/execution/technical-plan-guidance.ts";
-import { useArchitecturePacketLiveRuntime } from "../../../../live-runtime/use-architecture-packet-live-runtime.ts";
 import { useArchitectureSavedContext } from "../architecture-packet/architecture-saved-context.tsx";
 
 export type ExecutionPlanStarterTransfer = { scope: TechnicalPlanGuidanceScope; draft: TechnicalPlanStarter };
 
-export function ExecutionTechnicalPlanGuidance({ scope, disabled, onDraft, onViewApproved }: {
+export function ExecutionTechnicalPlanGuidance({ scope, disabled, onDraft, onViewApproved, planStatus, retryPlan }: {
   scope: TechnicalPlanGuidanceScope;
   disabled: boolean;
   onDraft: (transfer: ExecutionPlanStarterTransfer) => void;
   onViewApproved: () => void;
+  planStatus: "checking" | "approved" | "available" | "unavailable";
+  retryPlan: () => void;
 }) {
-  const { inspectCurrent } = useArchitecturePacketLiveRuntime();
-  const [recorded, setRecorded] = useState<{ key: string; status: "checking" | "approved" | "available" | "unavailable" } | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const planKey = JSON.stringify([scope.deliveryId, scope.work.id, scope.sourceRevision, attempt]);
-  const planStatus = recorded?.key === planKey ? recorded.status : "checking";
-  useEffect(() => {
-    let active = true;
-    void inspectCurrent(scope.deliveryId).then(({ result }) => {
-      if (!active) return;
-      const artifact = result?.workflow_id === "delivery-art-architecture-packet-current" ? result.artifact : null;
-      const matches = artifact?.delivery_id === scope.deliveryId;
-      const approved = matches && result?.workflow_id === "delivery-art-architecture-packet-current" && result.contract_posture === "current" &&
-        artifact.decision.status === "architecture-ready" && artifact.custody.state === "durable" &&
-        artifact.covered_work_item_ids.includes(`work-item-${scope.work.id}`);
-      setRecorded({ key: planKey, status: matches ? (approved ? "approved" : "available") : "unavailable" });
-    }).catch(error => {
-      if (active) setRecorded({ key: planKey, status: error?.code === "delivery_art_reference_missing" ? "available" : "unavailable" });
-    });
-    return () => { active = false; };
-  }, [inspectCurrent, planKey, scope.deliveryId, scope.work.id]);
   const { brief, loading, error: briefError } = useArchitectureSavedContext(scope.deliveryId, planStatus === "available");
   const [result, setResult] = useState<{ key: string; advice: ReturnType<typeof parseTechnicalPlanGuidance> } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -95,7 +76,7 @@ export function ExecutionTechnicalPlanGuidance({ scope, disabled, onDraft, onVie
   if (planStatus === "checking") return <TerasLoadingState inline label="Checking for a recorded plan…" />;
   if (planStatus === "unavailable") return <TerasContentTray title="Recorded plan status unavailable"
     description="Read the recorded plan status before requesting advice.">
-    <TerasActionButton emphasis="secondary" onClick={() => setAttempt(value => value + 1)}>Retry plan check</TerasActionButton>
+    <TerasActionButton emphasis="secondary" onClick={retryPlan}>Retry plan check</TerasActionButton>
   </TerasContentTray>;
 
   return <TerasPanel aria-label="Technical plan recommendation" frame="padded" treatment="neutral" spacing="compact" fit="content">

@@ -250,11 +250,15 @@ test("independent diagrams survive checkpoint/reload and complete finalization r
   const readFullNote = current(page).getByRole("button", { name: "Read full note", exact: true });
   await readFullNote.scrollIntoViewIfNeeded();
   const noteTray = readFullNote.locator("xpath=ancestor::section[1]");
-  const excerptBox = await noteTray.locator("[data-work-design-handoff-note]").boundingBox();
+  const excerpt = noteTray.locator("[data-work-design-handoff-note]");
+  await expect(excerpt.locator("..")).toHaveCSS("background-color", "rgb(248, 244, 235)");
+  const excerptBox = await excerpt.boundingBox();
   const readBox = await readFullNote.boundingBox(), noteBox = await noteTray.boundingBox();
   expect(readBox.y).toBeGreaterThanOrEqual(excerptBox.y + excerptBox.height);
   expect(noteBox.x + noteBox.width - readBox.x - readBox.width).toBeLessThan(24);
   await readFullNote.click();
+  await expect(current(page).getByRole("article", { name: "Handoff note", exact: true }).locator(".."))
+    .toHaveCSS("background-color", "rgb(248, 244, 235)");
   await expect(current(page).getByText(fullNote, { exact: true })).toBeVisible();
   expect(await current(page).getByText(fullNote, { exact: true }).evaluate(el => getComputedStyle(el).whiteSpace)).toBe("pre-wrap");
   await page.getByRole("button", { name: "Close handoff note", exact: true }).click();

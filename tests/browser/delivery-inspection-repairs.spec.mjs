@@ -759,7 +759,7 @@ test("History Work Tree shows the original description in the locked inline fiel
   Object.assign(archived, { backend_status: "done", package_posture: "Done", workflow_phase: "audit_only" });
   const snapshot = retainedTreeSnapshot("delivery-698");
   const originalFeature = snapshot.projection.package.execution_tree.children[0];
-  originalFeature.description = "## Acceptance checks\n\nAll **planned checks** passed.\n\n- Verify archived inputs";
+  originalFeature.description = "## Acceptance checks\n\nAll **planned checks** passed.\n\n- Verify [archived inputs](https://example.test/archive)";
   await page.route("**/api/delivery/execution/**/change-control", route => route.fulfill({ json: snapshot }));
   await h.refresh();
   await h.section("execution-board");
@@ -778,6 +778,9 @@ test("History Work Tree shows the original description in the locked inline fiel
   await expect(description.getByRole("paragraph")).toHaveText("All planned checks passed.");
   await expect(description.locator("strong")).toHaveText("planned checks");
   await expect(description.getByRole("listitem")).toHaveText("Verify archived inputs");
+  const archivedLink = description.getByRole("link", { name: "archived inputs", exact: true });
+  await expect(archivedLink).toHaveCSS("color", "rgb(128, 80, 15)");
+  await expect(archivedLink).toHaveCSS("text-decoration-line", "underline");
   await expect(hierarchy.getByRole("textbox")).toHaveCount(0);
   await expect(hierarchy.getByRole("button", { name: /^Add child under/ })).toHaveCount(0);
   await expect(h.workspace.getByRole("button", { name: "Edit Work Structure", exact: true })).toHaveCount(0);

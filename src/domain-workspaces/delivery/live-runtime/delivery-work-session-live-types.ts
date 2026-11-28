@@ -168,6 +168,7 @@ export type DeliveryWorkSessionProjection = {
   decision_draft?: DeliveryWorkSessionDecision;
   delivery_id: string | null;
   facts?: Record<string, string>;
+  failed_verification_checks?: { name: string; reason: string }[];
   landing_unit_id: string | null;
   lifecycle_context?: DeliveryWorkSessionLifecycleContext;
   next_action: DeliveryWorkSessionNextAction | null;

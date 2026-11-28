@@ -209,6 +209,15 @@ export function assertDeliveryWorkSessionProjection(
   }
   if (projection.closed_review_unavailable !== undefined &&
     (projection.state !== "closed" || projection.closed_review_unavailable !== true)) invalid("Invalid closed review availability.");
+  if (projection.failed_verification_checks !== undefined) {
+    const checks = projection.failed_verification_checks;
+    if (!Array.isArray(checks) || !checks.length || checks.length > 24) invalid("Invalid failed verification checks.");
+    for (const value of checks) {
+      const check = record(value, "failed verification check");
+      if (typeof check.name !== "string" || !check.name.trim() || check.name.length > 160 ||
+          typeof check.reason !== "string" || !check.reason.trim() || check.reason.length > 320) invalid("Invalid failed verification result.");
+    }
+  }
   if (projection.closeout !== undefined) {
     const closeout = record(projection.closeout, "Landing Unit closeout");
     oneOf(closeout.state, ["complete", "partial_failure"], "closeout state");

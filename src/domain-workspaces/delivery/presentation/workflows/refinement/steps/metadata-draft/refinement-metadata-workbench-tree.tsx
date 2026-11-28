@@ -2,7 +2,7 @@
 
 import { Fragment } from "react";
 
-import { TerasContentTray, TerasSegmentedControl, TerasSelectableRow, TerasStatusPill, TerasTrayStack } from "@/teras";
+import { TerasContentTray, TerasDocument, TerasReadoutField, TerasSegmentedControl, TerasSelectableRow, TerasStatusPill, TerasTrayStack } from "@/teras";
 import { BuildTreeEditorTree } from "@/product-apps/build-tree";
 import { deliveryTreeTitleParts } from "../../../../../product-adapters/build-tree/delivery-tree-title.ts";
 import { refinementBuildTreeLayout, refinementBuildTreeNode, refinementBuildTreeRole } from "../../../../../product-adapters/build-tree/index.ts";
@@ -102,7 +102,9 @@ export function MetadataTreeFields({ readOnly = false, targets, drafts, resoluti
         detail={`${target.field.required ? "Required" : "Optional"} · ${value.trim() ? value.length > 70 ? `${value.slice(0,67)}…` : value : "Not set"}`}
         status={status} tone={target.status === "blocked" ? "danger" : refinementTargetNeedsReview(target,resolutions,drafts) ? "warn" : "ok"}
         selected={target.key === selectedFieldKey} onSelect={() => onSelect(target.key)} />
-        {readOnly && target.key === selectedFieldKey ? <TerasContentTray title={deliveryFieldDisplayLabel(target.field.label)} descriptionFormat="lines" description={value || "Not set"} /> : null}
+        {readOnly && target.key === selectedFieldKey ? <TerasReadoutField aria-label={deliveryFieldDisplayLabel(target.field.label)}
+          fit="content" surface="field" value={<TerasDocument ariaLabel="Saved field value"
+            noteSections={[{ level: 0, text: value || "Not set" }]} />} /> : null}
       </Fragment>;
     })}</TerasTrayStack>
   </TerasContentTray>;

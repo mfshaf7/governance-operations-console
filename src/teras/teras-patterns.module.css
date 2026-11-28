@@ -2697,7 +2697,8 @@
 
 .terasReadoutField[data-surface="field"] .terasReadoutFieldBox {
   --text: #15130e;
-  --teras-document-link-color: #26549a;
+  --teras-readout-accent: #80500f;
+  --console-external-link-color: var(--teras-readout-accent);
   border-color: rgba(255, 193, 90, .22);
   padding-inline-start: .8rem;
   color: var(--text);
@@ -2706,6 +2707,10 @@
 
 .terasReadoutField[data-scroll-height="fill"] {
   min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.terasReadoutField[data-scroll-height="fill"]:has(> span) {
   grid-template-rows: auto minmax(0, 1fr);
 }
 

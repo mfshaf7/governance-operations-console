@@ -24,7 +24,7 @@ import type {
   DeliveryWorkSessionDecisionInput,
   DeliveryWorkSessionProjection,
 } from "../../../../live-runtime/delivery-work-session-live-types.ts";
-import type { DeliveryPublication } from "../../../../live-runtime/delivery-command-outcome.ts";
+import { DeliveryCommandUnconfirmed, type DeliveryPublication } from "../../../../live-runtime/delivery-command-outcome.ts";
 import { workSessionCommand, workSessionCommandLabel, workSessionMove, workSessionReviewUrl, type ExecutionWorkSessionTarget } from "./execution-work-session-target.ts";
 import { ExecutionSourceRealizationPanel } from "./execution-source-realization-panel.tsx";
 import { canContinueApprovedSourceAccess } from "./execution-source-access.ts";
@@ -34,6 +34,7 @@ import { assertDeliveryWorkSessionDecision } from "../../../../live-runtime/deli
 import type { TechnicalPlanGuidanceScope } from "../../../../work-model/execution/technical-plan-guidance.ts";
 import type { TechnicalPlanRequirement } from "../../../../work-model/execution/technical-plan-requirement.ts";
 import { ExecutionTechnicalPlanGuidance, type ExecutionPlanStarterTransfer } from "./execution-technical-plan-guidance.tsx";
+import { useApprovedWorkGroup, workSessionCoverage } from "./execution-work-session-scope.ts";
 
 type WorkSessionRuntime = {
   reconstructWork?: () => Promise<unknown>;
@@ -65,6 +66,7 @@ export function ExecutionWorkSessionModal({
   onViewApprovedPlan,
   workRecords,
   featureReview,
+  inspectionOnly = false,
 }: {
   onClose: () => void;
   runtime: WorkSessionRuntime;
@@ -75,13 +77,14 @@ export function ExecutionWorkSessionModal({
   onViewApprovedPlan?: () => void;
   workRecords?: ReadonlyMap<string, { title: string; repository: string | null }>;
   featureReview?: { title: string; workItemId: number; open: () => void };
+  inspectionOnly?: boolean;
   onNavigate?: (destination: "work" | "closeout" | "architecture" | "planning", deliveryId: string | null, workItemId?: number) => void;
 }) {
   const draft = runtime.projection?.decision_draft ?? null;
   const [decision, setDecision] = useState<DeliveryWorkSessionDecisionInput | null>(
     null,
   );
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const submitting = pendingAction !== null;
   const [sourceAccess, setSourceAccess] = useState<{ scope: string; intent: string | null } | null>(null);
@@ -157,7 +160,8 @@ export function ExecutionWorkSessionModal({
   };
   const requiresSourceAccess = nextAction?.code === "source-worktree-required" || nextAction?.code === "architecture-compatible-refresh-required";
   const move = nextAction ? workSessionMove(nextAction.code, projection?.facts?.operating_evidence) : null;
-  const diagnostic = error ?? runtime.projectionError;
+  const confirmedAfterWaiting = runtime.operationStatus === "completed" && error instanceof DeliveryCommandUnconfirmed;
+  const diagnostic = (confirmedAfterWaiting ? null : error?.message) ?? runtime.projectionError;
   const unavailable = runtime.projectionStatus === "offline";
   const publishingUrl = workSessionReviewUrl(runtime.publication?.url);
   const reviewUrl = publishingUrl ?? workSessionReviewUrl(projection?.pull_request?.url);
@@ -165,7 +169,7 @@ export function ExecutionWorkSessionModal({
   const sourceAccessClosing = nextAction?.code === "source-revocation-required" || nextAction?.code === "source-revocation-pending";
   const reviewFeature = projection?.state === "closed" && !sourceAccessClosing ? featureReview : undefined;
   const sourceStageFinished = merged || ["closed", "cleanup-required", "cleanup-blocked", "recovery-recorded"].includes(projection?.state ?? "");
-  const showSourceAccess = runtime.mode === "live" && target.workItemId !== null &&
+  const showSourceAccess = !inspectionOnly && runtime.mode === "live" && target.workItemId !== null &&
     (sourceAccessClosing || !sourceStageFinished && Boolean(projection?.session_id || draft));
   const refreshAfterAccessClosure = useCallback(() => { void runtime.refresh().catch(() => undefined); }, [runtime.refresh]);
   const prerequisite = nextAction && ["architecture-prerequisite-required", "architecture-human-gate-required"].includes(nextAction.code);
@@ -177,12 +181,25 @@ export function ExecutionWorkSessionModal({
     prerequisite || nextAction && ["initiative-work-remains", "initiative-follow-up-required", "art-blocker-review-required", "work-scope-held", "work-prerequisites-review-required"].includes(nextAction.code) ? "work" :
     nextAction && ["architecture-packet-required", "architecture-binding-required"].includes(nextAction.code) ? "architecture" : null;
   const configuredPlan = projection?.configured_path?.architecture as { required?: boolean } | undefined;
-  const canAdvise = runtime.mode === "live" && runtime.projectionStatus === "current" &&
+  const canAdvise = !inspectionOnly && runtime.mode === "live" && runtime.projectionStatus === "current" &&
     projection && !projection.session_id && configuredPlan?.required !== true &&
     planGuidance && projection.delivery_id === planGuidance.deliveryId &&
     projection.work_item_id === `work-item-${planGuidance.work.id}` &&
     (planRequirement?.status === "unknown" || planRequirement?.status === "not-required") &&
     (nextAction?.code === "work-session-start-required" || nextAction?.code === "work-session-start-ready");
+  const selectedRef = target.workItemId ? `work-item-${target.workItemId}` : null;
+  const readPlan = !inspectionOnly && runtime.mode === "live" && runtime.projectionStatus === "current" && projection &&
+    projection.work_item_id === selectedRef && !projection.session_id && projection.state !== "closed" &&
+    !projection.cleanup_receipt && (!recordedPlan || canAdvise);
+  const approvedGroup = useApprovedWorkGroup(readPlan ? projection.delivery_id : null, selectedRef, planGuidance?.sourceRevision);
+  const coverage = workSessionCoverage(projection, approvedGroup.work, decision?.coveredWorkItemIds);
+  const coveredCount = coverage?.work.length ?? 0;
+  const coverageText = coverage ? `${coveredCount} work item${coveredCount === 1 ? "" : "s"} covered` : null;
+  const coveredItems = coverage?.work.map(id => ({
+    label: id === selectedRef ? "Selected work item" : "Work item",
+    value: workLabel(id),
+    tone: id === selectedRef ? "info" as const : undefined,
+  }));
   const projectedCommand = workSessionCommand(nextAction?.code);
   const canPrepare =
     runtime.mode === "live" &&
@@ -218,7 +235,11 @@ export function ExecutionWorkSessionModal({
     status: "In progress",
     description: "The Console will show the result when Delivery confirms it.",
   } : null;
-  const nextProgress = sourceProgress ?? pendingProgress ?? (reviewFeature ? {
+  const failedChecks = projection?.failed_verification_checks;
+  const nextProgress = sourceProgress ?? pendingProgress ?? (!checkingOperation && failedChecks?.length ? {
+    title: "Verification needs attention", status: "Check failed",
+    description: "Review the failed checks before running verification again.",
+  } : null) ?? (reviewFeature ? {
     title: "Review the completed Feature",
     status: "Ready for review",
     description: `Child work for ${reviewFeature.title} is closed. Review and record the overall result.`,
@@ -234,12 +255,13 @@ export function ExecutionWorkSessionModal({
     );
 
   async function run(command: () => Promise<unknown>, title = "Updating the work session") {
+    if (inspectionOnly && command !== runtime.refresh) return;
     setPendingAction(title);
     setError(null);
     try {
       await command();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Work-session request failed.");
+      setError(caught instanceof Error ? caught : new Error("Work-session request failed."));
     } finally {
       setPendingAction(null);
     }
@@ -261,7 +283,7 @@ export function ExecutionWorkSessionModal({
     <>
     <TerasModalShell busy={submitting} busyLabel="Updating the work session…"
       bodyLayout="scroll"
-      description="Prepare your work, edit files, and follow the review and checks through completion."
+      description={inspectionOnly || projection?.state === "closed" ? "Review the work covered, merged changes, and recorded checks." : "Prepare your work, edit files, and follow the review and checks through completion."}
       footer={
         <TerasActionButton emphasis="secondary" disabled={submitting} onClick={requestClose}>
           Back to Board
@@ -290,7 +312,7 @@ export function ExecutionWorkSessionModal({
                   Refresh session
                 </TerasActionButton>
               ) : undefined}
-              description={target.description}
+              description={projection?.state === "closed" ? undefined : target.description}
               kicker="Selected work"
               title={target.title}
             />
@@ -301,7 +323,7 @@ export function ExecutionWorkSessionModal({
                   value: target.sourceValue,
                 },
                 {
-                  label: "Work item",
+                  label: "Selected work item",
                   value: target.workItemId
                     ? `Work item #${target.workItemId}`
                     : "Unavailable",
@@ -311,12 +333,29 @@ export function ExecutionWorkSessionModal({
                   value: projection?.state === "closed" ? "Closed" : projection?.state === "recovery-recorded" ? "Archived" :
                     projection?.session_id ? "Started" : "Not started",
                 },
-                {
-                  label: "Work covered",
-                  value: workSessionScope(projection, decision?.coveredWorkItemIds),
-                },
               ]}
             />
+          </TerasPanel>
+
+          <TerasPanel aria-label="Change group" spacing="compact" frame="padded" layout="header-body" treatment="neutral">
+            <TerasPanelHeader kicker="Change group" title="Work covered" description={coverage?.label} />
+            {coverage ? <>
+              {coveredCount === 1 ? <TerasMetadataList shape="list" wrap items={[
+                { label: "Work item", value: workLabel(coverage.work[0]) },
+              ]} /> : <TerasTechnicalDetails summary={coverageText} items={coveredItems ?? []} />}
+              {closedReview?.pull_request_urls.length ? <TerasMetadataList shape="list" wrap items={closedReview.pull_request_urls.map(url => {
+                const [, owner, repo, , number] = new URL(url).pathname.split("/");
+                return { label: "Merged pull request", value: <a href={url} target="_blank" rel="noopener noreferrer">{owner}/{repo} #{number} ↗</a> };
+              })} /> : reviewUrl ? <TerasMetadataList shape="list" wrap items={[
+                { label: "Shared pull request", value: `#${new URL(reviewUrl).pathname.split("/").at(-1)}` },
+              ]} /> : null}
+              {closedReview?.passed_checks?.length ? <TerasTechnicalDetails summary="Passed checks"
+                items={closedReview.passed_checks.map(name => ({ label: name, value: "Passed" }))} /> : null}
+            </> : runtime.projectionStatus === "loading" || approvedGroup.status === "checking"
+              ? <TerasLoadingState inline label="Checking the work covered…" />
+              : <TerasContentTray description={runtime.projectionStatus === "offline" || projection?.session_id || projection?.state === "closed" || approvedGroup.status === "unavailable"
+                ? "The work covered by this session is unavailable. Refresh the session to check again."
+                : "Prepare the session to confirm which work items will be implemented together."} />}
           </TerasPanel>
 
           {sourceChanged ? <TerasContentTray role="status" title="Work setup changed"
@@ -324,7 +363,7 @@ export function ExecutionWorkSessionModal({
             actions={<TerasActionButton disabled={submitting} emphasis="secondary" onClick={() => setCloseGuard("reload")}>
               Reload current decision
             </TerasActionButton>} /> : null}
-          {decision ? (
+          {decision && !inspectionOnly ? (
             <TerasPanel spacing="normal"
               frame="padded"
               layout="header-body"
@@ -343,7 +382,6 @@ export function ExecutionWorkSessionModal({
                     { label: "Repository", value: typeof configuredRepository === "string" && configuredRepository
                       ? configuredRepository : setupRepositories.join(", ") || "Read repository access below" },
                     { label: "Base branch", value: draft?.landing_unit.base_ref ?? "Unavailable" },
-                    ...setupItems.map(id => ({ label: "Covered work", value: workLabel(id) })),
                   ]} />
                 </> : <>
                 <TerasTextField
@@ -470,11 +508,12 @@ export function ExecutionWorkSessionModal({
             </TerasPanel>
           ) : null}
 
-          {runtime.mode === "live" && runtime.projectionStatus === "current" &&
+          {!inspectionOnly && runtime.mode === "live" && runtime.projectionStatus === "current" &&
             !sourceStageFinished && !sourceAccessClosing && nextAction?.code !== "source-worktree-required" &&
             projection?.session_id && projection.session_revision && target.workItemId ? (
             <ExecutionSourceRealizationPanel
               key={`${projection.session_id}:${target.workItemId}`}
+              workContext={coverageText ? <TerasTechnicalDetails summary={coverageText} items={coveredItems ?? []} /> : undefined}
               sessionId={projection.session_id}
               sessionRevision={projection.session_revision}
               sourceWorkRequired={nextAction?.code === "source-work-required"}
@@ -490,6 +529,10 @@ export function ExecutionWorkSessionModal({
                 { label: "Reviewed verifier", value: <a href={verification.verifier.pull_request_url} target="_blank" rel="noopener noreferrer">PR #{verification.verifier.pull_request_url.split("/").at(-1)} · {verification.verifier.revision.slice(0, 7)} ↗</a> },
                 { label: "Approved checks", value: <ul>{verification.cases.map(testCase => <li key={testCase.id}>{testCase.title}</li>)}</ul> },
               ]} />
+          </TerasPanel> : null}
+          {failedChecks?.length && !checkingOperation && !submitting ? <TerasPanel spacing="compact" frame="padded" layout="header-body" treatment="state" tone="warn">
+            <TerasPanelHeader kicker="Verification" title="Failed checks" />
+            <TerasMetadataList shape="list" wrap items={failedChecks.map(check => ({ label: check.name, value: check.reason }))} />
           </TerasPanel> : null}
           {nextAction?.code === "architecture-recovery-required" ? (
             <TerasPanel spacing="normal" frame="padded" layout="header-body" treatment="neutral">
@@ -560,15 +603,6 @@ export function ExecutionWorkSessionModal({
                   : undefined}
               />
               <TerasMetadataList items={workSessionProgress(projection)} />
-              {closedReview ? <TerasMetadataList items={[
-                ...closedReview.covered_work_item_ids.map(id => ({ label: "Closed work", value: workLabel(id) })),
-                ...closedReview.pull_request_urls.map(url => {
-                  const [, owner, repo, , number] = new URL(url).pathname.split("/");
-                  return { label: "Merged pull request", value: <a href={url} target="_blank" rel="noopener noreferrer">{owner}/{repo} #{number} ↗</a> };
-                }),
-              ]} /> : null}
-              {closedReview?.passed_checks?.length ? <TerasTechnicalDetails summary="Passed checks"
-                items={closedReview.passed_checks.map(name => ({ label: name, value: "Passed" }))} /> : null}
               <TerasTechnicalDetails items={[
                 ...workSessionDiagnostics(projection),
                 ...(projection.command_receipt ? [
@@ -584,7 +618,8 @@ export function ExecutionWorkSessionModal({
             </TerasPanel>
           ) : null}
           {canAdvise && planGuidance && onDraftTechnicalPlan && onViewApprovedPlan ? <ExecutionTechnicalPlanGuidance
-            scope={planGuidance} disabled={submitting || sourceChanged} onDraft={onDraftTechnicalPlan} onViewApproved={onViewApprovedPlan} /> : null}
+            scope={planGuidance} disabled={submitting || sourceChanged} onDraft={onDraftTechnicalPlan} onViewApproved={onViewApprovedPlan}
+            planStatus={approvedGroup.status} retryPlan={approvedGroup.retry} /> : null}
           {planRequirement?.status === "covered" && onNavigate ? <TerasContentTray title={planRequirement.title}
             description={planRequirement.detail}>
             <TerasActionButton emphasis="secondary" onClick={() => onNavigate("architecture", projection?.delivery_id ?? null)}>
@@ -594,7 +629,12 @@ export function ExecutionWorkSessionModal({
           </TerasFieldStack>
         </TerasZone>
 
-        <TerasZone fit="content" role="region" aria-label="Session actions">
+        {inspectionOnly ? <TerasZone fit="content" role="region" aria-label="Session status">
+          <TerasPanel spacing="compact" frame="padded" layout="header-body" treatment="rail" tone="info">
+            <TerasPanelHeader kicker="History" title="Saved Work Session"
+              description="This session is available for review." />
+          </TerasPanel>
+        </TerasZone> : <TerasZone fit="content" role="region" aria-label="Session actions">
           <TerasFieldStack spacing="normal">
           <TerasPanel spacing="normal"
             frame="padded"
@@ -696,7 +736,7 @@ export function ExecutionWorkSessionModal({
           </section> : null}
 
           </TerasFieldStack>
-        </TerasZone>
+        </TerasZone>}
       </TerasZoneLayout>
     </TerasModalShell>
     <TerasDraftCloseGuardDialog open={closeGuard !== null} title={closeGuard === "reload" ? "Reload work-session decision?" : "Discard work-session edits?"}
@@ -727,18 +767,6 @@ function decisionInputFromDraft(
 
 function cleanRequiredMarker(value: string) {
   return value.startsWith("REQUIRED:") ? "" : value;
-}
-
-function workSessionScope(projection: DeliveryWorkSessionProjection | null, selected?: string[]) {
-  const workItemIds =
-    (projection?.session_id ? projection.covered_work_item_ids : selected) ??
-    projection?.covered_work_item_ids ??
-    projection?.decision_draft?.covered_work_item_ids ??
-    (projection?.work_item_id ? [projection.work_item_id] : []);
-  if (workItemIds.length === 0) return "Not resolved";
-  return `${workItemIds.length} work item${workItemIds.length === 1 ? "" : "s"} · ${workItemIds
-    .map((workItemId) => `#${workItemId.replace("work-item-", "")}`)
-    .join(", ")}`;
 }
 
 function workSessionSetupProgress(canStart: boolean, accessApproved: boolean, setupChanged: boolean) {

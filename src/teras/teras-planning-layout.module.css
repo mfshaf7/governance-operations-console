@@ -331,7 +331,7 @@ dialog:has(.technicalPlanFormDialog) [role="option"] {
 .scopeFeature > summary > small { color: #cbbd9f; font-size: .72rem; white-space: nowrap; }
 .scopeFeature[open] > summary { margin-bottom: .6rem; }
 .scopeFeature[open] > summary > span { font-weight: 650; }
-.scopeWorkReference { color: var(--amber); white-space: nowrap; }
+.scopeWorkReference { color: var(--teras-readout-accent, var(--amber)); white-space: nowrap; }
 .spokenOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .searchRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; align-items: end; }
 .planWorkPicker { container: technical-plan-work-picker / inline-size; }
@@ -607,11 +607,6 @@ dialog:has(.technicalPlanFormDialog) [role="option"] {
   .savedArchitectureDiagrams [data-teras-diagram-frame] button[aria-label="Open saved diagram viewer"] img {
     height: clamp(3.5rem, calc(100cqh - 3.2rem), 32rem);
   }
-}
-
-.planFactsTray a {
-  color: #8bb5ff;
-  text-decoration: underline;
 }
 
 .technicalPlanReviewDialog[data-height="fill"]:has([data-plan-review-entry]) {

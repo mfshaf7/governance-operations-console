@@ -15,6 +15,7 @@ import {
   TerasMetadataList,
   TerasPanel,
   TerasPanelHeader,
+  TerasReadoutField,
   TerasSelectField,
   TerasStatItem,
   TerasStatusPill,
@@ -110,7 +111,8 @@ export function TechnicalPlanValue({ value, name = "Plan", titles = {}, fill = f
           {capabilityIds && typeof item === "string" ? <div>
             <TerasPlanning.ItemTitle>{item.slice(item.lastIndexOf(".") + 1).replaceAll("-", " ").replace(/^./, first => first.toUpperCase())}</TerasPlanning.ItemTitle>
             <small>{item}</small>
-          </div> : prose && typeof item === "string" ? <TerasDocument ariaLabel={name} content={item} renderText={renderTechnicalPlanWorkReferences} />
+          </div> : prose && typeof item === "string" ? <TerasReadoutField aria-label={`${name} ${index + 1}`}
+            fit="content" surface="field" value={<TerasDocument ariaLabel={name} content={item} renderText={renderTechnicalPlanWorkReferences} />} />
             : readable ? <TerasPlanning.ItemTitle>
             <TechnicalPlanWorkTitle label={reviewValueText(item, titles, undefined, true)} />
           </TerasPlanning.ItemTitle> : <span>{reviewValueText(item, titles)}</span>}
@@ -185,9 +187,11 @@ export function TechnicalPlanValue({ value, name = "Plan", titles = {}, fill = f
   });
   const factsView = orderedFacts.length ? <TerasPlanning.Metadata presentation={compact ? "relationships" : "review"} columns={3}
     items={orderedFacts.map(displayFact)} /> : null;
-  const narrative = (item: typeof text[number]) => review && typeof item.value === "string"
+  const narrative = (item: typeof text[number]) => typeof item.value === "string"
     ? <TerasContentTray key={item.key} title={item.label}>
-      <TerasDocument ariaLabel={item.label} content={item.value} renderText={renderTechnicalPlanWorkReferences} />
+      <TerasReadoutField aria-label={`${item.label} text`} fit="content" surface="field"
+        value={review ? <TerasDocument ariaLabel={item.label} content={item.value} renderText={renderTechnicalPlanWorkReferences} />
+          : <TerasDocument ariaLabel={item.label} noteSections={[{ level: 0, text: item.value }]} />} />
     </TerasContentTray>
     : <TerasContentTray key={item.key} title={item.label} description={item.value} descriptionFormat="lines" />;
   const recordPanel = ({ key, label, item }: typeof records[number]) => <TerasPlanning.FactsTray key={key} title={label}>
@@ -425,9 +429,8 @@ export function TechnicalPlanReview({ editor, titles, sourceLabel, approval }: {
       title={readerTitle} description={readerDescription}
       closeLabel={reader === "rationale" ? "Close plan rationale" : "Close review details"}
       contentOverflow="auto" height={fillReader ? "fill" : "content"} width={wideReader ? "large" : "standard"}>
-      {reader === "rationale" ? <TerasContentTray>
-        <TerasDocument ariaLabel="Plan rationale" content={editor.rationale} renderText={renderTechnicalPlanWorkReferences} />
-      </TerasContentTray> :
+      {reader === "rationale" ? <TerasReadoutField aria-label="Plan rationale text" fit="content" surface="field"
+        value={<TerasDocument ariaLabel="Plan rationale" content={editor.rationale} renderText={renderTechnicalPlanWorkReferences} />} /> :
         reader === "scope" ? <CoveredWorkReader work={scope} titles={titles} fill={fillReader} /> :
         reader === "decisions" ? <TechnicalPlanValue value={decisions} name="Open decisions" titles={groupTitles} fill={fillReader} review /> :
         reader === "recovery" ? <TechnicalPlanValue value={recovery} titles={groupTitles} review /> :

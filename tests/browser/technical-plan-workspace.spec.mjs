@@ -385,7 +385,7 @@ test("changed source prevents recording and History exposes no approval actions"
 test("technical plan drafts resume after closing and refresh with editable input only",async({page})=>{
  const {state,modal,workspace}=await open(page,{durableDraft:true});
  await includeWork(modal);
- await modal.getByRole("textbox",{name:"Plan summary and justification",exact:true}).fill("Release the reviewed homepage after checking links and layout.");
+ await modal.getByRole("textbox",{name:"Plan summary and justification",exact:true}).fill("Check User Story #3 for reviewed links and layout.\n\nRelease the reviewed homepage.");
  await expect(modal.locator('[data-saved-work-status="saved"]')).toBeVisible();
  const saved=JSON.parse(state.savedDraft.payload_json);
  expect(saved.draft.coveredWorkItemIds).toEqual(["work-item-3"]);
@@ -401,7 +401,11 @@ test("technical plan drafts resume after closing and refresh with editable input
  await step(modal,"Review & record").click();
  await modal.getByRole("button",{name:"Read plan rationale",exact:true}).click();
  const rationale=page.getByRole("dialog",{name:"Plan rationale",exact:true});
- await expect(rationale.getByText(saved.draft.rationale,{exact:true})).toBeVisible();
+ const prose=rationale.getByRole("article",{name:"Plan rationale",exact:true});
+ await expect(prose).toContainText("Check User Story #3 for reviewed links and layout.");
+ await expect(prose.getByText("Release the reviewed homepage.",{exact:true})).toBeVisible();
+ await expect(prose.locator("..")).toHaveCSS("background-color","rgb(248, 244, 235)");
+ await expect(prose.getByText("User Story #3",{exact:true})).toHaveCSS("color","rgb(128, 80, 15)");
  await rationale.getByRole("button",{name:"Close plan rationale",exact:true}).click();
  expect(state.requests).toEqual([]);
 });
@@ -1192,8 +1196,9 @@ test("large review lists and narrow scope use the available workspace", async ({
  await expect(reader.getByText("Real Git repository",{exact:true})).toBeVisible();
  await expect(reader.locator('[class*="terasMetadataValue"]').getByText("User story #3",{exact:true})).toHaveCSS("color","rgb(255, 193, 90)");
  const expectedOutcome=reader.getByRole("article",{name:"Expected outcome",exact:true});
+ await expect(expectedOutcome.locator("..")).toHaveCSS("background-color","rgb(248, 244, 235)");
  for(const reference of ["Risk 1393","User Story #4"]){
-  await expect(expectedOutcome.getByText(reference,{exact:true})).toHaveCSS("color","rgb(255, 193, 90)");
+  await expect(expectedOutcome.getByText(reference,{exact:true})).toHaveCSS("color","rgb(128, 80, 15)");
  }
  await expect(expectedOutcome.locator("code")).toHaveText("User story #5");
  const what = reader.getByRole("heading",{name:"What to verify",exact:true});
