@@ -39,13 +39,17 @@ test("history retries the same failed cursor, replaces its bounded window and re
 test("selected component details never cover monitor controls at supported widths",async({page})=>{
  await page.route("**/api/governance-activity*",r=>r.fulfill({json:snapshot("synthetic:head",null)}));
  const observedAt=new Date().toISOString();
- const components=[0,1].map(index=>({alertEligible:true,environment:"dev-integration",freshness:"current",href:null,id:`synthetic-component-${index}`,label:`Synthetic Component ${index}`,observedAt,sourceAuthority:"platform-engineering",sourceMode:"source-projected",sourceRef:`synthetic://observation/${index}/`+"a".repeat(128),status:"available",surface:"Synthetic observed surface",tone:"ok"}));
+ const components=[0,1].map(index=>({alertEligible:true,environment:"dev-integration",freshness:"current",href:index===0?"https://example.test/component":null,id:`synthetic-component-${index}`,label:`Synthetic Component ${index}`,observedAt,sourceAuthority:"platform-engineering",sourceMode:"source-projected",sourceRef:`synthetic://observation/${index}/`+"a".repeat(128),status:"available",surface:"Synthetic observed surface",tone:"ok"}));
  await page.route("**/api/runtime-observations",r=>r.fulfill({json:{artifactType:"console-runtime-component-projection",components,mode:"live",reasonCode:null,schemaVersion:1,source:{authority:"platform-engineering",freshness:"current",observedAt,reference:"synthetic://platform-observation"}}}));
  await ready(page);await page.getByRole("tab",{name:"COMPONENTS",exact:true}).click();const rows=page.locator(".component-status-row");await expect(rows).toHaveCount(2);
  for(const width of [1200,1440,1700,1920]){
   await page.setViewportSize({width,height:1000});
   await rows.first().click();await expect(rows.first()).toHaveClass(/component-status-row-active/);
   const detail=page.locator(".component-focus-content");const bounds=await detail.evaluate(n=>({client:n.clientWidth,scroll:n.scrollWidth}));expect(bounds.scroll).toBeLessThanOrEqual(bounds.client+2);await expect(detail.getByText(components[0].sourceRef,{exact:true})).toBeVisible();
+  const route=detail.getByRole("link",{name:/Open route/i});
+  await expect(route).toHaveAttribute("href",components[0].href);
+  await expect(route.getByText(components[0].surface,{exact:true})).toHaveCSS("color","rgb(255, 193, 90)");
+  await expect(route.getByText(components[0].surface,{exact:true})).toHaveCSS("text-decoration-line","underline");
   await rows.nth(1).click();await expect(rows.nth(1)).toHaveClass(/component-status-row-active/);await expect(rows.first()).not.toHaveClass(/component-status-row-active/);
   await rows.nth(1).click();await expect(rows.nth(1)).not.toHaveClass(/component-status-row-active/);
   await rows.first().click();await page.getByRole("tab",{name:"ALERTS",exact:true}).click();await expect(page.getByRole("tab",{name:"ALERTS",exact:true})).toHaveAttribute("aria-selected","true");

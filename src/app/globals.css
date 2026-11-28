@@ -14,6 +14,7 @@
   --teal: #44f5dd;
   --blue: #8bb5ff;
   --amber: #ffc15a;
+  --console-external-link-color: var(--amber);
   --green: #82ec97;
   --red: #ff6a3d;
   --shadow: 0 30px 90px rgba(0, 0, 0, 0.52);
@@ -106,6 +107,17 @@ input,
 textarea,
 select {
   font: inherit;
+}
+
+a:is([href^="https://" i], [href^="http://" i], [href^="//"], [href^="mailto:" i], [href^="tel:" i]) {
+  color: var(--console-external-link-color);
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+
+a:is([href^="https://" i], [href^="http://" i], [href^="//"], [href^="mailto:" i], [href^="tel:" i]):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 .console-shell {
@@ -2392,17 +2404,19 @@ select {
   box-shadow: 0 0 10px rgba(var(--status-rgb), 0.28);
 }
 
-.component-focus-row p:first-child,
-.component-focus-action span:first-child {
+.component-focus-row p:first-child {
   color: rgb(var(--status-rgb));
   text-shadow:
     0 0 8px rgba(var(--status-rgb), 0.2),
     0 0 16px rgba(var(--status-rgb), 0.1);
 }
 
-.component-focus-row p:last-child,
-.component-focus-action span:last-child {
+.component-focus-row p:last-child {
   color: rgba(247, 240, 228, 0.82);
+}
+
+.component-focus-action > span {
+  text-decoration: inherit;
 }
 
 .alert-focus-row {

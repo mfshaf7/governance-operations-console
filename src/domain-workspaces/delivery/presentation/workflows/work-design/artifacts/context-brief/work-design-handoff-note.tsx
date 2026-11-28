@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { TerasActionButton, TerasActionRow, TerasContentTray, TerasDialog, TerasDocument } from "@/teras";
+import { TerasActionButton, TerasActionRow, TerasContentTray, TerasDialog, TerasDocument, TerasReadoutField } from "@/teras";
 
 type NotePart = { level: number; text: string };
 
@@ -58,14 +58,16 @@ export function WorkDesignHandoffNote({ note, title = "Handoff Note", actionLabe
   const excerpt = long ? `${text.slice(0, cut > 240 ? cut : 360).trimEnd()}…` : text;
   return <>
     <TerasContentTray kicker={title}>
-      <WorkDesignHandoffNoteText note={excerpt || "No note was retained."} />
+      <TerasReadoutField aria-label={`${title} excerpt`} fit="content" surface="field"
+        value={<WorkDesignHandoffNoteText note={excerpt || "No note was retained."} />} />
       {long ? <TerasActionRow spacing="compact">
         <TerasActionButton onClick={() => setOpen(true)} treatment="tonal">{actionLabel}</TerasActionButton>
       </TerasActionRow> : null}
     </TerasContentTray>
     <TerasDialog open={open} onClose={() => setOpen(false)} title={title} kicker={dialogKicker}
       closeLabel={`Close ${title.toLowerCase()}`} contentOverflow="auto" height="content" width="large">
-      <TerasContentTray><WorkDesignHandoffNoteText note={note} /></TerasContentTray>
+      <TerasReadoutField aria-label={`${title} text`} fit="content" surface="field"
+        value={<WorkDesignHandoffNoteText note={note} />} />
     </TerasDialog>
   </>;
 }

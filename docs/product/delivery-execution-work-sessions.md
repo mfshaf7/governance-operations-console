@@ -403,6 +403,7 @@ review authority.
    For a completed item, Delivery checks whether a session was saved when
    you select it. **Open Work Session** reopens the saved review. If the
    check fails, use **Retry saved session** to check the same work item.
+   From History, the saved Work Session opens for inspection.
 3. In disconnected preview, **Review Start** is available for an item with an
    enabled local start intent. In live mode, wait for the OOS projection.
 4. If no session exists, choose `Prepare Session`. When an approved Technical
@@ -410,8 +411,11 @@ review authority.
    group and binds the saved plan automatically. Review the branch and rollback
    boundary before approving repository access. Reload the decision if the
    approved plan changes while you review it.
-5. Check the work item titles and repository in **Approved work scope** when
-   the Technical Plan supplies them. Otherwise, select the work under
+5. Open **Work covered** to see the work items recorded for this change group.
+   The selected item identifies your entry point. The same group scope is
+   used by the source editor, review and closeout. Check the repository and
+   branch in **Approved work scope** when the Technical Plan supplies them.
+   Otherwise, select the work under
    **Work to review together**. Confirm the branch and what you would undo
    together. In **Repository access**, choose **Show
    access request**. Review the repository, branch, and expiry, then choose
@@ -422,6 +426,8 @@ review authority.
 7. Use the action shown for the exact OOS projection. Automatable transitions
    include source-workspace preparation, source publication, evidence checks,
    Review Packet preparation, readiness evaluation, and finalization.
+   When verification reports a failed check, read its recorded name and
+   reason under **Failed checks** before running verification again.
 8. Human review, Security, architecture, source-work, exception, and other
    authority gates remain read-only. The Console shows their owner and reason
    instead of presenting a bypass action.

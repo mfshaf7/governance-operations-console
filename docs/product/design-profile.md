@@ -2,6 +2,11 @@
 
 Status: graduated baseline design profile.
 
+### External links
+
+Use the shared amber underline for external text links. Use dark amber on
+light readout fields for contrast. Keyboard focus also outlines the link.
+
 ### Shared Delivery PI Planning — preview
 
 PI Planning opens on PI overview from Delivery. Select a PI and, optionally, an

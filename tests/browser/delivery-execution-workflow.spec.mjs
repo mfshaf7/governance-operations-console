@@ -14,23 +14,31 @@ test.use({viewport:{width:1700,height:1050},actionTimeout:12000});
 async function harness(page, initial = {}){
   const state={complete:false,reads:0,writes:[],errors:[],failClose:false,code:"landing-unit-closeout-retry-required",...initial};
   const childIds = state.largeFeature ? [3, 4, 5, 6, 7, 8, 9] : [3, 4];
+  let retainedTree;
   function inventory(){
-    const at=new Date().toISOString(),epic={id:1,type:"Epic",status:"new",subject:"Connected Execution Check",record_ref:"openproject://work_packages/1",owner_repo:null,target_pi:null,architecture_anchor_ref:null,required_upstream_ref:null};
-    const tasks=childIds.map(id=>({id,type:"Task",subject:`Work ${id}`,status:id!==4||state.complete?"done":"in-progress",children:[],ready_contract_satisfied:true}));
+    const at=new Date().toISOString(),epic={id:1,type:"Epic",status:state.history?"done":"new",subject:"Connected Execution Check",record_ref:"openproject://work_packages/1",owner_repo:null,target_pi:null,architecture_anchor_ref:null,required_upstream_ref:null};
+    const tasks=childIds.map(id=>({id,type:"Task",subject:`Work ${id}`,status:state.entryIsNew&&id===3?"new":id!==4||state.complete?"done":"in-progress",children:[],ready_contract_satisfied:true}));
     const children = state.feature ? [{ id:2, type:"Feature", subject:"Reviewed Feature", status:state.featureDone?"done":"in-progress", children:tasks }] : tasks;
-    return projectCanonicalDeliveryOverview({schema_version:1,workflow_id:"delivery-console-overview",project:{identifier:"workspace-delivery-art"},roots:[epic],deferred_history_refs:[],mutation_authority:"none",
-      operational_initiatives:[{epic,summary:{open_descendant_count:state.complete?0:1},execution_tree:{...epic,children},work_sessions:state.complete?[]:[{session_id:"work-session:delivery-1:workflow",work_item_ids:["work-item-3","work-item-4"],updated_at:at,state:"recorded"}],
-        execution_navigation:{authority:"operator-orchestration-service",eligibility:"check-selected-work-item",native_status:"new",workflow_phase:"execution",package_posture:state.complete?"Closeout Pending":"In Progress",closeout_pending:state.complete,
+    if (state.history) {
+      const bindRecord = node => ({ ...node, record_ref: `openproject://work_packages/${node.id}`, children: node.children.map(bindRecord) });
+      retainedTree = bindRecord({ ...epic, children });
+    }
+    return projectCanonicalDeliveryOverview({schema_version:1,workflow_id:"delivery-console-overview",project:{identifier:"workspace-delivery-art"},roots:[epic],deferred_history_refs:state.history?[epic.record_ref]:[],mutation_authority:"none",
+      operational_initiatives:state.history?[]:[{epic,summary:{open_descendant_count:state.complete?0:1},execution_tree:{...epic,children},work_sessions:state.complete||state.entryIsNew?[]:[{session_id:"work-session:delivery-1:workflow",work_item_ids:["work-item-3","work-item-4"],updated_at:at,state:"recorded"}],
+        execution_navigation:{authority:"operator-orchestration-service",eligibility:"check-selected-work-item",native_status:epic.status,workflow_phase:"execution",package_posture:state.history?"Done":state.complete?"Closeout Pending":"In Progress",closeout_pending:state.complete&&!state.history,
           active_work_item_ids:state.complete?[]:[4],prepared_work_item_ids:[],blocked_work_item_ids:[],refinement_work_item_ids:[]}}]},"browser-owner-revision",at);
   }
-  function session(reviewRead = false){return {mode:"live",status:"current",observedAt:new Date().toISOString(),error:null,projection:{
-    workflow_id:"delivery-art-work-session",work_item_id:"work-item-3",delivery_id:"delivery-1",covered_work_item_ids:["work-item-3","work-item-4"],
+  function session(reviewRead = false, workItemId = 3){return {mode:"live",status:"current",observedAt:new Date().toISOString(),error:null,projection:{
+    workflow_id:"delivery-art-work-session",work_item_id:`work-item-${workItemId}`,delivery_id:"delivery-1",
+    ...(state.omitSessionCoverage ? {} : { covered_work_item_ids: state.coveredWork ?? ["work-item-3","work-item-4"] }),
     landing_unit_id:"workflow",session_id:Object.hasOwn(state, "sessionId") ? state.sessionId : "work-session:delivery-1:workflow",session_revision:state.complete?"2026-11-17T02:00:00Z":"2026-11-17T01:00:00Z",state:state.sessionStatus??"closeout-required",
     ...(state.operatingEvidence || state.operatingVerification ? {facts:{
       ...(state.operatingVerification ? {pull_request:"merged",review_packet:"merge-ready",evidence:"ready"} : {}),
       operating_evidence:state.operatingEvidence ?? "required",
     }} : {}),
     ...(state.operatingVerification && state.code === "acquire-operating-evidence" ? {operating_verification:state.operatingVerification} : {}),
+    ...(state.failedChecks ? { failed_verification_checks: state.failedChecks } : {}),
+    ...(state.decisionDraft ? { decision_draft: state.decisionDraft } : {}),
     ...(state.pendingRebuild ? {pending_rebuild:{command_id:state.pendingRebuild,expected_session_revision:state.rebuildRevision}} : {}),
     ...(state.sourceScope ? {source_access_scope:state.sourceScope} : {}),
     ...(state.boundAccess ? {source_authorization:{intent_ref:state.boundAccess,session_id:state.sessionId}} : {}),
@@ -46,8 +54,17 @@ async function harness(page, initial = {}){
   await page.route("**/api/**",async route=>{
     const request=route.request(),path=new URL(request.url()).pathname;
     if(path==="/api/delivery/workspace"){state.reads++;return route.fulfill({json:{mode:"live",projection:inventory()}});}
+    if(state.history && path==="/api/delivery/execution/delivery-1/change-control") {
+      const at = new Date().toISOString();
+      return route.fulfill({json:{mode:"live",status:"current",observedAt:at,error:null,projection:{
+        schema_version:1,delivery_id:"delivery-1",record_ref:"openproject://work_packages/1",
+        source_revision:`delivery-package:sha256:${"a".repeat(64)}`,projection_state:"current",projected_at:at,last_event_ref:null,
+        package:{dependency_relations:[],execution_tree:retainedTree},
+      }}});
+    }
     if(path==="/api/console/capabilities")return route.fulfill({json:{artifactType:"console-runtime-capability-projection",schemaVersion:1,mode:"live",capabilities:[]}});
-    if(path==="/api/delivery/execution/3/work-session")return route.fulfill({json:session(true)});
+    const workItem = /^\/api\/delivery\/execution\/([34])\/work-session$/.exec(path);
+    if(workItem)return route.fulfill({json:session(true, Number(workItem[1]))});
     if(path==="/api/delivery/execution/2/completion" && state.feature){
       const lookup = new URL(request.url()).searchParams.get("include_completed_child_evidence");
       if(request.method()==="POST") {
@@ -76,6 +93,9 @@ async function harness(page, initial = {}){
       const id=decodeURIComponent(path.split("/").at(-1));
       state.resultReads ??= [];
       state.resultReads.push(id);
+      if(id===state.startCommandId)return route.fulfill({json:state.startFinished
+        ? {state:"completed",result:session().projection} : {state:"pending"}});
+      if(id===state.verificationCommandId)return route.fulfill({json:{state:"completed",result:session().projection}});
       if (id === state.publishCommandId) return route.fulfill({json:state.publishFinished
         ? {state:"completed",result:session().projection}
         : {state:"pending",publication:state.publication}});
@@ -85,6 +105,15 @@ async function harness(page, initial = {}){
     }
     if(request.method()==="POST"){
       state.writes.push({path,body:request.postDataJSON()});
+      if (path.endsWith("/work-session/start") && state.entryIsNew) {
+        state.startCommandId = request.postDataJSON().commandId;
+        return route.fulfill({status:502,json:{code:"delivery_oos_unavailable"}});
+      }
+      if (path.endsWith("/work-session/continue") && state.verificationRejection) {
+        state.verificationCommandId = request.postDataJSON().commandId;
+        state.failedChecks = [state.verificationRejection];
+        return route.fulfill({status:502,json:{code:"delivery_oos_unavailable"}});
+      }
       if (path.endsWith("/work-session/continue") && state.code === "agent-source-publish-required" && state.publication) {
         state.publishCommandId = request.postDataJSON().commandId;
         return route.fulfill({status:502,json:{code:"delivery_oos_unavailable"}});
@@ -131,7 +160,7 @@ async function harness(page, initial = {}){
     }
     return route.fulfill({status:503,json:{mode:"live",status:"offline",projection:null,error:"Isolated unavailable owner"}});
   });
-  return {state,...await openWorkSession(page, state.feature, state.complete)};
+  return {state,...await openWorkSession(page, state.feature, state.complete, state.entryIsNew, state.history)};
 }
 
 test("publication shows the confirmed PR while the same command finishes its checks", async ({page})=>{
@@ -278,27 +307,112 @@ test("a rebuilt session waits for the current access receipt before preparing so
   expect(state.errors).toEqual([]);
 });
 
-async function openWorkSession(page, feature = false, retained = false){
+async function openWorkSession(page, feature = false, retained = false, entryIsNew = false, history = false){
   await page.goto(base,{waitUntil:"domcontentloaded"});
-  await page.waitForFunction(()=>{const b=document.querySelector('button[title="Open DELIVERY"]');return b&&Object.keys(b).some(key=>key.startsWith("__reactProps$"));});
+  await page.waitForFunction(()=>{const b=document.querySelector('button[title="Open DELIVERY"]');return b&&Object.keys(b).some(key=>key.startsWith("__reactProps$"));}, undefined, { timeout: 40000 });
   await page.locator('button[title="Open DELIVERY"]').click();
   const workspace=page.getByRole("dialog",{name:"Delivery Workspace",exact:true});
   await workspace.locator('[data-delivery-workspace-section="execution-board"]').click();
+  if (history) {
+    await workspace.getByRole("radio", {name:"History",exact:true}).click();
+    await workspace.getByRole("button", {name:/^Epic 1 Connected Execution Check/}).click();
+  }
   await workspace.getByRole("button",{name:"Open Work Board",exact:true}).click();
   if (feature) await workspace.locator("[data-execution-work-item]").filter({ hasText:"Reviewed Feature" }).click();
   const completed = workspace.locator('[data-execution-work-item]').filter({ hasText: "Work 3" });
-  if (retained) await expect(completed).not.toContainText("Session Recorded");
+  if (retained || entryIsNew) await expect(completed).not.toContainText("Session Recorded");
   else await expect(completed).toContainText("Session Recorded");
   await completed.click();
-  await workspace.getByRole("button",{name:"Open Work Session",exact:true}).click();
+  await workspace.getByRole("button",{name:entryIsNew?"Check Work Requirements":"Open Work Session",exact:true}).click();
   return {workspace,modal:page.getByRole("dialog",{name:"Work Session",exact:true})};
 }
+
+test("starting a session follows the same action after a lost response", async ({ page }) => {
+  const id = "source-intent:start-approved";
+  const access = deliverySourceAccess(id, `sha256:${"a".repeat(64)}`, null, "approved");
+  const { state, modal } = await harness(page, {
+    entryIsNew: true, sessionId: null, sessionStatus: "decision-required", code: "work-session-start-ready",
+    decisionDraft: access.preparation.start_decision,
+    sourceAccess: route => route.fulfill({json:{mode:"live",error:null,projection:[access.preparation]}}),
+  });
+  await page.clock.install();
+  await modal.getByRole("button", {name:"Start Work Session", exact:true}).click();
+  await expect(modal.getByRole("heading", {name:"Checking the original result", exact:true})).toBeVisible();
+  await expect(modal.getByRole("button", {name:"Start Work Session", exact:true})).toHaveCount(0);
+  await expect.poll(() => state.resultReads?.length).toBe(1);
+  for (let reads = 2; reads <= 13; reads++) {
+    await page.clock.runFor(5_000);
+    await expect.poll(() => state.resultReads?.length).toBe(reads);
+  }
+  state.sessionId = "work-session:delivery-1:workflow";
+  state.sessionStatus = "implementation-ready";
+  state.code = "source-work-required";
+  state.decisionDraft = null;
+  state.startFinished = true;
+  await page.clock.runFor(5_000);
+  await expect(modal.getByText("Started", {exact:true})).toBeVisible({timeout:15000});
+  await expect(modal.getByText("The result could not be confirmed. Refresh the session before trying again.", {exact:true})).toHaveCount(0);
+  expect(state.writes).toHaveLength(1);
+  expect(new Set(state.resultReads)).toEqual(new Set([state.startCommandId]));
+});
 
 test("a completed story reopens its closed session after it leaves the board session list", async ({ page }) => {
   const { state, modal } = await harness(page, { feature: true, complete: true, sessionStatus: "closed" });
   await expect(modal.getByRole("link", { name: "example/work #43 ↗", exact: true })).toBeVisible();
   await expect(modal).toContainText("Finalized");
   expect(state.writes).toEqual([]);
+});
+
+test("a closed change group shows the same proof from either covered work item", async ({ page }, info) => {
+  const { state, workspace, modal } = await harness(page, {
+    feature: true, complete: true, sessionStatus: "closed", sessionId: null, omitSessionCoverage: true,
+  });
+  const group = modal.getByRole("region", { name: "Change group", exact: true });
+  await group.getByText("2 work items covered", { exact: true }).click();
+  for (const [width, height] of [[1700, 1050], [990, 760]]) {
+    await page.setViewportSize({width, height});
+    await expect(group.getByText("#3 · Work 3", {exact: true})).toBeVisible();
+    await expect(group.getByText("#4 · Work 4", {exact: true})).toBeVisible();
+    const review = group.getByRole("link", {name: "example/work #43 ↗"});
+    await expect(review).toBeVisible();
+    await expect(review).toHaveCSS("color", "rgb(255, 193, 90)");
+    await expect(review).toHaveCSS("text-decoration-line", "underline");
+    await modal.screenshot({path: info.outputPath(`closed-group-${width}.png`)});
+    expect(await group.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  await modal.getByRole("button", { name: "Back to Board", exact: true }).click();
+  await workspace.locator("[data-execution-work-item]").filter({hasText: "Work 4"}).click();
+  await workspace.getByRole("button", { name: "Open Work Session", exact: true }).click();
+  await expect(modal.getByText("Work item #4", {exact: true})).toBeVisible();
+  await group.getByText("2 work items covered", {exact: true}).click();
+  await expect(group.getByText("#3 · Work 3", {exact: true})).toBeVisible();
+  await expect(group.getByText("#4 · Work 4", {exact: true})).toBeVisible();
+  expect(state.writes).toEqual([]);
+});
+
+test("Delivery History opens the work session and review proof for inspection", async ({ page }) => {
+  const { state, modal } = await harness(page, {
+    history: true, feature: true, complete: true, sessionStatus: "closed", sessionId: null, omitSessionCoverage: true,
+  });
+  await expect(modal.getByRole("heading", {name: "Saved Work Session", exact: true})).toBeVisible();
+  await expect(modal.getByText("2 work items covered", {exact: true})).toBeVisible();
+  await expect(modal.getByRole("link", {name: "example/work #43 ↗", exact: true})).toBeVisible();
+  await expect(modal.getByRole("button", {name: "Review Feature #2", exact: true})).toHaveCount(0);
+  await expect(modal.getByRole("region", {name: "Session actions"})).toHaveCount(0);
+  expect(state.writes).toEqual([]);
+});
+
+test("the work session shows the named failed verification result", async ({ page }) => {
+  const failure = { name: "TypeScript validation", reason: "TypeScript validation failed for the exact owner source revision." };
+  const { state, modal } = await harness(page, { code: "project-review-evidence", verificationRejection: failure });
+  const verify = modal.getByRole("button", {name: "Prepare verification results", exact: true});
+  await verify.click();
+  await expect(modal.getByRole("heading", {name: "Failed checks", exact: true})).toBeVisible();
+  await expect(modal.getByText("TypeScript validation", {exact: true})).toBeVisible();
+  await expect(modal.getByText(failure.reason, {exact: true})).toBeVisible();
+  await expect(verify).toBeVisible();
+  expect(state.writes).toHaveLength(1);
+  expect(new Set(state.resultReads)).toEqual(new Set([state.verificationCommandId]));
 });
 
 for (const [shape,largeFeature] of [["single repo",false],["seven children across two repos",true]]) {
@@ -323,11 +437,28 @@ test(`a closed grouped session carries the approved proof into Feature review an
   await review.getByRole("radio", { name:"I confirm this work is complete and the evidence is accurate", exact:true }).click();
   await review.getByRole("button", { name:"Record completion", exact:true }).click();
   const outcome = page.getByRole("dialog", { name:"Feature Outcome", exact:true });
-  await expect(outcome).toContainText("The completed child work delivered the reviewed outcome.");
-  await expect(outcome.getByRole("link", { name:"example/work #43", exact:true })).toHaveAttribute("href", "https://github.com/example/work/pull/43");
+  const saved = outcome.getByRole("article", { name:"Saved completion evidence", exact:true });
+  await expect(saved).toContainText("The completed child work delivered the reviewed outcome.");
+  const savedLink = saved.getByRole("link", { name:"example/work #43", exact:true });
+  await expect(savedLink).toHaveAttribute("href", "https://github.com/example/work/pull/43");
+  await expect(savedLink).toHaveCSS("color", "rgb(128, 80, 15)");
+  await expect(savedLink).toHaveCSS("text-decoration-line", "underline");
+  const field = saved.locator("..");
+  await expect(field).toHaveCSS("background-color", "rgb(248, 244, 235)");
+  await expect(field).toHaveCSS("border-top-width", "1px");
+  await expect(saved).toHaveCSS("color", "rgb(21, 19, 14)");
+  await expect(saved).toHaveCSS("font-size", "12.48px");
+  await expect(saved.getByRole("heading", {name:"Completion Summary", exact:true})).toHaveCSS("font-weight", "760");
+  if (!largeFeature) {
+    for (const width of [1440, 990]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect.poll(() => field.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await outcome.screenshot({ path: test.info().outputPath(`feature-outcome-${width}.png`) });
+    }
+  }
   await outcome.getByRole("button", { name:"Back to Board", exact:true }).click();
   await workspace.getByRole("button", { name:"View Feature Outcome", exact:true }).click();
-  await expect(outcome).toContainText("The completed child work delivered the reviewed outcome.");
+  await expect(saved).toContainText("The completed child work delivered the reviewed outcome.");
   expect(state.writes.map(entry => entry.path)).toEqual(["/api/delivery/execution/3/work-session/close","/api/delivery/execution/2/completion"]);
   expect(state.errors).toEqual([]);
 });
@@ -490,6 +621,11 @@ test("source editor explains blocked source, resumes an expired save, and review
   await editor.getByRole("button",{name:"Check source workspace",exact:true}).click();
   await editor.getByRole("button",{name:"Retry original save",exact:true}).click();
   await expect(editor.getByRole("button",{name:"Mark saved digest inspected",exact:true})).toBeEnabled();
+  await expect(editor.getByText("Private draft saved.",{exact:true})).toBeVisible();
+  await expect(editor.getByText("2 work items covered",{exact:true})).toBeVisible();
+  await editor.getByRole("button", {name:"Show saved draft details",exact:true}).click();
+  await expect(editor.getByText(savedDigest,{exact:true})).toBeVisible();
+  await editor.getByRole("button", {name:"Hide saved draft details",exact:true}).click();
   await editor.getByRole("radio",{name:"Review diff",exact:true}).click();
   await expect(editor.locator(".cm-content").first()).toContainText("Original selected range");
   await expect(editor.locator(".cm-content").last()).toContainText("Revised selected range");
@@ -520,7 +656,7 @@ test("human review remains a link and reconstruction uses its bounded owner acti
   expect(state.writes.map(item=>item.path)).toEqual(["/api/delivery/execution/3/work-session/reconstruct"]);
   state.code="architecture-human-gate-required";state.requiredWork=4;
   await modal.getByRole("button",{name:"Refresh session",exact:true}).click();
-  await modal.getByRole("button",{name:"Open Required Work",exact:true}).click();
+  await modal.getByRole("button",{name:"View Related Work",exact:true}).click();
   await expect(workspace.locator('[data-execution-work-item]').filter({hasText:"Work 4"})).toHaveAttribute("aria-pressed","true");
   expect(state.writes).toHaveLength(1);
   expect(state.errors).toEqual([]);

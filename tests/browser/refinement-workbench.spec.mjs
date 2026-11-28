@@ -73,7 +73,9 @@ test("readiness reuses the locked Refinement tree without persisting inspection 
   await tree.getByRole("button", { name: /^\d+ User Story #1100\b/i }).click();
   await expect(tree.getByText(note, { exact: true })).toHaveCount(0);
   await tree.getByRole("button", { name: /^View Notes for User story/ }).click();
-  await expect(tree.getByText(note, { exact: true })).toBeVisible();
+  const savedNote = tree.getByRole("region", { name: "Notes", exact: true });
+  await expect(savedNote.getByText(note, { exact: true })).toBeVisible();
+  await expect(savedNote.locator("> div")).toHaveCSS("background-color", "rgb(248, 244, 235)");
   await expect(review.getByRole("textbox")).toHaveCount(0);
   await expect(review.getByRole("radio")).toHaveCount(0);
   await expect(review.getByRole("button", { name: "Mark reviewed", exact: true })).toHaveCount(0);
@@ -112,7 +114,8 @@ for (const width of [1280, 1700]) test(`long real-shaped work tree is navigable 
   await d.getByRole("button", { name: "Read work item", exact: true }).click();
   const details = modal(page), body = details.getByRole("article", { name: "Full work description", exact: true });
   await expect(body.getByRole("heading", { name: "What this achieves", exact: true })).toBeVisible();
-  await expect(body.locator('xpath=ancestor::section[@data-description-format][1]')).toHaveAttribute("data-description-format", "lines");
+  await expect(body.locator("..")).toHaveCSS("background-color", "rgb(248, 244, 235)");
+  await expect(body).toHaveCSS("color", "rgb(21, 19, 14)");
   await expect(body.locator('section[data-frame="padded"]')).toHaveCount(0);
   await expect(body.getByRole("listitem")).toHaveCount(2);
   await expect(body.locator("pre")).toContainText("<script>literal work content, never executable</script>");

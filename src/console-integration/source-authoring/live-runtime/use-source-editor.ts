@@ -292,7 +292,7 @@ export function useSourceEditor(target: SourceEditorTarget, onSaved: (draft: Sou
           const ack = await sourceEditorRequest<SourceSaveAcknowledgement>(`${target.endpoint}/draft`, command.current);
           receivedAcknowledgement = true;
           if (ack.commandId !== command.current.command_id || ack.current.sessionId !== current.current.sessionId) throw new Error("Save acknowledgement belongs to another source command or session.");
-          setNotice(`Private draft saved at ${ack.savedRevision}. Exact digest: ${ack.savedDigest}. Source acceptance is a separate action.`);
+          setNotice("Private draft saved.");
           if (ack.current.revision !== ack.savedRevision || ack.current.attempt?.digest !== ack.savedDigest) {
             command.current = null; setUncertain(false); throw new Error("The original save is acknowledged, but the owner now has a newer draft. Your local edits remain; reload explicitly to reconcile.");
           }

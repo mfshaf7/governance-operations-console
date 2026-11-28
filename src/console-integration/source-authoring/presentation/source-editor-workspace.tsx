@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { TerasLoadingState,TerasActionButton,TerasActionRow,TerasCodeEditor,TerasContentRegion,TerasContentTray,TerasDraftCloseGuardDialog,TerasEmptyState,TerasFieldStack,TerasMetadataList,TerasModalShell,TerasNoteField,TerasPanel,TerasPanelHeader,TerasSegmentedControl,TerasTextField } from "@/teras";
 import { byteLength,sourceSectionLimits,type SourceDraft,type SourceEditorTarget } from "../source-editor-contract.ts";
 import { sourceBufferOperations } from "../source-editor-model.ts";
@@ -13,7 +14,7 @@ import { useSavedProjectRuntime } from "../live-runtime/use-saved-project-runtim
 import { SourceAssistantPanel } from "./source-assistant-panel.tsx";
 import styles from "./source-editor-workspace.module.css";
 
-export function SourceEditorWorkspace({target,onClose,onSaved,onReviewed}:{target:SourceEditorTarget;onClose:()=>void;onSaved:(draft:SourceDraft)=>void;onReviewed:(draft:SourceDraft)=>void}) {
+export function SourceEditorWorkspace({target,onClose,onSaved,onReviewed,workContext}:{target:SourceEditorTarget;onClose:()=>void;onSaved:(draft:SourceDraft)=>void;onReviewed:(draft:SourceDraft)=>void;workContext?:ReactNode}) {
  const runtime=useSourceEditor(target,onSaved),current=runtime.data,assistant=useSourceAssistant(target,runtime);
  const [assistantOpen,setAssistantOpen]=useState(true),[mode,setMode]=useState<"edit"|"diff">("edit");
  const [previewLayout,setPreviewLayout]=useState<"none"|"preview"|"split">("none");
@@ -72,6 +73,7 @@ export function SourceEditorWorkspace({target,onClose,onSaved,onReviewed}:{targe
      <TerasPanelHeader actionsLayout="inline" kicker={runtime.pending?"Working":runtime.dirty&&!retained?"Unsaved local changes":"Source status"} title={runtime.blocked==="expired"?"Console access expired":runtime.blocked==="dirty"?"Repository has uncommitted changes":retained?"Review previous draft":runtime.error?current?"Source action needs attention":"Source workspace unavailable":current?runtime.dirty?`${operations.length} changed ${operations.length===1?"file":"files"}`:"Ready to work":"Loading source workspace"}
       description={runtime.error??runtime.notice??undefined}
       actions={retained ? undefined : <TerasActionRow><TerasActionButton emphasis="secondary" aria-expanded={assistantOpen} onClick={()=>setAssistantOpen(!assistantOpen)}>{assistantOpen?"Hide AI assistant":"Show AI assistant"}</TerasActionButton><TerasActionButton emphasis="secondary" onClick={()=>setShowDetails(!showDetails)}>{showDetails?"Hide saved draft details":"Show saved draft details"}</TerasActionButton></TerasActionRow>} />
+     {workContext}
      {runtime.pending?<TerasLoadingState inline={!!current} label={current?"Reading or saving source…":"Loading source workspace…"} skeleton="details"/>:null}
      {runtime.blocked?<TerasActionRow><TerasActionButton emphasis="secondary" disabled={runtime.pending} onClick={()=>void runtime.checkWorkspace()}>Check source workspace</TerasActionButton></TerasActionRow>:null}
      {target.retainedDraftAvailable && current ? <TerasContentTray kicker="Draft recovery" title="Saved work from the previous workspace"

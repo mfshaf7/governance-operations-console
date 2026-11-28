@@ -16,6 +16,8 @@ export function SourceAuthorizationPanel({ subject, sourceStartDigest, decision 
   onAccessClosed?: () => void;
 }) {
   const runtime = useSourceAuthorization(subject, sourceStartDigest, decision, boundIntentRef, activeSession, closureSessionId), preparation = runtime.preparation, scope = preparation?.source_intent;
+  const approvedWork = preparation?.start_decision?.covered_work_item_ids;
+  const coveredCount = Array.isArray(approvedWork) ? approvedWork.length : 0;
   useEffect(() => { onIntentChange(runtime.approvedIntent); }, [runtime.approvedIntent, onIntentChange]);
   const canPrepare = !closureSessionId && preparationAllowed && runtime.ready && (!preparation || preparation.authorization.state === "revoked");
   const state = preparation?.authorization.state;
@@ -38,6 +40,7 @@ export function SourceAuthorizationPanel({ subject, sourceStartDigest, decision 
       {runtime.pending && !scope ? <TerasLoadingState label={waiting} skeleton="details" /> : null}
       {scope ? <TerasMetadataList items={[
         { label: "Repository", value: scope.repository }, { label: "Branch", value: scope.branch },
+        ...(coveredCount ? [{ label: "Work covered", value: `${coveredCount} work item${coveredCount === 1 ? "" : "s"}` }] : []),
         { label: "Purpose", value: scope.purpose === "trusted-owner-bootstrap" ? "Repository setup files only" : "Work on the reviewed changes" },
         ...(scope.subject.kind === "repository-bootstrap" ? [
           { label: "Allowed files", value: scope.subject.allowed_paths.join(", ") },
