@@ -76,6 +76,7 @@ export function projectCanonicalDeliveryWorkspace(value: unknown, sourceRevision
     const posture = navigation?.package_posture ?? postures[backendStatus];
     const openCount = integer(summary.open_descendant_count, true);
     const workSessions = sessions(item.work_sessions, root);
+    const sessionUnavailable = item.work_session_read_unavailable === true;
     selected.push({ delivery_package_id: packageId, owner_repo: typeof epic.owner_repo === "string" ? epic.owner_repo : "Unassigned", source_revision: sourceRevision,
       active_execution_target_id: navigation?.active_work_item_ids.length === 1 ? `work-item-${navigation.active_work_item_ids[0]}` : null,
       next_execution_target_id: navigation?.prepared_work_item_ids.length === 1 ? `work-item-${navigation.prepared_work_item_ids[0]}` : null, milestones: [],
@@ -91,7 +92,8 @@ export function projectCanonicalDeliveryWorkspace(value: unknown, sourceRevision
       source_ref: String(epic.record_ref), target_pi: nullableText(epic.target_pi),
       summary: root.blocker?.statement || (navigation?.blocking_scope === "all-work"
         ? "The remaining in-scope work is waiting. Open the Work Board to review the reasons."
-        : `${openCount} open work ${openCount === 1 ? "item" : "items"}.`),
+        : sessionUnavailable ? "A Work Session in this package needs recovery."
+          : `${openCount} open work ${openCount === 1 ? "item" : "items"}.`),
       tone: posture === "Blocked" ? "danger" : posture === "Closeout Pending" ? "warn" : tone(backendStatus),
       tree_root_id: root.id, workflow_phase: navigation?.workflow_phase ?? workflowPhase(root),
       available_actions: [],

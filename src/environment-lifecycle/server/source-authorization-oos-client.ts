@@ -11,11 +11,18 @@ export async function listSourceAuthorizations(options: Options & { workItemRef?
   if (!object(value) || value.workflow_id !== "source-credential-preparation-list" || !Array.isArray(value.preparations) || value.preparations.length > 200) throw new Error("Source authorization list is malformed.");
   return value.preparations.map(verifyPreparation);
 }
-export async function readSourceAuthorization(intentId: string, options: Options = {}) {
+export async function readSourceAuthorization(intentId: string, options: Options & { verifyStart?: boolean } = {}) {
   identifier(intentId);
-  const result = verifyPreparation(await platformOwnerRequest(`${base}/${encodeURIComponent(intentId)}`, { method: "GET" }, options));
+  const value = await platformOwnerRequest(`${base}/${encodeURIComponent(intentId)}${options.verifyStart ? "?verify_start=true" : ""}`,
+    { method: "GET" }, options, options.verifyStart ? sourceAuthorizationWriteTimeoutMs : undefined);
+  if (!object(value)) throw new Error("Source authorization read is unavailable.");
+  const { start_access, ...projection } = value;
+  const result = verifyPreparation(projection);
   if (result.intent_id !== intentId) throw new Error("Source authority returned another intent.");
-  return result;
+  if (options.verifyStart && start_access !== "active" && start_access !== "renewal-required" && start_access !== "scope-changed") {
+    throw new Error("Current Start eligibility is unavailable.");
+  }
+  return options.verifyStart ? { ...result, start_access } : result;
 }
 export async function prepareSourceAuthorization(input: unknown, options: Options = {}) {
   if (!object(input) || Object.keys(input).sort().join(",") !== "decision,expiresAt,preparationId,subject,supersedesIntentDigest" || !object(input.subject)) throw new Error("Source authorization preparation has invalid fields.");

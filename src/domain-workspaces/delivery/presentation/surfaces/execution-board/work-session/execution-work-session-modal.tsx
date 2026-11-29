@@ -43,6 +43,8 @@ type WorkSessionRuntime = {
   closeWork: () => Promise<unknown>;
   continueWork: (sourceIntentRef?: string, reviewedVerificationDigest?: string) => Promise<unknown>;
   mergeWork: () => Promise<unknown>;
+  interrupted?: boolean;
+  rejectedSourceIntent?: string | null;
   operationStatus?: "idle" | "checking" | "completed" | "failed";
   publication?: DeliveryPublication | null;
   accessCheckStatus?: "idle" | "checking" | "failed";
@@ -144,7 +146,7 @@ export function ExecutionWorkSessionModal({
   const scope = projection?.source_access_scope;
   const boundIntentRef = projection?.source_authorization?.intent_ref ?? null;
   const sourceAccessKey = JSON.stringify([target.workItemId, projection?.session_id, scope, boundIntentRef, sourceDecision]);
-  const sourceIntent = sourceAccess?.scope === sourceAccessKey ? sourceAccess.intent : null;
+  const sourceIntent = sourceAccess?.scope === sourceAccessKey && sourceAccess.intent !== runtime.rejectedSourceIntent ? sourceAccess.intent : null;
   const updateSourceIntent = useCallback((intent: string | null) => {
     setSourceAccess(current => current?.scope === sourceAccessKey && current.intent === intent ? current : { scope: sourceAccessKey, intent });
   }, [sourceAccessKey]);
@@ -222,7 +224,10 @@ export function ExecutionWorkSessionModal({
   const checkingAccess = runtime.accessCheckStatus === "checking";
   const accessFailed = runtime.accessCheckStatus === "failed";
   const waitingForSourceAccess = requiresSourceAccess && (!scope || !sourceIntent);
-  const sourceProgress = checkingPublication ? {
+  const sourceProgress = runtime.interrupted ? {
+    title: "Work Session needs recovery", status: "Action interrupted",
+    description: "The original action stopped before its result was confirmed. Read the current session to see what was saved.",
+  } : checkingPublication ? {
     title: "Pull request opened", status: "Verifying",
     description: "The pull request is open. Delivery is still collecting verification results for this revision.",
   } : checkingAccess ? {
@@ -618,7 +623,7 @@ export function ExecutionWorkSessionModal({
                 title="Session progress"
                 description={projection.closed_review_unavailable ? "This session is closed. Its final review could not be read. Refresh the session to try again."
                   : projection.state === "closed" && !closedReview && !projection.facts && !projection.pull_request
-                  ? "This session is closed. Its closure record does not list the pull request or verification results."
+                  ? "Work is complete. Read the current session to view its saved review and checks."
                   : undefined}
               />
               <TerasMetadataList items={workSessionProgress(projection)} />
@@ -672,7 +677,11 @@ export function ExecutionWorkSessionModal({
               statusTone={unavailable ? "danger" : pendingProgress ? "info" : diagnostic || move?.status === "Blocked" ? "warn" : move?.status === "Complete" ? "ok" : "info"}
               title={nextProgress?.title ?? (checkingOperation ? "Checking the original result" : unavailable ? "Session unavailable" : waitingForSourceAccess ? "Review repository access" : move?.title ?? "Work session status")}
             />
-            {checkingOperation || checkingAccess || checkingPublication ? runtime.resumeRebuild ? (
+            {runtime.interrupted ? (
+              <TerasActionButton emphasis="secondary" disabled={submitting} onClick={() => run(runtime.refresh, "Reading the work session")}>
+                Read Current Session
+              </TerasActionButton>
+            ) : checkingOperation || checkingAccess || checkingPublication ? runtime.resumeRebuild ? (
               <TerasActionButton disabled={submitting} onClick={() => run(runtime.resumeRebuild!)}>Resume Saved Rebuild</TerasActionButton>
             ) : null : failedOperation ? (
               <TerasActionButton disabled={submitting} onClick={() => run(async () => {
@@ -748,6 +757,7 @@ export function ExecutionWorkSessionModal({
             subject={{ kind: "delivery", work_item_ref: scope?.work_item_ref ?? `work-item-${target.workItemId}` }} sourceStartDigest={scope?.source_start_digest ?? null}
             decision={projection?.session_id || !decisionReady || sourceChanged ? null : sourceDecision} onIntentChange={updateSourceIntent}
             preparationAllowed={Boolean(projection?.session_id ? scope : (decisionReady && !sourceChanged))}
+            verifyStart={!projection?.session_id && decisionReady} rejectedIntent={runtime.rejectedSourceIntent}
             boundIntentRef={boundIntentRef}
             activeSession={scope && projection?.session_id ? { sessionId: projection.session_id, landingUnitId: projection.landing_unit_id, predecessorIntentRef: scope.predecessor_intent_ref } : null}
             closureSessionId={sourceAccessClosing ? projection?.source_authorization?.session_id : undefined}

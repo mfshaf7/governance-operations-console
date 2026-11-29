@@ -31,7 +31,7 @@ export async function readDeliveryCommandOutcomeRoute(
       { method: "GET", headers: { "x-oos-operator-id": config.operatorId } },
       fetch,
       15_000,
-    ) as { command_id?: unknown; state?: unknown; result?: unknown; rebuild_revision?: unknown; publication?: unknown };
+    ) as { command_id?: unknown; state?: unknown; result?: unknown; rebuild_revision?: unknown; publication?: unknown; recovery_required?: unknown };
 
     if (value.command_id !== commandId) return response({ error: "Delivery returned an inconsistent operation reference." }, 502);
     if (value.state === "completed") {
@@ -50,7 +50,8 @@ export async function readDeliveryCommandOutcomeRoute(
       const rebuildRevision = workSession && value.state === "pending" && typeof value.rebuild_revision === "string" &&
         Number.isFinite(Date.parse(value.rebuild_revision)) ? value.rebuild_revision : undefined;
       const publication = workSession && value.state === "pending" ? value.publication : undefined;
-      return response({ state: value.state, ...(rebuildRevision ? { rebuildRevision } : {}), ...(publication ? { publication } : {}) });
+      return response({ state: value.state, ...(rebuildRevision ? { rebuildRevision } : {}), ...(publication ? { publication } : {}),
+        ...(workSession && value.state === "pending" && value.recovery_required === true ? { recoveryRequired: true } : {}) });
     }
     return response({ error: "Delivery returned an unrecognized operation state." }, 502);
   } catch (error) {
