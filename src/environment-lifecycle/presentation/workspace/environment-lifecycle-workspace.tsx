@@ -14,6 +14,7 @@ import {
   TerasPanel,
   TerasPanelHeader,
   TerasPanelStack,
+  TerasSegmentedControl,
   TerasDraftCloseGuardDialog,
   TerasFullscreenSurfaceFrame,
   TerasModalShell,
@@ -203,6 +204,7 @@ export function EnvironmentLifecycleWorkspace({
   const [dirty, setDirty] = useState(false);
   const [closeGuardOpen, setCloseGuardOpen] = useState(false);
   const runtime = useEnvironmentLifecycleRuntime({ products, profiles });
+  const [profileView, setProfileView] = useState<"profiles" | "requests">("profiles");
   const liveRuntime = usePlatformOperationsRuntime(activeWorkspaceId);
   const profileRuntime = useDevIntegrationProfiles(activeWorkspaceId === "dev-integration" && liveRuntime.snapshot.mode === "live");
   const productRuntime=useGovernedProducts(activeWorkspaceId==="governed-releases" && liveRuntime.snapshot.mode==="live");
@@ -272,10 +274,12 @@ export function EnvironmentLifecycleWorkspace({
                   live={{runtime:productRuntime,actions:(product,onInspect)=><NativeReleaseActions product={product} current={productRuntime.current&&liveRuntime.snapshot.status==="current"} runtime={liveRuntime} onInspect={onInspect}/>,history:productId=><PlatformOperationHistory onRead={liveRuntime.read} onControl={liveRuntime.control} operations={liveRuntime.snapshot.operations.filter(operation=>operation.command.subject.ref===`product:${productId}`)} controlsAvailable={liveRuntime.snapshot.status==="current"}/>}}/>
               </TerasPanelStack> : activeWorkspaceId === "dev-integration" && profileRuntime.projection ? <TerasPanelStack fill="last">
                 <TerasPanel fit="content" frame="padded" treatment="neutral"><TerasPanelHeader
-                  kicker="Source" title="Dev Integration profiles" description={profileRuntime.error ?? "Canonical registry and committed profile contracts. Runtime observations retain independent freshness."}
+                  kicker="Development environments" title="Profiles and requests"
+                  description={profileRuntime.error ?? "Profiles define development setups. To see a running project, open Manage project runtime in its source workspace."}
                   statusLabel={profileRuntime.current ? "Current" : "Retained"} statusTone={profileRuntime.current ? "info" : "warn"}
-                  actions={<TerasActionButton busy={profileRuntime.loading} emphasis="secondary" onClick={() => {void profileRuntime.load();void liveRuntime.load();}}>Refresh</TerasActionButton>}/></TerasPanel>
-                <DevIntegrationSurface profiles={ownerProfiles} historyEvents={[]} onDirtyChange={setDirty}
+                  actions={<TerasSegmentedControl ariaLabel="Development environment view" value={profileView} onValueChange={setProfileView}
+                    options={[{value:"profiles",label:"Profiles"},{value:"requests",label:"Custom requests"}]}/>}/></TerasPanel>
+                {profileView === "requests" ? <DevIntegrationRequestHistory runtime={profileRuntime} /> : <DevIntegrationSurface profiles={ownerProfiles} historyEvents={[]} onDirtyChange={setDirty}
                   focusProfileId={entryIntent?.subjectRef?.replace(/^profile:/, "") ?? null}
                   live={{runtime:profileRuntime,
                     controls:(profileId,tab) => <TerasPanelStack fill="last" scroll><PlatformOperationsLiveSurface controlsOnly kind="dev-integration"
@@ -284,7 +288,7 @@ export function EnvironmentLifecycleWorkspace({
                       actionFilter={tab === "handoff" ? ["dev-integration.promote-check"] : ["dev-integration.start","dev-integration.status","dev-integration.access","dev-integration.smoke","dev-integration.stop","dev-integration.reset"]}/></TerasPanelStack>,
                     history:profileId => <PlatformOperationHistory onControl={liveRuntime.control} onRead={liveRuntime.read}
                       operations={liveRuntime.snapshot.operations.filter(operation => operation.command.subject.ref === `profile:${profileId}`)}
-                      controlsAvailable={liveRuntime.snapshot.mode === "live" && liveRuntime.snapshot.status === "current"}/>}}/>
+                      controlsAvailable={liveRuntime.snapshot.mode === "live" && liveRuntime.snapshot.status === "current"}/>}}/>}
               </TerasPanelStack> : <PlatformOperationsLiveSurface
                 kind={activeWorkspaceId}
                 focusRecordRef={entryIntent?.subjectRef}
@@ -293,7 +297,6 @@ export function EnvironmentLifecycleWorkspace({
                 onSubmit={liveRuntime.submit}
                 snapshot={liveRuntime.snapshot}
               />}
-              {activeWorkspaceId === "dev-integration" && profileRuntime.projection ? <DevIntegrationRequestHistory runtime={profileRuntime}/> : null}
               {activeWorkspaceId==="governed-releases" && !productRuntime.projection && productRuntime.error ? <TerasPanel fit="content" frame="padded" treatment="neutral"><TerasPanelHeader kicker="Product readback" title="Product register unavailable" description={productRuntime.error??"Reading product source contracts. The action catalog alone does not supply registered products."} actions={<TerasActionButton emphasis="secondary" onClick={()=>void productRuntime.load()}>Retry product read</TerasActionButton>}/></TerasPanel> : null}
               <PlatformOperationHistory
                 loading={liveRuntime.loading || liveRuntime.snapshot.status === "loading"}

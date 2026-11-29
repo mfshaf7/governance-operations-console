@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { TerasActionButton, TerasActionRow, TerasContentTray, TerasEmptyState,
   TerasFieldStack, TerasList, TerasLoadingState, TerasSelectableRow, TerasTechnicalDetails } from "@/teras";
+import { RuntimeOperationDetails } from "./project-runtime-operation-details.tsx";
 import { openExternalConsoleRoute } from "../../external-route.ts";
 import type { useSavedProjectRuntime } from "../live-runtime/use-saved-project-runtime.ts";
 import type { SavedProjectRun } from "../saved-project-runtime-contract.ts";
@@ -40,10 +41,11 @@ function RunDetails({ run }: { run: SavedProjectRun }) {
   ]} />;
 }
 
-export function SavedProjectRuntimePanel({ runtime, draft, dirty }: {
+export function SavedProjectRuntimePanel({ runtime, draft, dirty, managementEndpoint }: {
   runtime: ReturnType<typeof useSavedProjectRuntime>;
   draft: SourceDraft | null;
   dirty: boolean;
+  managementEndpoint?: string;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const run = runtime.latest;
@@ -86,6 +88,9 @@ export function SavedProjectRuntimePanel({ runtime, draft, dirty }: {
       {selectedRun ? <TerasContentTray title={statuses[selectedRun.status]}
         description={`Saved source · ${sourceLabel(selectedRun.source_revision)}`}>
         <RunDetails run={selectedRun} />
+        {managementEndpoint ? <RuntimeOperationDetails key={selectedRun.acknowledgement.operation_id}
+          endpoint={managementEndpoint} project={runtime.overview?.project_ref}
+          command={selectedRun.acknowledgement.command_id} operation={selectedRun.acknowledgement.operation_id} /> : null}
       </TerasContentTray> : null}
       {runtime.overview.before ? <TerasActionRow><TerasActionButton emphasis="secondary" disabled={runtime.checking} onClick={runtime.loadOlder}>Load earlier runs</TerasActionButton></TerasActionRow> : null}
     </TerasContentTray> : !runtime.checking && runtime.overview ? <TerasEmptyState>No saved-source runs have been recorded for this project.</TerasEmptyState> : null}
