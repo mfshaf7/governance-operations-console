@@ -9,7 +9,7 @@ import type { SourceDraft } from "../source-editor-contract.ts";
 
 const activePhases = new Set(["acknowledged", "preparing", "building", "starting"]);
 const definiteRejections = new Set(["project_runtime_command_invalid", "project_runtime_selection_changed",
-  "project_runtime_revision_stale", "project_runtime_setup_unavailable"]);
+  "project_runtime_revision_stale", "project_runtime_setup_unavailable", "project_runtime_source_session_closed"]);
 
 class RuntimeResponseError extends Error {
   constructor(message: string, readonly code: string | undefined, readonly status: number) { super(message); }
