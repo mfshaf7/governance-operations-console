@@ -40,6 +40,21 @@ this local deployment or verifying one identity does not qualify independent
 customer installation. A customer must not depend on the original developer's
 accounts, App identifiers, private files, preloaded Vault state or Codex help.
 
+### Secret Storage During Installation
+
+The first customer release must offer two setup options to the installation
+administrator:
+
+- **Set up secret storage automatically (default).** The package provisions and
+  connects its own secret store as part of installation.
+- **Use your organization’s Vault.** The administrator supplies the Vault
+  address and authorizes the installation to use a dedicated secret path. Setup
+  verifies the connection and the permissions Platform needs before marking
+  secret storage ready.
+
+Both options lead to the same post-install **Connect GitHub** workflow. Platform
+handles credential custody and renewal through the selected store.
+
 ### Required Customer Experience
 
 Post-install onboarding must ask which GitHub destinations the user wants:
@@ -100,8 +115,10 @@ installation evidence satisfy the acceptance below.
 ### Release Acceptance Evidence
 
 Qualify a fresh supported installation and a separate customer account or
-organization with no inherited developer credentials or private state. Show
-provider-free startup, guided authorization, actual connection verification,
+organization with no inherited developer credentials or private state. Rehearse
+both secret-storage options from a clean install, including connection and access
+verification for customer-managed Vault. Show provider-free startup, guided
+authorization, actual connection verification,
 supported private-repository creation/linking and metadata inspection, access
 handling for the next repository, automatic renewal and restart recovery, and
 understandable revocation/reconnection behavior. Routine operation must be
