@@ -430,8 +430,9 @@ review authority.
    access request**. Review the repository, branch, and expiry, then choose
    **Approve repository access**. This lets the Console work with the named
    repository and branch for this session.
-6. Choose `Start Work Session`. OOS validates the exact decision and returns
-   the next projection and immutable command receipt.
+6. Choose `Start Work Session` when **Repository access** is active. Delivery
+   checks the grant against the current work scope. If that scope has changed,
+   review the current work requirements and approve access for the new scope.
 7. Use the action shown for the exact OOS projection. Automatable transitions
    include source-workspace preparation, source publication, evidence checks,
    Review Packet preparation, readiness evaluation, and finalization.
@@ -457,13 +458,14 @@ review authority.
    finalized review links and available checks. When its parent Feature is
    ready for its separate review, use **Review Feature** to open that review
    directly. Any remaining repository access closure comes first.
-10. If OOS reports an explicit rejection, review the current session and
-    correct the input before issuing a new operator action. When the browser
-    loses the response, the Console follows the original command reference
-    and shows its pending or completed result. The reference survives a reload
+10. After Delivery accepts an action, the Console follows its original command
+    reference and shows its pending or completed result. A lost response
+    follows the same readback. The reference survives a reload
     in the same browser tab. After the provider confirms a pull request,
     its link appears while verification continues. After closing the work,
-    check the retained repository access closure if Platform is still releasing it.
+    the saved review and verification remain visible while Platform releases
+    repository access. If the session needs recovery, check the current session
+    and original command before taking further action.
 
 **Refresh session** remains the canonical status read. The command
 read looks up the original owner record and receipt. Neither read repeats a

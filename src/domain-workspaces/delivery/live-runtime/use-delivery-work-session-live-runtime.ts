@@ -89,9 +89,11 @@ export function useDeliveryWorkSessionLiveRuntime(
   const confirmedRevision = useRef<string | null>(null);
   const [dispatching, setDispatching] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [interrupted, setInterrupted] = useState(false);
   const [publication, setPublication] = useState<DeliveryPublication | null>(null);
   const [pendingAccess, setPendingAccess] = useState<{ operationId: string; intentId: string } | null>(null);
   const [accessCheckFailed, setAccessCheckFailed] = useState(false);
+  const [rejectedSourceIntent, setRejectedSourceIntent] = useState<string | null>(null);
   const [pendingRebuild, setPendingRebuild] = useState<{ reference: DeliveryCommandReference; revision: string } | null>(null);
   const changed = useRef(onCanonicalChanged); changed.current = onCanonicalChanged;
   const publish = useCallback((next: DeliveryWorkSessionSnapshot) => {
@@ -179,6 +181,7 @@ export function useDeliveryWorkSessionLiveRuntime(
     setPublication(null);
     setPendingAccess(null);
     setAccessCheckFailed(false);
+    setRejectedSourceIntent(null);
     confirmedRevision.current = null;
     if (workItemId === null) return;
     const receipt = retainedSnapshot?.projection;
@@ -237,7 +240,7 @@ export function useDeliveryWorkSessionLiveRuntime(
     publishCommand(next);
     if (next.projection?.state === "closed") void refresh(true).catch(() => undefined);
     return true;
-  }, setPendingRebuild, setPublication);
+  }, setPendingRebuild, setPublication, setInterrupted);
 
   const track = useCallback(async (action: string, target: number, path: string, body: Record<string, unknown>, observePublication = false) => {
     const commandId = commandIdentity(action);
@@ -263,6 +266,12 @@ export function useDeliveryWorkSessionLiveRuntime(
       if (next.projection?.state === "closed") void refresh(true).catch(() => undefined);
       return next;
     } catch (error) {
+      if (error instanceof DeliveryWorkSessionLiveRuntimeError &&
+          ["platform_source_start_changed", "platform_source_session_mismatch"].includes(error.code ?? "") &&
+          typeof body.sourceIntentRef === "string") {
+        setRejectedSourceIntent(body.sourceIntentRef);
+        return;
+      }
       if (error instanceof DeliveryWorkSessionLiveRuntimeError && error.code === "platform_source_credential_pending" &&
           error.sourceOperationId && typeof body.sourceIntentRef === "string") {
         setPendingAccess({ operationId: error.sourceOperationId, intentId: body.sourceIntentRef });
@@ -370,6 +379,8 @@ export function useDeliveryWorkSessionLiveRuntime(
     continueWork,
     mergeWork,
     operationStatus: checking || ownerRebuild ? "checking" as const : recovery,
+    interrupted,
+    rejectedSourceIntent,
     publication,
     accessCheckStatus: pendingAccess ? "checking" as const : accessCheckFailed ? "failed" as const : "idle" as const,
     mode: snapshot?.mode ?? null,

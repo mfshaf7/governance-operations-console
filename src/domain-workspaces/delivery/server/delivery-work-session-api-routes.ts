@@ -73,7 +73,7 @@ export async function startDeliveryWorkSessionRoute(
       ...(decision ? { decision } : {}),
       expectedSessionRevision,
       ...(sourceIntentRef ? { sourceIntentRef } : {}),
-    });
+    }, { asynchronousCommandId: decision ? commandId : undefined });
     return currentProjection(projection);
   } catch (error) {
     return workSessionErrorResponse(error);
@@ -128,15 +128,16 @@ async function commandDeliveryWorkSessionRoute(
           typeof reviewedVerificationDigest !== "string" || !/^sha256:[a-f0-9]{64}$/.test(reviewedVerificationDigest))) {
       invalid("Review the exact original merge and verifier before continuing.");
     }
+    const commandId = commandIdentity(body.commandId);
     const projection = await command(workItemId, {
-      commandId: commandIdentity(body.commandId),
+      commandId,
       ...(body.sourceIntentRef === undefined ? {} : { sourceIntentRef: sourceReference(body.sourceIntentRef)! }),
       ...(typeof reviewedVerificationDigest === "string" ? { reviewedVerificationDigest } : {}),
       expectedSessionRevision: requiredDateTime(
         body.expectedSessionRevision,
         "expected session revision",
       ),
-    });
+    }, { asynchronousCommandId: commandId });
     return currentProjection(projection);
   } catch (error) {
     return workSessionErrorResponse(error);
@@ -178,6 +179,10 @@ function sourceReference(value: unknown): string | undefined {
 }
 
 function currentProjection(projection: unknown) {
+  if (projection && typeof projection === "object" && "state" in projection && projection.state === "pending" &&
+      "command_id" in projection) {
+    return NextResponse.json(projection, { status: 202, headers: noStoreHeaders });
+  }
   return NextResponse.json(
     {
       error: null,
