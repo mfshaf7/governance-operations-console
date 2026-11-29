@@ -116,6 +116,7 @@ export type ExecutionTreeDraftNode = {
   id: string;
   kind: DeliveryComponentType;
   legacyWorkPackageId: number | null;
+  ownerRepository?: string | null;
   targetPi?: string;
   iteration?: string;
   dependsOnIds?: string[];
@@ -180,6 +181,7 @@ export function executionTreeDraftFromChangeNode(
     id: `node-${node.id}`,
     kind: deliveryChangeNodeType(node.type),
     legacyWorkPackageId: node.id,
+    ownerRepository: node.owner_repo,
     targetPi: node.target_pi ?? undefined,
     iteration: node.iteration ?? undefined,
     metadataStatus: "complete",

@@ -10,7 +10,8 @@ type Options = { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch };
 async function binding(workItemId: number, options: Options) {
   const [session, realization] = await Promise.all([readDeliveryWorkSession(workItemId, options), readDeliverySourceRealization(workItemId, options)]);
   if (!session.session_id || !session.source || session.session_id !== realization.session_id) throw new Error("Select the actual prepared source work session.");
-  return { sessionId: session.session_id, base: session.source.base_commit, realization };
+  return { sessionId: session.session_id, base: realization.editor_base_commit ?? session.source.base_commit,
+    originalBase: session.source.base_commit, realization };
 }
 async function request(workItemId: number, suffix: string, options: Options, command?: unknown, timeout = 75000) {
   const target = deliveryWorkSessionTargetId(workItemId), config = resolveDeliveryOosConfig(options.env);
@@ -29,7 +30,10 @@ export async function readDeliveryEditorFiles(workItemId: number, selection: { p
 }
 export async function readDeliveryEditorDraft(workItemId: number, options: Options = {}) {
   const current = await binding(workItemId, options), r = current.realization;
-  return { ...verifySourceDraft(await request(workItemId, "draft", options), { ...current, revision: r.revision, digest: r.attempt?.change_set?.digest ?? null, accepted: r.state === "source-created" }, "delivery-art-source-draft"), editorState: sourceEditorState(r) };
+  return { ...verifySourceDraft(await request(workItemId, "draft", options), {
+    ...current, base: r.attempt?.change_set?.base_commit ?? current.originalBase, revision: r.revision,
+    digest: r.attempt?.change_set?.digest ?? null, accepted: r.state === "source-created",
+  }, "delivery-art-source-draft"), editorState: sourceEditorState(r) };
 }
 export async function readRetainedDeliveryEditorDraft(workItemId: number, options: Options = {}) {
   const current = await binding(workItemId, options);

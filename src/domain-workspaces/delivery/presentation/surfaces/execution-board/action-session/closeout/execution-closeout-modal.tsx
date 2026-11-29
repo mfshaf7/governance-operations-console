@@ -31,9 +31,8 @@ import {
 } from "./execution-closeout-dialogs.tsx";
 import {
   executionCloseoutDraftDirty,
-  executionCloseoutEvidenceComplete,
-  executionCloseoutEvidenceIssue,
-  executionCloseoutImpactComplete,
+  executionCloseoutEvidenceChecks,
+  executionCloseoutImpactIssues,
   executionCloseoutOperation,
   executionCloseoutReadinessRows,
   executionCloseoutReadyToApply,
@@ -70,13 +69,21 @@ export function ExecutionCloseoutModal({
   const [intakeDialogOpen, setIntakeDialogOpen] = useState(false);
   const projection = runtime.projection;
   const result = runtime.lastResult;
-  const evidenceComplete = executionCloseoutEvidenceComplete(draft);
-  const impactComplete = executionCloseoutImpactComplete(draft);
+  const evidenceChecks = executionCloseoutEvidenceChecks(draft);
+  const evidenceComplete = !evidenceChecks.primaryIssue && evidenceChecks.missingSupporting.length === 0;
+  const impactIssues = executionCloseoutImpactIssues(draft);
+  const impactComplete = impactIssues.length === 0;
   const readyToApply = executionCloseoutReadyToApply({ draft, projection });
   const existingHistory = projection?.outcome_history ?? [];
   const intakeCandidate = deliveryWorkspaceIntakeCandidate(
     result?.event ?? existingHistory.at(-1) ?? null,
   );
+
+  function openImpact() {
+    setDraft(current => ({ ...current, workspaceEntrant: { ...current.workspaceEntrant,
+      validationNotes: current.workspaceEntrant.validationNotes || current.validationEvidence } }));
+    setImpactDialogOpen(true);
+  }
 
   useEffect(() => {
     if (
@@ -235,13 +242,10 @@ export function ExecutionCloseoutModal({
             draft={draft}
             error={error}
             evidenceComplete={evidenceComplete}
+            evidenceChecks={evidenceChecks}
             impactComplete={impactComplete}
             onDraftChange={setDraft}
-            onOpenImpact={() => {
-              setDraft(current => ({ ...current, workspaceEntrant: { ...current.workspaceEntrant,
-                validationNotes: current.workspaceEntrant.validationNotes || current.validationEvidence } }));
-              setImpactDialogOpen(true);
-            }}
+            onOpenImpact={openImpact}
             projection={projection}
             result={result}
             runtime={runtime}
@@ -261,13 +265,14 @@ export function ExecutionCloseoutModal({
                 Supporting Evidence
               </TerasActionButton>
             }
-            description="Record the completion, test, and validation evidence required for the terminal decision."
+            description="Fill in the completion, test and validation fields here. Open Supporting Evidence to record the demo and inspection."
             kicker="Closeout Evidence"
             title="Completion Record"
           >
             <TerasFieldGrid columns={2} align="stretch">
               <TerasNoteField
                 label="Completion summary"
+                required
                 minimumHeight="short"
                 onValueChange={(value) =>
                   setDraft((current) => ({
@@ -280,6 +285,7 @@ export function ExecutionCloseoutModal({
               />
               <TerasNoteField
                 label="Changed surfaces"
+                required
                 minimumHeight="short"
                 onValueChange={(value) =>
                   setDraft((current) => ({ ...current, changedSurfaces: value }))
@@ -294,6 +300,7 @@ export function ExecutionCloseoutModal({
                 onValueChange={value => setDraft(current => ({ ...current, testResult: value as ExecutionCloseoutDraft["testResult"] }))} />
               <TerasNoteField
                 label="Test result evidence"
+                required
                 minimumHeight="short"
                 onValueChange={(value) =>
                   setDraft((current) => ({
@@ -313,6 +320,7 @@ export function ExecutionCloseoutModal({
                 onValueChange={value => setDraft(current => ({ ...current, validationResult: value as ExecutionCloseoutDraft["validationResult"] }))} />
               <TerasNoteField
                 label="Validation evidence"
+                required
                 minimumHeight="short"
                 onValueChange={(value) =>
                   setDraft((current) => ({
@@ -325,7 +333,7 @@ export function ExecutionCloseoutModal({
               />
               </TerasFieldStack>
             </TerasFieldGrid>
-            {executionCloseoutEvidenceIssue(draft) ? <TerasEmptyState>{executionCloseoutEvidenceIssue(draft)}</TerasEmptyState> : null}
+            {evidenceChecks.primaryIssue ? <TerasEmptyState>{evidenceChecks.primaryIssue}</TerasEmptyState> : null}
           </TerasWizardPanel>
         ) : null}
         {activeStep === "review" ? (
@@ -356,6 +364,10 @@ export function ExecutionCloseoutModal({
                 label="Review Check"
                 statusLabel={impactComplete ? "Ready" : "Incomplete"}
                 title="Outcome impact"
+                detail={impactComplete ? undefined : `Needed in Configure · ${impactIssues.join(" · ")}`}
+                textOverflow="wrap"
+                actions={!impactComplete ? <TerasActionButton emphasis="secondary" size="table-compact"
+                  onClick={openImpact}>Open impact details</TerasActionButton> : undefined}
                 tone={impactComplete ? "ok" : "warn"}
               />
               <TerasSignalItem
@@ -369,6 +381,8 @@ export function ExecutionCloseoutModal({
             </TerasList>
             <TerasNoteField
               label="Acceptance note"
+              required
+              helper="Required to record the closeout decision."
               minimumHeight="short"
               onValueChange={(value) =>
                 setDraft((current) => ({ ...current, acceptanceNote: value }))
@@ -433,6 +447,7 @@ function ExecutionCloseoutSupport({
   draft,
   error,
   evidenceComplete,
+  evidenceChecks,
   impactComplete,
   onDraftChange,
   onOpenImpact,
@@ -445,6 +460,7 @@ function ExecutionCloseoutSupport({
   draft: ExecutionCloseoutDraft;
   error: string | null;
   evidenceComplete: boolean;
+  evidenceChecks: ReturnType<typeof executionCloseoutEvidenceChecks>;
   impactComplete: boolean;
   onDraftChange: (draft: ExecutionCloseoutDraft) => void;
   onOpenImpact: () => void;
@@ -541,33 +557,17 @@ function ExecutionCloseoutSupport({
           <TerasList frame="contained">
             <TerasSignalItem
               label="Primary"
-              statusLabel={
-                [
-                  draft.changedSurfaces,
-                  draft.completionSummary,
-                  draft.testResultEvidence,
-                  draft.validationEvidence,
-                ].every((value) => value.trim())
-                  ? "Ready"
-                  : "Incomplete"
-              }
+              statusLabel={evidenceChecks.primaryIssue ? "Incomplete" : "Ready"}
               title="Completion evidence"
-              tone={
-                [
-                  draft.changedSurfaces,
-                  draft.completionSummary,
-                  draft.testResultEvidence,
-                  draft.validationEvidence,
-                ].every((value) => value.trim())
-                  ? "ok"
-                  : "warn"
-              }
+              tone={evidenceChecks.primaryIssue ? "warn" : "ok"}
             />
             <TerasSignalItem
               label="Supporting"
-              statusLabel={evidenceComplete ? "Ready" : "Incomplete"}
+              statusLabel={evidenceChecks.missingSupporting.length ? "Incomplete" : "Ready"}
               title="Demo and inspection evidence"
-              tone={evidenceComplete ? "ok" : "warn"}
+              textOverflow="wrap"
+              detail={evidenceChecks.missingSupporting.length ? evidenceChecks.missingSupporting.join(" · ") : undefined}
+              tone={evidenceChecks.missingSupporting.length ? "warn" : "ok"}
             />
           </TerasList>
         </TerasWizardPanel>

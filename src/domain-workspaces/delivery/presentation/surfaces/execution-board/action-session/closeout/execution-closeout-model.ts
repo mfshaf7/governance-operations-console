@@ -116,23 +116,38 @@ export const initialExecutionCloseoutDraft: ExecutionCloseoutDraft = {
   },
 };
 
-const evidenceFields: Array<keyof ExecutionCloseoutDraft> = [
-  "changedSurfaces",
-  "completionSummary",
-  "demoEvidence",
-  "demoOutcome",
-  "demoSummary",
-  "inspectActionItems",
-  "inspectSummary",
-  "testResultEvidence",
-  "validationEvidence",
-];
+const primaryEvidence = {
+  completionSummary: "Completion summary",
+  changedSurfaces: "Changed surfaces",
+  testResultEvidence: "Test result evidence",
+  validationEvidence: "Validation evidence",
+} as const;
+const supportingEvidence = {
+  demoSummary: "Demo summary",
+  demoOutcome: "Demo outcome",
+  demoEvidence: "Demo evidence",
+  inspectSummary: "Inspection summary",
+  inspectActionItems: "Inspection actions",
+} as const;
+
+export function executionCloseoutEvidenceChecks(draft: ExecutionCloseoutDraft) {
+  const missingPrimary = Object.entries(primaryEvidence)
+    .filter(([key]) => !present(draft[key as keyof typeof primaryEvidence])).map(([, label]) => label);
+  const missingSupporting = Object.entries(supportingEvidence)
+    .filter(([key]) => !present(draft[key as keyof typeof supportingEvidence])).map(([, label]) => label);
+  let primaryIssue = missingPrimary.length ? `Fill in ${missingPrimary.join(" · ")}` : null;
+  if (!primaryIssue) {
+    try { closeoutCompletionEvidence(draft); }
+    catch (error) { primaryIssue = error instanceof Error ? error.message : "Review the evidence and observed results."; }
+  }
+  return { primaryIssue, missingSupporting };
+}
 
 export function executionCloseoutEvidenceComplete(
   draft: ExecutionCloseoutDraft,
 ) {
-  if (!evidenceFields.every((field) => present(draft[field] as string))) return false;
-  try { closeoutCompletionEvidence(draft); return true; } catch { return false; }
+  const { primaryIssue, missingSupporting } = executionCloseoutEvidenceChecks(draft);
+  return !primaryIssue && missingSupporting.length === 0;
 }
 
 function closeoutCompletionEvidence(draft: ExecutionCloseoutDraft) {
@@ -141,51 +156,49 @@ function closeoutCompletionEvidence(draft: ExecutionCloseoutDraft) {
     validation_evidence: draft.validationEvidence, completion_note: draft.completionNote }, draft.testResult, draft.validationResult);
 }
 
-export function executionCloseoutEvidenceIssue(draft: ExecutionCloseoutDraft): string | null {
-  if (![draft.completionSummary, draft.changedSurfaces, draft.testResultEvidence, draft.validationEvidence].every(present)) return null;
-  try { closeoutCompletionEvidence(draft); return null; }
-  catch (error) { return error instanceof Error ? error.message : "Review the evidence and observed results."; }
-}
-
 export function executionCloseoutImpactComplete(
   draft: ExecutionCloseoutDraft,
 ) {
-  if (draft.impactKind === "none") return true;
+  return executionCloseoutImpactIssues(draft).length === 0;
+}
+
+export function executionCloseoutImpactIssues(draft: ExecutionCloseoutDraft) {
+  if (draft.impactKind === "none") return [];
   if (draft.impactKind === "existing-product-change") {
-    return Object.values(draft.existingProduct).every(present);
+    const product = draft.existingProduct;
+    return [
+      ![product.productId, product.productOwnerRef, product.registryRef, product.registryVersion].every(present) && "Select the existing product",
+      !present(product.changeSummary) && "Describe the product change",
+    ].filter(Boolean);
   }
   const entrant = draft.workspaceEntrant;
-  const commonComplete = [
-    entrant.canonicalKey,
-    entrant.name,
-    entrant.sourceOwnerRef,
-    entrant.validationNotes,
-    entrant.validationPosture,
-    entrantRole(entrant),
-  ].every(present);
-  if (!commonComplete) return false;
+  const issues = [
+    !present(entrant.name) && "Display name",
+    !present(entrant.canonicalKey) && "Registration name",
+    !present(entrant.sourceOwnerRef) && "Primary source repository",
+    !present(entrant.validationPosture) && "Validation approach",
+    !present(entrant.validationNotes) && "Validation notes",
+    !present(entrantRole(entrant)) && "Validation role",
+  ];
   if (entrant.entrantKind === "repository") {
-    return (
-      present(entrant.repoClass) &&
-      (entrant.requiresSecurityBindings === "no" ||
-        present(entrant.securityOwner))
+    issues.push(!present(entrant.repoClass) && "Repository classification");
+  } else if (entrant.entrantKind === "product") {
+    issues.push(
+      !present(entrant.intendedEndpoint) && "How the product will be used",
+      !present(entrant.platformOwner) && "Platform repository",
+      !present(entrant.runtimeOwner) && "Runtime repository",
+      !entrant.sourceOwners.some(present) && "At least one source repository",
+    );
+  } else {
+    issues.push(
+      !present(entrant.componentClass) && "Component type",
+      !present(entrant.ownerRepo) && "Component repository",
     );
   }
-  if (entrant.entrantKind === "product") {
-    return (
-      [
-        entrant.intendedEndpoint,
-        entrant.platformOwner,
-        entrant.runtimeOwner,
-        entrant.securityOwner,
-      ].every(present) && entrant.sourceOwners.some(present)
-    );
+  if (entrant.entrantKind !== "repository" || entrant.requiresSecurityBindings !== "no") {
+    issues.push(!present(entrant.securityOwner) && "Security repository");
   }
-  return [
-    entrant.componentClass,
-    entrant.ownerRepo,
-    entrant.securityOwner,
-  ].every(present);
+  return issues.filter((issue): issue is string => Boolean(issue));
 }
 
 export function executionCloseoutReadyToApply({

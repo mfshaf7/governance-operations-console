@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { sourceSectionLimits } from "../../../console-integration/source-authoring/source-editor-contract.ts";
 import { SourceEditorUnconfirmedSaveError, readSourceAssistantBody, readSourceSaveBody, sourceFileSelectors } from "../../../console-integration/source-authoring/server/source-editor-evidence.ts";
 import { assistDeliveryEditor, readDeliveryEditorDraft, readDeliveryEditorFiles, readRetainedDeliveryEditorDraft, saveDeliveryEditorDraft } from "./delivery-source-editor-oos-client.ts";
 import { DeliveryOosError, deliveryOosConfigured } from "./delivery-oos-client.ts";
@@ -18,7 +19,7 @@ function deliveryFileSelectors(url: string) {
   const lines = selected.searchParams.getAll("line");
   selected.searchParams.delete("line");
   const paths = sourceFileSelectors(selected.href);
-  if (lines.length && (lines.length !== 1 || paths.length !== 1 || !/^[1-9]\d{0,5}$/.test(lines[0]) || Number(lines[0]) > 262144)) {
+  if (lines.length && (lines.length !== 1 || paths.length !== 1 || !/^[1-9]\d{0,6}$/.test(lines[0]) || Number(lines[0]) > sourceSectionLimits.fileBytes)) {
     throw new Error("Choose one source file and a valid starting line.");
   }
   return { paths, startLine: lines.length ? Number(lines[0]) : undefined };

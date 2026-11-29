@@ -171,10 +171,21 @@ export function ExecutionItemCompletionModal({ workItemId, onClose, onOpenSource
     finally { setPending(false); }
   }
 
-  let valid = false, evidenceIssue: string | null = null;
-  try { completionEvidenceFromForm(evidence, testResult, validationResult); valid = true; }
-  catch (failure) { if ([evidence.completion_summary, evidence.changed_surfaces, evidence.test_result_evidence, evidence.validation_evidence].every(value => value.trim())) evidenceIssue = message(failure); }
-  if (route === "stale-open-close" && (!justification.trim() || !context?.completed_related_count || context.open_child_count !== 0)) valid = false;
+  const missingEvidence = fields.filter(field => field.key !== "completion_note" && !evidence[field.key].trim());
+  let evidenceIssue: string | null = missingEvidence.length
+    ? `Fill in ${missingEvidence.map(field => field.label).join(" · ")}` : null;
+  if (!evidenceIssue) {
+    try { completionEvidenceFromForm(evidence, testResult, validationResult); }
+    catch (failure) { evidenceIssue = message(failure); }
+  }
+  if (route === "stale-open-close" && !evidenceIssue) {
+    if (!context?.completed_related_count || context.open_child_count !== 0) {
+      evidenceIssue = "This option requires completed related work and no open child items.";
+    } else if (!justification.trim()) {
+      evidenceIssue = "Explain why the parent work should be closed.";
+    }
+  }
+  const valid = !evidenceIssue;
   let piValid = false;
   try { piDraft(); piValid = true; } catch { /* Editable values are not native earned review. */ }
   const reviewedChildren = childEvidence && childEvidence.revision === context?.revision ? childEvidence.value : null;
@@ -248,7 +259,7 @@ export function ExecutionItemCompletionModal({ workItemId, onClose, onOpenSource
           </TerasTechnicalDetails> :
           <TerasSelectField label="Completion type" value={route} disabled={pending || uncertain} onValueChange={value => { setRoute(value); setConfirmed(false); }}
             options={[{ label: "Record this work item’s outcome", value: "complete" }, { label: "Close a parent after its child work is finished", value: "stale-open-close" }]} />) : null}
-        {route === "stale-open-close" ? <TerasNoteField label="Why should the parent work be closed?" value={justification} disabled={pending || uncertain}
+        {route === "stale-open-close" ? <TerasNoteField required label="Why should the parent work be closed?" value={justification} disabled={pending || uncertain}
           placeholder="Explain how the completed child work meets this parent item’s goal."
           onValueChange={value => { setJustification(value); setConfirmed(false); }} /> : null}
         {Boolean(context?.completed_child_count) ? (
@@ -287,16 +298,18 @@ export function ExecutionItemCompletionModal({ workItemId, onClose, onOpenSource
         {fields.map(field => <TerasFieldStack key={field.key} spacing="compact">
           {field.key === "test_result_evidence" || field.key === "validation_evidence" ? <TerasSelectField
             label={field.key === "test_result_evidence" ? "Test result" : "Validation result"} disabled={pending || uncertain}
+            helper="Choose a result for your notes. If it doesn’t apply, explain why in the evidence field."
             value={field.key === "test_result_evidence" ? testResult : validationResult}
             options={[{ value: "", label: "Choose the observed result" }, { value: "PASS", label: "Passed" }, { value: "FAIL", label: "Failed" },
               ...(field.key === "validation_evidence" ? [{ value: "CHECK", label: "Needs checking" }] : []),
               { value: "NOT APPLICABLE", label: "Not applicable — explain below" }, { value: "Attached artifact", label: "Result recorded in the linked artifact" }]}
             onValueChange={value => { setConfirmed(false); (field.key === "test_result_evidence" ? setTestResult : setValidationResult)(value as CompletionResult); }} /> : null}
-          <TerasNoteField label={field.label} placeholder={field.placeholder} value={evidence[field.key]} disabled={pending || uncertain}
-            helper={field.key === "changed_surfaces" ? "Put each change on a separate line. If it has a pull request, paste its full URL." : undefined}
+          <TerasNoteField required={field.key !== "completion_note"} label={field.label} placeholder={field.placeholder} value={evidence[field.key]} disabled={pending || uncertain}
+            helper={field.key === "changed_surfaces" ? "Describe each change in a short sentence on its own line. Include the full link if you reference a pull request." : undefined}
             onValueChange={value => { setConfirmed(false); setEvidence(current => ({ ...current, [field.key]: value })); }} />
         </TerasFieldStack>)}
-        {evidenceIssue ? <TerasEmptyState>{evidenceIssue}</TerasEmptyState> : null}
+        {context?.can_complete && evidenceIssue ? <TerasSignalItem tone="warn" label="Before recording"
+          title="Completion evidence needs attention" detail={evidenceIssue} textOverflow="wrap" /> : null}
         <TerasChoiceGroup label="Operator review" ariaLabel="Non-source completion acceptance" frame="tray" selectedId={confirmed ? "confirmed" : "unconfirmed"}
           disabled={pending || uncertain}
           options={[{ label: "Review required", id: "unconfirmed", tone: "warn" }, { label: "I confirm this work is complete and the evidence is accurate", id: "confirmed", tone: "ok" }]}

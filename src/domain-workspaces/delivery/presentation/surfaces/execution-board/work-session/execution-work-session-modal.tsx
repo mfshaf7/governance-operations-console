@@ -24,7 +24,7 @@ import type {
   DeliveryWorkSessionDecisionInput,
   DeliveryWorkSessionProjection,
 } from "../../../../live-runtime/delivery-work-session-live-types.ts";
-import { DeliveryCommandUnconfirmed, type DeliveryPublication } from "../../../../live-runtime/delivery-command-outcome.ts";
+import { DeliveryCommandFailed, DeliveryCommandUnconfirmed, type DeliveryPublication } from "../../../../live-runtime/delivery-command-outcome.ts";
 import { workSessionCommand, workSessionCommandLabel, workSessionMove, workSessionReviewUrl, type ExecutionWorkSessionTarget } from "./execution-work-session-target.ts";
 import { ExecutionSourceRealizationPanel } from "./execution-source-realization-panel.tsx";
 import { canContinueApprovedSourceAccess } from "./execution-source-access.ts";
@@ -85,6 +85,7 @@ export function ExecutionWorkSessionModal({
     null,
   );
   const [error, setError] = useState<Error | null>(null);
+  const [failureReviewed, setFailureReviewed] = useState(false);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const submitting = pendingAction !== null;
   const [sourceAccess, setSourceAccess] = useState<{ scope: string; intent: string | null } | null>(null);
@@ -125,11 +126,11 @@ export function ExecutionWorkSessionModal({
     return () => window.removeEventListener("beforeunload", guard);
   }, [dirty, submitting]);
 
-  const decisionReady = useMemo(
-    () => (decision ? workSessionDecisionReady(decision) &&
-      (!decision.coveredWorkItemIds || decision.coveredWorkItemIds.includes(`work-item-${target.workItemId}`)) : false),
+  const decisionIssues = useMemo(
+    () => decision ? workSessionDecisionIssues(decision, target.workItemId) : [],
     [decision, target.workItemId],
   );
+  const decisionReady = Boolean(decision && decisionIssues.length === 0);
   const artifactLocation = decision?.architecture.artifactLocation;
   const recordedPlan = Boolean(artifactLocation && "recorded_artifact_digest" in artifactLocation);
   const repositoryLocation = artifactLocation && "repo" in artifactLocation ? artifactLocation : null;
@@ -160,8 +161,7 @@ export function ExecutionWorkSessionModal({
   };
   const requiresSourceAccess = nextAction?.code === "source-worktree-required" || nextAction?.code === "architecture-compatible-refresh-required";
   const move = nextAction ? workSessionMove(nextAction.code, projection?.facts?.operating_evidence) : null;
-  const confirmedAfterWaiting = runtime.operationStatus === "completed" && error instanceof DeliveryCommandUnconfirmed;
-  const diagnostic = (confirmedAfterWaiting ? null : error?.message) ?? runtime.projectionError;
+  const diagnostic = error?.message ?? runtime.projectionError;
   const unavailable = runtime.projectionStatus === "offline";
   const publishingUrl = workSessionReviewUrl(runtime.publication?.url);
   const reviewUrl = publishingUrl ?? workSessionReviewUrl(projection?.pull_request?.url);
@@ -213,6 +213,11 @@ export function ExecutionWorkSessionModal({
     !projection?.session_id &&
     Boolean(draft && decisionReady && !sourceChanged);
   const checkingOperation = runtime.operationStatus === "checking";
+  const failedOperation = !failureReviewed &&
+    (runtime.operationStatus === "failed" || error instanceof DeliveryCommandFailed);
+  useEffect(() => {
+    if (runtime.operationStatus === "checking") setFailureReviewed(false);
+  }, [runtime.operationStatus]);
   const checkingPublication = Boolean(publishingUrl && (submitting || checkingOperation));
   const checkingAccess = runtime.accessCheckStatus === "checking";
   const accessFailed = runtime.accessCheckStatus === "failed";
@@ -229,14 +234,17 @@ export function ExecutionWorkSessionModal({
   } : null;
   const setupProgress = draft && decision && !projection?.session_id && runtime.projectionStatus === "current" &&
     !diagnostic && !checkingOperation && runtime.operationStatus !== "failed"
-    ? workSessionSetupProgress(canStart, Boolean(sourceIntent), sourceChanged) : null;
+    ? workSessionSetupProgress(canStart, Boolean(sourceIntent), sourceChanged, decisionIssues[0]) : null;
   const pendingProgress = pendingAction && !checkingOperation ? {
     title: pendingAction,
     status: "In progress",
     description: "The Console will show the result when Delivery confirms it.",
   } : null;
   const failedChecks = projection?.failed_verification_checks;
-  const nextProgress = sourceProgress ?? pendingProgress ?? (!checkingOperation && failedChecks?.length ? {
+  const nextProgress = failedOperation ? {
+    title: "Read the current work session", status: "Action failed",
+    description: "Delivery confirmed the request failed. Read the session to see what was recorded and what you can do next.",
+  } : sourceProgress ?? pendingProgress ?? (!checkingOperation && failedChecks?.length ? {
     title: "Verification needs attention", status: "Check failed",
     description: "Review the failed checks before running verification again.",
   } : null) ?? (reviewFeature ? {
@@ -261,7 +269,9 @@ export function ExecutionWorkSessionModal({
     try {
       await command();
     } catch (caught) {
-      setError(caught instanceof Error ? caught : new Error("Work-session request failed."));
+      if (!(caught instanceof DeliveryCommandUnconfirmed)) {
+        setError(caught instanceof Error ? caught : new Error("Work-session request failed."));
+      }
     } finally {
       setPendingAction(null);
     }
@@ -371,8 +381,8 @@ export function ExecutionWorkSessionModal({
               treatment="state"
             >
               <TerasPanelHeader
-                description={recordedPlan ? "This is the scope and repository recorded in the approved Technical Plan." :
-                  "Review which work will be merged together and what to undo if it fails."}
+                description={recordedPlan ? "The approved Technical Plan supplies the work scope and repository. Confirm the branch and the two explanations below." :
+                  "Review the suggested scope and branch. Fill in the grouping and rollback explanations before requesting repository access."}
                 kicker="Before you start"
                 title={recordedPlan ? "Approved work scope" : "Work to review together"}
               />
@@ -387,7 +397,7 @@ export function ExecutionWorkSessionModal({
                 <TerasTextField
                   disabled={submitting}
                   label="Work item numbers"
-                  helper="Enter each number separated by a comma, such as 1386, 1387."
+                  helper="Starts with the proposed work. Keep the selected item in the list. Separate item numbers with commas."
                   onValueChange={(value) => setDecision(current => current ? { ...current,
                     coveredWorkItemIds: value.split(",").map(item => item.trim().replace(/^#?([1-9][0-9]*)$/, "work-item-$1"))
                   } : current)}
@@ -417,7 +427,8 @@ export function ExecutionWorkSessionModal({
                 {!recordedPlan ? <TerasTextField
                   disabled={submitting}
                   label="Change group ID"
-                  helper="Use a short label to identify this group, such as homepage-update."
+                  required
+                  helper="Confirm the suggested name or choose a short one, such as homepage-update."
                   onValueChange={(value) =>
                     updateDecision(setDecision, "landingUnitId", value)
                   }
@@ -426,7 +437,8 @@ export function ExecutionWorkSessionModal({
                 <TerasTextField
                   disabled={submitting}
                   label="Branch"
-                  helper="The session will publish changes from this branch."
+                  required
+                  helper="Confirm the branch this session will use to publish its changes."
                   onValueChange={(value) =>
                     updateDecision(setDecision, "branch", value)
                   }
@@ -437,6 +449,8 @@ export function ExecutionWorkSessionModal({
                 <TerasNoteField
                   disabled={submitting}
                   label="Why group the changes this way?"
+                  required
+                  helper="Explain why these changes should be reviewed and merged together or separately."
                   minimumHeight="short"
                   onValueChange={(value) =>
                     updateDecision(setDecision, "splitReason", value)
@@ -446,6 +460,8 @@ export function ExecutionWorkSessionModal({
                 <TerasNoteField
                   disabled={submitting}
                   label="What should be undone together?"
+                  required
+                  helper="Name the changes that would be reverted together if this work fails."
                   minimumHeight="short"
                   onValueChange={(value) =>
                     updateDecision(setDecision, "rollbackBoundary", value)
@@ -456,6 +472,7 @@ export function ExecutionWorkSessionModal({
                 {!recordedPlan ? <TerasSelectField
                   disabled={submitting}
                   label="Technical Plan"
+                  helper="Choose Required when this work needs a Technical Plan. If you still need to prepare one, open Technical Plan from Execution."
                   onValueChange={(value) =>
                     setDecision((current) =>
                       current
@@ -477,11 +494,12 @@ export function ExecutionWorkSessionModal({
                   value={decision.architecture.required ? "required" : "not-required"}
                 /> : null}
                 {!recordedPlan && decision.architecture.required ? (
-                  <TerasContentTray kicker="Technical Plan file">
+                  <TerasContentTray kicker="Technical Plan file" description="For a plan stored in a repository, enter the repository and the path to the approved plan file. A plan recorded in the Console supplies its reference when you prepare the session.">
                     <TerasFieldStack spacing="normal">
                       <TerasTextField
                   disabled={submitting}
                         label="Implementation repository"
+                        required
                         onValueChange={(value) =>
                           updateArchitectureLocation(setDecision, "repo", value)
                         }
@@ -490,6 +508,7 @@ export function ExecutionWorkSessionModal({
                       <TerasTextField
                   disabled={submitting}
                         label="Path in the repository"
+                        required
                         onValueChange={(value) =>
                           updateArchitectureLocation(
                             setDecision,
@@ -517,7 +536,7 @@ export function ExecutionWorkSessionModal({
               sessionId={projection.session_id}
               sessionRevision={projection.session_revision}
               sourceWorkRequired={nextAction?.code === "source-work-required"}
-              sourceIntentRef={sourceIntent}
+              sourceIntentRef={sourceIntent ?? boundIntentRef}
               workItemId={target.workItemId}
             />
           ) : null}
@@ -655,9 +674,18 @@ export function ExecutionWorkSessionModal({
             />
             {checkingOperation || checkingAccess || checkingPublication ? runtime.resumeRebuild ? (
               <TerasActionButton disabled={submitting} onClick={() => run(runtime.resumeRebuild!)}>Resume Saved Rebuild</TerasActionButton>
-            ) : null : unavailable ? (
+            ) : null : failedOperation ? (
+              <TerasActionButton disabled={submitting} onClick={() => run(async () => {
+                await runtime.refresh();
+                setFailureReviewed(true);
+              }, "Reading the work session")}>Read Current Session</TerasActionButton>
+            ) : unavailable ? (
               <TerasActionButton emphasis="secondary" disabled={submitting} onClick={() => run(runtime.refresh)}>
                 Retry loading session
+              </TerasActionButton>
+            ) : nextAction?.code === "pull-request-base-update-required" && !inspectionOnly ? (
+              <TerasActionButton emphasis="secondary" disabled={submitting} onClick={() => run(runtime.refresh, "Checking the latest pull request")}>
+                Read Current Session
               </TerasActionButton>
             ) : canPrepare ? (
               <TerasActionButton disabled={submitting} onClick={() => run(runtime.prepare)}>
@@ -769,11 +797,11 @@ function cleanRequiredMarker(value: string) {
   return value.startsWith("REQUIRED:") ? "" : value;
 }
 
-function workSessionSetupProgress(canStart: boolean, accessApproved: boolean, setupChanged: boolean) {
+function workSessionSetupProgress(canStart: boolean, accessApproved: boolean, setupChanged: boolean, firstIssue?: string) {
   if (!canStart) return {
     title: "Review the work setup", status: "Review needed",
     description: setupChanged ? "Load the updated setup before continuing." :
-      "Check that the work includes the selected item and complete the setup fields.",
+      firstIssue ?? "Review the current work setup before continuing.",
   };
   if (!accessApproved) return {
     title: "Approve access to start", status: "Access required",
@@ -895,18 +923,21 @@ function updateDecision(
   );
 }
 
-function workSessionDecisionReady(decision: DeliveryWorkSessionDecisionInput) {
+function workSessionDecisionIssues(decision: DeliveryWorkSessionDecisionInput, selectedId: number | null) {
+  const issues: string[] = [];
+  const work = decision.coveredWorkItemIds;
   const location = decision.architecture.artifactLocation;
-  return Boolean(
-    (!decision.coveredWorkItemIds || (decision.coveredWorkItemIds.length > 0 &&
-      new Set(decision.coveredWorkItemIds).size === decision.coveredWorkItemIds.length &&
-      decision.coveredWorkItemIds.every(item => /^work-item-[1-9][0-9]*$/.test(item)))) &&
-    decision.branch.trim() &&
-      decision.landingUnitId.trim() &&
-      decision.rollbackBoundary.trim() &&
-      decision.splitReason.trim() &&
-      (!decision.architecture.required ||
-        (location && ("recorded_artifact_digest" in location ||
-          (location.repo.trim() && location.relative_path.trim())))),
-  );
+  if (work && (!work.includes(`work-item-${selectedId}`) || new Set(work).size !== work.length ||
+      work.some(item => !/^work-item-[1-9][0-9]*$/.test(item)))) {
+    issues.push("Include the selected item and enter each work item number once.");
+  }
+  if (!decision.landingUnitId.trim()) issues.push("Enter a name for the change group.");
+  if (!decision.branch.trim()) issues.push("Enter the branch this session will use.");
+  if (!decision.splitReason.trim()) issues.push("Explain why the changes should be grouped this way.");
+  if (!decision.rollbackBoundary.trim()) issues.push("Describe what should be undone together.");
+  if (decision.architecture.required && (!location || !("recorded_artifact_digest" in location) &&
+      (!location.repo.trim() || !location.relative_path.trim()))) {
+    issues.push("Use an approved Technical Plan from the Console or enter its repository and file path.");
+  }
+  return issues;
 }

@@ -113,7 +113,7 @@ test("local indicators preserve explicit false and flag incomplete input without
   const explicit={...empty,conformanceJson:JSON.stringify({protocol_applicability:{applies:false,rationale:"This protocol does not apply to these notes."}})};
   assert.equal(technicalPlanInputState(explicit,section),"Draft");
   assert.equal(technicalPlanInputState({...empty,conformanceJson:"{"},section),"Needs attention");
-  assert.equal(technicalPlanGroupState({...empty,conformanceJson:'{"required":false}'},technicalPlanGroups.find(group=>group.id==="verification")),"Needs attention");
+  assert.equal(technicalPlanGroupState({...empty,conformanceJson:'{"required":false}'},technicalPlanGroups.find(group=>group.id==="verification")),"Check Verification applicability");
   assert.equal(empty.conformanceJson,"{}");
 });
 

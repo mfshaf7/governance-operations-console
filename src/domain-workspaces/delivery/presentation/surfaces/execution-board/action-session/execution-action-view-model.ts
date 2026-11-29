@@ -9,6 +9,7 @@ import type {
   ExecutionActionContract,
   ExecutionActionReceipt,
 } from "../../../../work-model/execution/execution-action-contracts.ts";
+import { executionActionOperatorFieldSpecs } from "../../../../work-model/execution/execution-action-intent.ts";
 
 export function executionActionDraftMetadata({
   action,
@@ -42,12 +43,16 @@ export function executionActionDraftMetadata({
 }
 
 export function executionActionApplyMetadata({
+  action,
   actionContract,
   applyIntent,
 }: {
+  action: DeliveryAvailableAction;
   actionContract: ExecutionActionContract;
   applyIntent: DeliveryApplyIntent;
 }): TerasMetadataItem[] {
+  const requiredAnswers = executionActionOperatorFieldSpecs(action)
+    .filter(field => applyIntent.required_payload_fields.includes(field.id));
   return [
     { label: "Target", value: applyIntent.target_display_name },
     {
@@ -63,13 +68,10 @@ export function executionActionApplyMetadata({
       label: "Expected Result",
       value: executionActionExpectedResult({ actionContract, applyIntent }),
     },
-    {
-      label: "Payload Fields",
-      value:
-        applyIntent.required_payload_fields.length > 0
-          ? applyIntent.required_payload_fields.join(", ")
-          : "None",
-    },
+    ...(requiredAnswers.length ? [{
+      label: "Required answers",
+      value: requiredAnswers.map(field => field.label).join(" · "),
+    }] : []),
     {
       label: "Evidence Artifacts",
       value:

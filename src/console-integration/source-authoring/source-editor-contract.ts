@@ -1,6 +1,6 @@
 import type { SourcePreviewAdapter } from "./source-preview-contract.ts";
 export const sourceEditorLimits = { fileBytes: 65536, readBytes: 262144, readFiles: 48, treePaths: 5000, operations: 64, changedBytes: 524288, wireBytes: 1048576 } as const;
-export const sourceSectionLimits = { textBytes: 16384, fileBytes: 262144 } as const;
+export const sourceSectionLimits = { textBytes: 16384, fileBytes: 4194304 } as const;
 export type SourcePatch = { offset_utf16: number; before: string };
 export type SourceOperation = { action: "create" | "replace" | "delete" | "patch"; path: string; content: string | null; expected_digest: string | null; patch?: SourcePatch };
 export type OperatorDraftCommand = {
@@ -22,6 +22,7 @@ export type SourceDraft = {
 };
 export type SourceEditorState = {
   sessionId: string; revision: string; state: string;
+  followUp?: boolean;
   attempt: null | { requestId: string; executionId: string; objectiveDigest: string; digest: string | null };
 };
 export type SourceEditorTarget = {

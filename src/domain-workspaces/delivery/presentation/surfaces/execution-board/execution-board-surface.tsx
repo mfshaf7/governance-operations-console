@@ -74,6 +74,7 @@ import {
   type ExecutionTreeDraftNode,
 } from "./execution-board-view-model.ts";
 import { ExecutionTreeChangeReviewDialog } from "./execution-tree-change-review-dialog.tsx";
+import { readExecutionTreeReview, writeExecutionTreeReview } from "./execution-tree-review-draft.ts";
 import { ExecutionWorkTree } from "./execution-tree-edit-view.tsx";
 import { ExecutionTreeEditSupportPanel } from "./execution-tree-edit-support-panel.tsx";
 import type { DeliveryWorkSessionSnapshot } from "../../../live-runtime/delivery-work-session-live-types.ts";
@@ -486,6 +487,10 @@ export function DeliveryExecutionBoard({
     treeAwaitingChangeId.current = null;
     const result = deliveryChangeRuntime.lastResult;
     if (deliveryChangeRuntime.operationStatus === "failed" || result?.status !== "applied") {
+      if (treeDraftPackageId) {
+        const retained = readExecutionTreeReview(treeDraftPackageId);
+        if (retained) writeExecutionTreeReview(treeDraftPackageId, { ...retained, pending: null });
+      }
       setTreeChangeError("Review the saved work structure before continuing with the remaining changes.");
       return;
     }
@@ -500,9 +505,16 @@ export function DeliveryExecutionBoard({
       treeResolvedNodeIds.current.set(item.localNodeId, created);
     }
     treeReviewRevision.current = result.after.source_revision;
+    if (treeDraftPackageId) {
+      const retained = readExecutionTreeReview(treeDraftPackageId);
+      if (retained) writeExecutionTreeReview(treeDraftPackageId, {
+        ...retained, pending: null, revision: result.after.source_revision,
+        applied: [...new Set([...retained.applied, changeId])], created: [...treeResolvedNodeIds.current],
+      });
+    }
     setTreeAppliedChangeIds(current => current.includes(changeId) ? current : [...current, changeId]);
     setTreeChangeError(null);
-  }, [deliveryChangeRuntime.lastResult, deliveryChangeRuntime.operationStatus, treeChangePlan]);
+  }, [deliveryChangeRuntime.lastResult, deliveryChangeRuntime.operationStatus, treeChangePlan, treeDraftPackageId]);
 
   useEffect(() => {
     onTreeEditStateChange?.({
@@ -678,6 +690,7 @@ export function DeliveryExecutionBoard({
   );
 
   function resetTreeEditDraft() {
+    if (treeDraftPackageId) writeExecutionTreeReview(treeDraftPackageId, null);
     setTreeDraft(null);
     setTreeDraftBaseline(null);
     setTreeDraftPackageId(null);
@@ -721,6 +734,7 @@ export function DeliveryExecutionBoard({
         : executionTreeDraftFromArtNode(selectedTree);
 
     const canonicalSnapshot = await deliveryChangeRuntime.refresh();
+    const retained = canonicalSnapshot.mode === "live" ? readExecutionTreeReview(selectedPackage.delivery_package_id) : null;
     if (canonicalSnapshot.mode === "live") {
       if (!canonicalSnapshot.projection) {
         throw new Error("Canonical Delivery change truth is unavailable.");
@@ -731,14 +745,23 @@ export function DeliveryExecutionBoard({
       treeReviewRevision.current=canonicalSnapshot.projection.source_revision;
       baselineDraft = activeDraft;
     }
+    if (retained) {
+      activeDraft = retained.draft;
+      baselineDraft = retained.baseline;
+      treeReviewRevision.current = retained.revision;
+      treeAwaitingChangeId.current = retained.pending;
+      treeResolvedNodeIds.current = new Map(retained.created);
+      setTreeAppliedChangeIds(retained.applied);
+      setTreeChangeAcceptanceNote(retained.note);
+      setTreeChangeReviewOpen(true);
+    }
 
     setTreeDraft(activeDraft);
     setTreeDraftBaseline(baselineDraft);
     setTreeDraftPackageId(selectedPackage.delivery_package_id);
     setTreeEditPackageId(selectedPackage.delivery_package_id);
     setTreeDraftDirty(
-      treeDraftPackageId === selectedPackage.delivery_package_id &&
-        treeDraftDirty,
+      Boolean(retained) || treeDraftPackageId === selectedPackage.delivery_package_id && treeDraftDirty,
     );
     setTreeExpandedNodeIds(executionTreeInitialExpandedNodeIds(activeDraft));
     setTreeOpenDetailNodeId(activeDraft.id);
@@ -1019,7 +1042,7 @@ export function DeliveryExecutionBoard({
   async function applyTreeChanges() {
     if (
       deliveryChangeRuntime.operationStatus === "checking" ||
-      !treeDraft ||
+      !treeDraft || !treeDraftBaseline || !treeDraftPackageId ||
       (pendingTreeChangePlan.length === 0 && treeAppliedChangeIds.length === 0) ||
       !treeChangeAcceptanceNote.trim()
     ) {
@@ -1028,10 +1051,19 @@ export function DeliveryExecutionBoard({
     setTreeChangeSubmitting(true);
     setTreeChangeError(null);
     const resolvedNodeIds = new Map(treeResolvedNodeIds.current);
+    const confirmed = new Set(treeAppliedChangeIds);
+    const saveReview = (pending: string | null) => {
+      if (!treeReviewRevision.current) throw new Error("Read the current work structure before applying changes.");
+      writeExecutionTreeReview(treeDraftPackageId, {
+        baseline: treeDraftBaseline, draft: treeDraft, revision: treeReviewRevision.current,
+        note: treeChangeAcceptanceNote.trim(), pending, applied: [...confirmed], created: [...resolvedNodeIds],
+      });
+    };
     try {
       for (const item of pendingTreeChangePlan) {
         setTreeActiveChangeId(item.id);
         treeAwaitingChangeId.current = item.id;
+        saveReview(item.id);
         const result = await deliveryChangeRuntime.apply(
           item.buildOperation(resolvedNodeIds),
           treeChangeAcceptanceNote.trim(),
@@ -1069,6 +1101,8 @@ export function DeliveryExecutionBoard({
         const revision=result.after.source_revision;
         if(typeof revision!=="string"||!revision)throw new Error("The change was acknowledged without its resulting revision. Inspect current owner state before continuing.");
         treeReviewRevision.current=revision;
+        confirmed.add(item.id);
+        saveReview(null);
       }
       const refreshed = await deliveryChangeRuntime.refresh();
       if (!refreshed.projection) {
@@ -1089,12 +1123,15 @@ export function DeliveryExecutionBoard({
       setTreeAppliedChangeIds([]);
       treeResolvedNodeIds.current = new Map();
       setTreeChangeSuccess(treeChangePlan.length);
+      writeExecutionTreeReview(treeDraftPackageId, null);
       await onCanonicalChanged?.();
     } catch (error) {
-      if (!(error instanceof DeliveryCommandUnconfirmed)) treeAwaitingChangeId.current = null;
-      setTreeChangeError(
-        error instanceof Error ? error.message : "Delivery change apply failed.",
-      );
+      if (!(error instanceof DeliveryCommandUnconfirmed)) {
+        treeAwaitingChangeId.current = null;
+        const retained = readExecutionTreeReview(treeDraftPackageId);
+        if (retained) writeExecutionTreeReview(treeDraftPackageId, { ...retained, pending: null });
+        setTreeChangeError(error instanceof Error ? error.message : "Delivery change apply failed.");
+      }
     } finally {
       setTreeChangeSubmitting(false);
       setTreeActiveChangeId(null);
@@ -1193,6 +1230,12 @@ export function DeliveryExecutionBoard({
         }}
         packageSummary={selectedPackage}
         selectedNode={selectedTreeEditNode}
+        onUpdateRepository={!localPlanning && selectedTreeEditNode.kind === "User story" &&
+          ["new", "ready"].includes(selectedTreeEditNode.backendStatus ?? "") && selectedTreeEditNode.ownerRepository !== undefined &&
+          !selectedPackage.work_sessions?.some(session => session.work_item_ids.includes(`work-item-${selectedTreeEditNode.legacyWorkPackageId}`))
+          ? ownerRepository => handleTreeDraftChange(updateExecutionTreeNode(
+            treeEditActive, selectedTreeEditNode.id, node => ({ ...node, ownerRepository }),
+          )) : undefined}
         onUpdateDependencies={(dependsOnIds)=>handleTreeDraftChange(updateExecutionTreeNode(treeEditActive,selectedTreeEditNode.id,node=>({...node,dependsOnIds})))}
       />
     ) : undefined;
@@ -1506,7 +1549,7 @@ export function DeliveryExecutionBoard({
         onAcceptanceNoteChange={setTreeChangeAcceptanceNote}
         onApply={() => void applyTreeChanges()}
         onClose={() => {
-          if (!treeChangeSubmitting) {
+          if (!treeChangeSubmitting && deliveryChangeRuntime.operationStatus !== "checking") {
             if(treeAppliedChangeIds.length)setDiscardDraftGuardOpen(true);
             else setTreeChangeReviewOpen(false);
           }

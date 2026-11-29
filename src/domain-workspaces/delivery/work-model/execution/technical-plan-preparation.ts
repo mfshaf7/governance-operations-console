@@ -1,5 +1,5 @@
 import { resolvePlanSchema, type PlanSchema } from "./architecture-form-model.ts";
-import { technicalPlanSectionBinding, technicalPlanSectionValue, type TechnicalPlanDraft } from "./technical-plan-model.ts";
+import { technicalPlanSection, technicalPlanSectionBinding, technicalPlanSectionValue, type TechnicalPlanDraft } from "./technical-plan-model.ts";
 
 export const technicalPlanGroups = [
   { id: "work", label: "Work & Changes", sections: ["architecture:landing_units", "repo_revisions"] },
@@ -108,14 +108,21 @@ export function technicalPlanInputState(editor: TechnicalPlanDraft, section: str
     return needsInput(value, technicalPlanSectionBinding(section).schema) ? "Needs attention" : "Draft";
   } catch { return "Needs attention"; }
 }
-export function technicalPlanGroupState(editor: TechnicalPlanDraft, group: typeof technicalPlanGroups[number]) {
+export function technicalPlanGroupState(editor: TechnicalPlanDraft, group: typeof technicalPlanGroups[number], checks: ReadonlySet<string> = new Set()) {
   const states = group.sections.map(section => technicalPlanInputState(editor, section));
+  const required = group.sections.filter((section, index) => checks.has(section) || states[index] === "Needs attention");
+  if (required.length) {
+    if (required.length === 1) return `Check ${technicalPlanSection(required[0])[1]}`;
+    return `${required.length} sections to check`;
+  }
   if (group.id === "verification") {
     try { const required = JSON.parse(editor.conformanceJson).required;
       if (required !== true) states.push("Needs attention");
     } catch { return "Needs attention"; }
   }
-  return states.includes("Needs attention") ? "Needs attention" : states.every(state => state === "Empty") ? "Empty" : "Draft";
+  if (states.includes("Needs attention")) return "Needs attention";
+  if (states.every(state => state === "Empty" || state === "None applies")) return "No entries needed";
+  return "Ready to review";
 }
 
 export function technicalPlanRepositoryLookupFields(section: string): readonly string[] {

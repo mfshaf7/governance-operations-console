@@ -4,6 +4,13 @@ export function executionActionIntentReady(applyIntent: DeliveryApplyIntent) {
   return executionActionIntentBlockers(applyIntent).length === 0;
 }
 
+export function executionActionMissingPayloadFields(applyIntent: DeliveryApplyIntent) {
+  return applyIntent.required_payload_fields.filter(field => {
+    const value = applyIntent.operator_payload[field]?.trim();
+    return !value || value.toUpperCase() === "CHECK";
+  });
+}
+
 export function executionActionIntentBlockers(
   applyIntent: DeliveryApplyIntent,
 ) {
@@ -15,11 +22,8 @@ export function executionActionIntentBlockers(
     blockers.push("The source revision is stale.");
   }
 
-  for (const field of applyIntent.required_payload_fields) {
-    const value = applyIntent.operator_payload[field]?.trim();
-    if (!value || value.toUpperCase() === "CHECK") {
-      blockers.push(`${field.replaceAll("_", " ")} is required.`);
-    }
+  for (const field of executionActionMissingPayloadFields(applyIntent)) {
+    blockers.push(`${field.replaceAll("_", " ")} is required.`);
   }
 
   return blockers;

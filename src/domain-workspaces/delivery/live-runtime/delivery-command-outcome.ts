@@ -23,6 +23,12 @@ export class DeliveryCommandUnconfirmed extends Error {
   }
 }
 
+export class DeliveryCommandFailed extends Error {
+  constructor() {
+    super("Delivery reported a problem with the original request. Read the current state before trying again.");
+  }
+}
+
 function validReference(value: unknown): value is DeliveryCommandReference {
   if (!value || typeof value !== "object") return false;
   const ref = value as DeliveryCommandReference;
@@ -129,6 +135,13 @@ export async function submitTrackedDeliveryCommand<T>({
     }
   }
   const code = typeof body === "object" && body !== null && "code" in body ? body.code : null;
+  // The Work Session handler reports this only before entering the owner
+  // command journal. A transport failure with a different code stays unknown.
+  if (response?.status === 503 && reference.kind === "work-session" &&
+      code === "delivery_art_work_session_executor_unavailable") {
+    removeReference(scope, reference);
+    throw reject(body, response.status);
+  }
   if (response && !response.ok && response.status < 500 && ![408, 429].includes(response.status) &&
       code !== "delivery_art_work_session_command_outcome_unknown" && code !== "delivery_change_reconciliation_required" &&
       !(resume && code === "delivery_art_work_session_locked")) {
@@ -147,7 +160,7 @@ export async function submitTrackedDeliveryCommand<T>({
     }
     if (outcome?.state === "failed") {
       removeReference(scope, reference);
-      throw reject({ error: "Delivery reported a problem with the original operation. Review the current state before trying again." }, 409);
+      throw new DeliveryCommandFailed();
     }
     if (outcome?.state === "pending" && outcome.rebuildRevision) throw new DeliveryCommandUnconfirmed();
     await delay();

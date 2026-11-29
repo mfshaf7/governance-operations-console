@@ -95,16 +95,17 @@ export function TechnicalPlanFormDialog({ title, width, description, actions, on
   </TerasPlanning.FormDialog>;
 }
 
-export function TechnicalPlanAddDialog({ title, width = "standard", actionLabel = "Add to draft", disabled, onClose, onAdd, children }: {
+export function TechnicalPlanAddDialog({ title, width = "standard", description, actionLabel = "Add to draft", disabled, onClose, onAdd, children }: {
   title: string;
   width?: "compact" | "standard" | "large";
+  description?: string;
   actionLabel?: string;
   disabled: boolean;
   onClose: () => void;
   onAdd: () => void;
   children: ReactNode;
 }) {
-  return <TechnicalPlanFormDialog title={title} width={width} onClose={onClose} actions={<>
+  return <TechnicalPlanFormDialog title={title} width={width} description={description} onClose={onClose} actions={<>
     <TerasActionButton emphasis="secondary" onClick={onClose}>Cancel</TerasActionButton>
     <TerasActionButton emphasis="primary" disabled={disabled} onClick={onAdd}>{actionLabel}</TerasActionButton>
   </>}>

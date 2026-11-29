@@ -46,7 +46,7 @@ import {
   executionActionOperatorFieldSpecs,
   executionBoardApplyIntent,
 } from "../../../../work-model/execution/execution-action-intent.ts";
-import { executionActionIntentReady } from "../../../../work-model/execution/execution-action-eligibility.ts";
+import { executionActionIntentReady, executionActionMissingPayloadFields } from "../../../../work-model/execution/execution-action-eligibility.ts";
 
 export function ExecutionActionModal({
   action,
@@ -123,6 +123,10 @@ export function ExecutionActionModal({
     operatorPayload,
   });
   const operatorFields = executionActionOperatorFieldSpecs(action);
+  const inputLabel = (field: typeof operatorFields[number]) =>
+    itemBlockerReview && field.id === "resume_status" ? "Return to" : field.label;
+  const missingFields = executionActionMissingPayloadFields(applyIntent);
+  const missingInputs = operatorFields.filter(field => missingFields.includes(field.id));
   const returnStatus = operatorFields.find(field => field.id === "resume_status")?.options
     ?.find(option => option.value && option.value === operatorPayload.resume_status)?.label;
   const operatorDraftDirty = operatorFields.some(
@@ -267,12 +271,15 @@ export function ExecutionActionModal({
                   <TerasFieldStack spacing="loose">
                     {operatorFields.map((field) => {
                       const value = operatorPayload[field.id] ?? "";
+                      const required = applyIntent.required_payload_fields.includes(field.id);
+                      const helper = required ? "Required for this action." : "Optional.";
 
                       if (field.kind === "select") {
                         return (
                           <TerasSelectField
                             key={field.id}
-                            label={itemBlockerReview && field.id === "resume_status" ? "Return to" : field.label}
+                            label={inputLabel(field)}
+                            helper={helper}
                             onValueChange={(nextValue) =>
                               updateOperatorPayload(field.id, nextValue)
                             }
@@ -287,6 +294,8 @@ export function ExecutionActionModal({
                           <TerasTextField
                             key={field.id}
                             label={field.label}
+                            helper={helper}
+                            required={required}
                             onValueChange={(nextValue) =>
                               updateOperatorPayload(field.id, nextValue)
                             }
@@ -301,6 +310,8 @@ export function ExecutionActionModal({
                         <TerasNoteField
                           key={field.id}
                           label={field.label}
+                          helper={helper}
+                          required={required}
                           minimumHeight="short"
                           onValueChange={(nextValue) =>
                             updateOperatorPayload(field.id, nextValue)
@@ -335,10 +346,16 @@ export function ExecutionActionModal({
                 { label: "Return to", value: returnStatus ?? "Choose a status" },
               ]} /> : <TerasMetadataList
                 items={executionActionApplyMetadata({
+                  action,
                   actionContract,
                   applyIntent,
                 })}
               />}
+              {missingInputs.length > 0 ? <TerasContentTray title="Needed before applying"
+                description={missingInputs.map(inputLabel).join(" · ")}
+                actions={<TerasActionButton emphasis="secondary" onClick={() => onActionStepChange("draft")}>
+                  Edit answers
+                </TerasActionButton>} /> : null}
               {!itemBlockerReview ? <TerasList frame="contained">
                 {applyIntent.gate_checks.map((gate) => (
                   <TerasSignalItem

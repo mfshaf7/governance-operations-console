@@ -96,6 +96,8 @@ export function ExecutionTreeChangeReviewDialog({
           )}
           <TerasNoteField
             label="Acceptance note"
+            required
+            helper="Required before applying the reviewed changes."
             minimumHeight="short"
             onValueChange={onAcceptanceNoteChange}
             placeholder="Record why these execution changes are accepted."

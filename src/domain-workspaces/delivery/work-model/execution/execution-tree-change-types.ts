@@ -6,6 +6,7 @@ export type ExecutionTreeChangeDraftNode = {
   id: string;
   kind: string;
   legacyWorkPackageId: number | null;
+  ownerRepository?: string | null;
   targetPi?: string;
   iteration?: string;
   dependsOnIds?: string[];

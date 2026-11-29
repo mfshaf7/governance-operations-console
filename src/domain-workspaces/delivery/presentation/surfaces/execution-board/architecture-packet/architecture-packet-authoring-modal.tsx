@@ -6,6 +6,7 @@ import { SavedWorkBoundary, SavedWorkStatus, useSavedWorkSession } from "@/conso
 import {
   TerasPlanning,
   TerasActionButton,
+  TerasActionRow,
   TerasChoiceGroup,
   TerasContentTray,
   TerasDraftCloseGuardDialog,
@@ -495,6 +496,7 @@ function ArchitecturePacketEditorModal({
               </TerasPlanning.ViewActions>
               {planView === "edit" && canOpenPlanForm ? <ArchitecturePlanEditor editor={inspectPlan ? viewEditor : editor}
                 model={model} disabled={!editable} navigationDisabled={submitting}
+                reviewIssues={[...draftIssues, ...validationIssues]}
                 approvedRuntimeResponsibilities={current?.contract_posture === "current" ? current.artifact.architecture.runtime_boundaries : undefined}
                 onEdit={update => { if (editable) edit(update); }}
                 selectedSection={section} onSectionChange={setSection} confirmChange={confirmChange} /> : null}
@@ -527,8 +529,12 @@ function ArchitecturePacketEditorModal({
                         const finding = validationFinding(issue, titles, architecture);
                         return <TerasSignalItem key={index} label={finding.section ? technicalPlanSection(finding.section)[1] : "Plan check"}
                           title={finding.summary} tone="warn" textOverflow="wrap"
-                          actions={finding.section ? <TerasActionButton emphasis="secondary" size="table-compact" disabled={submitting}
-                            onClick={() => { setSection(finding.section!); openChanges(); }}>Open section</TerasActionButton> : undefined} />;
+                          actions={finding.section || finding.workItemId && onOpenWorkBoard ? <TerasActionRow spacing="tight">
+                            {finding.section ? <TerasActionButton emphasis="secondary" size="table-compact" disabled={submitting}
+                              onClick={() => { setSection(finding.section!); openChanges(); }}>Open section</TerasActionButton> : null}
+                            {finding.workItemId && onOpenWorkBoard ? <TerasActionButton emphasis="secondary" size="table-compact" disabled={submitting}
+                              onClick={() => onOpenWorkBoard(finding.workItemId!)}>Open affected work</TerasActionButton> : null}
+                          </TerasActionRow> : undefined} />;
                       })}
                     </TerasFieldStack>
                     <TerasTechnicalDetails summary={`Plan checks requiring attention · ${validationIssues.length}`}
@@ -578,7 +584,9 @@ function ArchitecturePacketEditorModal({
   </>;
 }
 
-function validationFinding(issue: string, titles: Record<string, string>, architecture: unknown) {
+function validationFinding(issue: string, titles: Record<string, string>, architecture: unknown): {
+  section: string | null; summary: string; workItemId?: number;
+} {
   if (/\bacyclic\b/.test(issue)) {
     if (/\bparent links\b/.test(issue)) return { section: null, summary: "Some work items are set as parents of one another. Check the package tree for a parent loop." };
     if (/\bsource landing graph\b/.test(issue)) return { section: "architecture:landing_units",
@@ -602,7 +610,9 @@ function validationFinding(issue: string, titles: Record<string, string>, archit
       : reason.includes("references unknown") ? `${heading} points to work or a change group outside this plan.`
       : reason.includes("blocks source merge") ? `${heading} applies a merge approval to a group without file changes.`
       : `Review which work item records the approval for ${heading}.`;
-    return { section: "architecture:required_human_gates", summary };
+    const affectedWork = /^work-item-([1-9]\d*)$/.exec(record?.authority_work_item_id ?? "");
+    return { section: "architecture:required_human_gates", summary,
+      ...(affectedWork && reason.includes("evidence prerequisites are absent") ? { workItemId: Number(affectedWork[1]) } : {}) };
   }
   const section = technicalPlanCheckSection(issue);
   return { section, summary: section ? `Review the entries in ${technicalPlanSection(section)[1]}.` :

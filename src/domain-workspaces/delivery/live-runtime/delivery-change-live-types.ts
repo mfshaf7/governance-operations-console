@@ -8,6 +8,7 @@ export type DeliveryChangeNode = {
   status: string;
   subject: string;
   type: string;
+  owner_repo?: string | null;
   target_pi?: string | null;
   iteration?: string | null;
 };

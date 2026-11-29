@@ -2,6 +2,7 @@ import type { EffectiveModelSelection } from "../../../console-integration/gover
 export type DeliverySourceRealizationAction = "start" | "continue" | "cancel" | "recover";
 export type DeliverySourceRealizationProjection = {
   retained_draft_available?: boolean;
+  editor_base_commit?: string;
   schema_version: 1;
   workflow_id: "delivery-art-source-realization";
   session_id: string;
@@ -17,6 +18,7 @@ export type DeliverySourceRealizationProjection = {
     model: { profile_id: string; effective_selection?: EffectiveModelSelection } | null;
     context: { packet_ref: string } | null;
     change_set: null | {
+      base_commit?: string;
       digest: string;
       commit_message: string;
       operations: Array<{ action: "create" | "replace" | "delete" | "patch"; path: string; content_digest: string | null; expected_digest: string | null }>;

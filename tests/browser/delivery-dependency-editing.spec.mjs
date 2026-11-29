@@ -1,5 +1,6 @@
 import {test,expect} from "../support/filled-surface-layout.mjs";
 import {createRequire} from "node:module";
+import {execFileSync} from "node:child_process";
 const require=createRequire(import.meta.url),{projectCanonicalDeliveryOverview}=require("../../src/domain-workspaces/delivery/live-runtime/delivery-overview-live-projection.ts");
 const base=process.env.CONSOLE_TEST_BASE_URL??"http://127.0.0.1:3320";
 test.setTimeout(120000);test.use({viewport:{width:1700,height:1050},actionTimeout:15000});
@@ -36,9 +37,15 @@ async function open(page){
   if(path.endsWith("/change-control/commands")){
    const body=request.postDataJSON();state.writes.push(body);
    expect(body.expectedSourceRevision).toBe(ref());expect(body.acceptanceNote).toBe("Reviewed work prerequisites for this exercise.");
-   const before=ref(),p=body.operation.payload;expect(body.operation.type).toBe("manage_dependency");
+   const before=ref(),p=body.operation.payload;
    let status="applied",effect={};
-   if(p.action==="set"&&state.rejectOnce){state.rejectOnce=false;status="rejected";effect={error:{message:"Synthetic owner rejected this link; review and retry the remaining command."}};}
+   if (body.operation.type === "revise_work_item") {
+    expect(p.work_item_id).toBe("work-item-3");
+    tree.children[0].children[0].owner_repo=p.changes.owner_repo;
+    state.updatedRepository=p.changes.owner_repo;
+    state.generation++;
+   }
+   else if(p.action==="set"&&state.rejectOnce){state.rejectOnce=false;status="rejected";effect={error:{message:"Synthetic owner rejected this link; review and retry the remaining command."}};}
    else {
     const source=Number(p.depends_on_work_item_id.replace("work-item-","")),target=Number(p.target_work_item_id.replace("work-item-",""));
     if(p.action==="clear")state.relations=state.relations.filter(r=>r.depends_on.id!==source||r.target.id!==target);
@@ -47,7 +54,7 @@ async function open(page){
    }
    const next_action={authority:"operator-orchestration-service",code:"refresh_delivery_package",label:"Review current work"},receipt={ref:"oos://synthetic/"+body.commandId,digest:"sha256:"+"a".repeat(64)};
    const result={schema_version:1,command_id:body.commandId,status,replayed:false,before:{record_ref:tree.record_ref,source_revision:before},after:{record_ref:tree.record_ref,source_revision:ref()},receipt,next_action,
-    event:{schema_version:1,event_id:"event:"+body.commandId,command_id:body.commandId,command_digest:"sha256:"+"b".repeat(64),delivery_id:"delivery-1",operation_type:"manage_dependency",status,occurred_at:new Date().toISOString(),operator_id:"operator:test",source_revision_before:before,source_revision_after:ref(),effect,receipt,next_action,rollback:{mode:"compensating_command_required",reason:"Review a separate compensating command."}}};
+    event:{schema_version:1,event_id:"event:"+body.commandId,command_id:body.commandId,command_digest:"sha256:"+"b".repeat(64),delivery_id:"delivery-1",operation_type:body.operation.type,status,occurred_at:new Date().toISOString(),operator_id:"operator:test",source_revision_before:before,source_revision_after:ref(),effect,receipt,next_action,rollback:{mode:"compensating_command_required",reason:"Review a separate compensating command."}}};
    if(state.loseResponse){
     state.delayed=result;
     return route.fulfill({status:502,json:{error:"The request ended before its result arrived."}});
@@ -130,4 +137,54 @@ test("a saved dependency change is recovered across reload without a second writ
  expect(state.writes).toHaveLength(1);
  expect(new Set(state.readBack)).toEqual(new Set([state.writes[0].commandId]));
  expect(state.relations.filter(relation=>relation.depends_on.id===5)).toHaveLength(1);
+});
+
+test("an unstarted story can move to the selected registered repository through review", async ({page}, info) => {
+ const {state,workspace}=await open(page);
+ const registry=JSON.parse(execFileSync(process.execPath,["--experimental-strip-types","--disable-warning=MODULE_TYPELESS_PACKAGE_JSON",
+  "--input-type=module","-e",'import {repositoryCatalogRegistrySnapshot} from "./tests/support/repository-catalog-fixture.mjs"; process.stdout.write(JSON.stringify(await repositoryCatalogRegistrySnapshot({query:"synthetic-private"})));'],{encoding:"utf8"}));
+ await page.route("**/api/workspace-registry?*", async route => {
+  const query=new URL(route.request().url()).searchParams.get("query") ?? "";
+  await route.fulfill({json:query==="synthetic-private" ? registry : { ...registry, instance_page:{...registry.instance_page,selection:{...registry.instance_page.selection,query}} }});
+ });
+ await workspace.locator('input[value="Work 3"]').click();
+ await workspace.getByRole("textbox",{name:"Find a repository",exact:true}).fill("synthetic-private");
+ const repository=workspace.getByRole("button",{name:"Repository",exact:true});
+ await repository.click();
+ await page.getByRole("option",{name:"synthetic-private",exact:true}).click();
+ await page.screenshot({path:info.outputPath("story-repository-selection.png")});
+ await workspace.getByRole("button",{name:"Done Editing",exact:true}).click();
+ const review=page.getByRole("dialog",{name:"Review Execution Changes",exact:true});
+ await expect(review).toContainText("Correct repository for User story #3");
+ await review.getByRole("textbox",{name:"Acceptance note",exact:true}).fill("Reviewed work prerequisites for this exercise.");
+ await review.getByRole("button",{name:"Apply Changes",exact:true}).click();
+ await expect(page.getByRole("dialog",{name:"Work structure updated",exact:true})).toBeVisible();
+ expect(state.updatedRepository).toBe("synthetic-private");
+ expect(state.writes).toHaveLength(1);
+ expect(state.errors).toEqual([]);
+});
+
+test("an interrupted multi-change review resumes only the unsent work structure change", async ({page}) => {
+ const {state,workspace}=await open(page);
+ state.rejectOnce=false;
+ state.loseResponse=true;
+ await workspace.locator('input[value="Work 3"]').click();
+ await choose(page,workspace,5);
+ await workspace.getByRole("button",{name:/^Remove prerequisite User story 4/}).click();
+ await workspace.getByRole("button",{name:"Done Editing",exact:true}).click();
+ const review=page.getByRole("dialog",{name:"Review Execution Changes",exact:true});
+ await review.getByRole("textbox",{name:"Acceptance note",exact:true}).fill("Reviewed work prerequisites for this exercise.");
+ await review.getByRole("button",{name:"Apply Changes",exact:true}).click();
+ await expect(review.getByRole("button",{name:"Checking Result",exact:true})).toBeDisabled();
+ const reloaded=await openBoard(page);
+ await reloaded.getByRole("button",{name:"Edit Work Structure",exact:true}).click();
+ await expect(review).toBeVisible();
+ state.confirm=true;
+ await expect(review).toContainText("1 of 2 changes applied",{timeout:15000});
+ state.loseResponse=false;
+ await review.getByRole("button",{name:"Retry Remaining Changes",exact:true}).click();
+ await expect(page.getByRole("dialog",{name:"Work structure updated",exact:true})).toContainText("2 changes have been recorded");
+ expect(state.writes.map(w=>w.operation.payload.action)).toEqual(["clear","set"]);
+ expect(state.relations.map(r=>r.depends_on.id).sort()).toEqual([5,900]);
+ expect(state.errors).toEqual([]);
 });

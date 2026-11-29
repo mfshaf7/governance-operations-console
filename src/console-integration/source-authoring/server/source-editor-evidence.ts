@@ -68,8 +68,9 @@ export function verifySourceSaveAcknowledgement(raw: unknown, command: OperatorD
   if (ack.session_id !== expected.sessionId || ack.state !== "draft-ready" || attempt.execution_id !== command.execution_id || change.digest !== sourceCanonicalDigest(changeSet) || change.commit_message !== command.commit_message || attempt.objective_digest !== changeSet.objective_digest || typeof ack.replayed !== "boolean") throw new Error("The owner save acknowledgement does not bind the exact immutable command and text.");
   return { commandId: command.command_id, savedRevision: sourceDate(ack.revision), savedDigest: String(change.digest), replayed: ack.replayed };
 }
-export function sourceEditorState(value: { session_id: string; revision: string; state: string; attempt: null | { request_id: string; execution_id?: string; objective_digest: string; change_set: null | { digest: string } } }): SourceEditorState {
+export function sourceEditorState(value: { session_id: string; revision: string; state: string; editor_base_commit?: string; attempt: null | { request_id: string; execution_id?: string; objective_digest: string; change_set: null | { digest: string } } }): SourceEditorState {
   if (value.attempt && !value.attempt.execution_id) throw new Error("The current source attempt has no exact execution binding.");
   return { sessionId: value.session_id, revision: value.revision, state: value.state,
+    ...(value.editor_base_commit ? { followUp: true } : {}),
     attempt: value.attempt ? { requestId: value.attempt.request_id, executionId: value.attempt.execution_id!, objectiveDigest: value.attempt.objective_digest, digest: value.attempt.change_set?.digest ?? null } : null };
 }

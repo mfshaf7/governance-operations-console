@@ -60,10 +60,11 @@ test("Iteration remains readable and PI creation requires a valid generated cale
   await calendar.getByLabel("Planning Start", { exact: true }).fill("2027-01-11");
   await expect(calendar).toContainText("PI-2027-01");
   await expect(calendar.getByLabel("Planning End", { exact: true })).toHaveValue("2027-03-21");
+  await expect(calendar).toContainText("Calculated from the start date, iteration count and iteration length.");
   await expect(create).toBeEnabled();
   await calendar.getByLabel("Number of iterations", { exact: true }).fill("0");
   await expect(create).toBeDisabled();
-  await expect(calendar).toContainText("Enter a valid start date, 1 to 100 iterations, and a length in whole days.");
+  await expect(calendar).toContainText("Enter a valid start date, 1 to 100 iterations, and a length of at least one whole day.");
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.screenshot({ path: info.outputPath("catalog-date-form.png") });
   expect(h.writes).toEqual([]);
