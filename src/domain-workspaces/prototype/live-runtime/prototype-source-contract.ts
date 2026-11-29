@@ -1,5 +1,5 @@
 import { assertEffectiveModelSelection } from "../../../console-integration/governed-ai/model-selection.ts";
-import { assertSourceDraft } from "../../../console-integration/source-authoring/source-editor-contract.ts";
+import { assertSourceDraft, sourcePath } from "../../../console-integration/source-authoring/source-editor-contract.ts";
 import type { PrototypeGenerationRequest, PrototypeOwnerPreparation, PrototypeSourceCommand, PrototypeSourceDraft, PrototypeSourceIntent, PrototypeSourceProjection, PrototypeSourceRequest, PrototypeSourceSummary } from "./prototype-source-types.ts";
 import { assertPrototypeDeliveryPreparation } from "./prototype-delivery-preparation-contract.ts";
 
@@ -131,7 +131,7 @@ export function projectPrototypeSource(value: unknown): PrototypeSourceProjectio
         effective_model_selection: assertEffectiveModelSelection(sourceObject(attempt.model).effective_selection, sourceId(sourceObject(attempt.model).profile_id) + "/prototype_source_authoring"),
       } : {}),
       owner_preparation: ownerPreparationEvidence(attempt.owner_preparation),
-      change_set: change ? { digest: sourceDigest(change.digest), commit_message: sourceText(change.commit_message, 120), operations: array(change.operations, 64).map(value => { const row = sourceObject(value); if (!["create", "replace", "delete"].includes(String(row.action))) invalid(); return { action: row.action as "create" | "replace" | "delete", path: path(row.path), expected_digest: nullable(row.expected_digest, sourceDigest), content_digest: nullable(row.content_digest, sourceDigest) }; }) } : null,
+      change_set: change ? { digest: sourceDigest(change.digest), commit_message: sourceText(change.commit_message, 120), operations: array(change.operations, 64).map(value => { const row = sourceObject(value); if (!["create", "replace", "delete"].includes(String(row.action))) invalid(); return { action: row.action as "create" | "replace" | "delete", path: sourcePath(row.path), expected_digest: nullable(row.expected_digest, sourceDigest), content_digest: nullable(row.content_digest, sourceDigest) }; }) } : null,
       source_receipt: attempt.source_receipt ? { head_commit: sourceCommit(sourceObject(attempt.source_receipt).head_commit), receipt_digest: sourceDigest(sourceObject(attempt.source_receipt).receipt_digest) } : null,
     } : null } : null };
   const projected = result.realization?.attempt;
