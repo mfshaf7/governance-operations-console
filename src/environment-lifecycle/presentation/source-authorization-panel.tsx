@@ -4,18 +4,18 @@ import type { SourceAuthorizationSelector } from "../live-runtime/source-authori
 import { useSourceAuthorization, type ActiveSourceSession } from "../live-runtime/use-source-authorization.ts";
 import { useEffect } from "react";
 
-export function SourceAuthorizationPanel({ subject, sourceStartDigest, decision = null, onIntentChange, onRecoverDecision, boundIntentRef = null, activeSession = null, preparationAllowed = true, onContinueApprovedScope, continuePending = false, closureSessionId = null, onAccessClosed }: {
+export function SourceAuthorizationPanel({ subject, sourceStartDigest, decision = null, onIntentChange, onRecoverDecision, boundIntentRef = null, activeSession = null, preparationAllowed = true, onContinueApprovedScope, continuePending = false, verifyStart = false, rejectedIntent = null, closureSessionId = null, onAccessClosed }: {
   subject: SourceAuthorizationSelector; sourceStartDigest: string | null; decision?: Record<string, unknown> | null; onIntentChange: (intentId: string | null) => void;
   onRecoverDecision?: (decision: Record<string, unknown>) => void;
   boundIntentRef?: string | null;
   activeSession?: ActiveSourceSession | null;
   preparationAllowed?: boolean;
   onContinueApprovedScope?: (intentId: string) => Promise<unknown>;
-  continuePending?: boolean;
+  continuePending?: boolean; verifyStart?: boolean; rejectedIntent?: string | null;
   closureSessionId?: string | null;
   onAccessClosed?: () => void;
 }) {
-  const runtime = useSourceAuthorization(subject, sourceStartDigest, decision, boundIntentRef, activeSession, closureSessionId), preparation = runtime.preparation, scope = preparation?.source_intent;
+  const runtime = useSourceAuthorization(subject, sourceStartDigest, decision, boundIntentRef, activeSession, closureSessionId, verifyStart), preparation = runtime.preparation, scope = preparation?.source_intent;
   const approvedWork = preparation?.start_decision?.covered_work_item_ids;
   const coveredCount = Array.isArray(approvedWork) ? approvedWork.length : 0;
   useEffect(() => { onIntentChange(runtime.approvedIntent); }, [runtime.approvedIntent, onIntentChange]);
@@ -27,7 +27,10 @@ export function SourceAuthorizationPanel({ subject, sourceStartDigest, decision 
     intentId === boundIntentRef ? "Current session’s request" :
       state === "approved" ? "Earlier approved request" :
       state === "prepared" ? "Awaiting approval" : states[state] ?? "Earlier request";
-  const status = runtime.error ? "Unavailable" : !runtime.ready ? "Loading" : state === "approved" ? preparation?.authorization.credential_receipt ? "Access active" : "Approval recorded" : states[state ?? ""] ?? "Not prepared";
+  const reviewRequired = runtime.startEligibility === "stale" || Boolean(rejectedIntent && preparation?.intent_id === rejectedIntent);
+  const eligibilityUnavailable = runtime.startEligibility === "unavailable";
+  const renewOnStart = runtime.startEligibility === "renewal-required";
+  const status = reviewRequired ? "Review access" : eligibilityUnavailable ? "Access check unavailable" : renewOnStart ? "Renewal needed" : runtime.error ? "Unavailable" : !runtime.ready ? "Loading" : state === "approved" ? preparation?.authorization.credential_receipt ? "Access active" : "Approval recorded" : states[state ?? ""] ?? "Not prepared";
   const waiting = continuePending ? "Continuing with approved access…" : runtime.pendingAction === "prepare" ? "Preparing access for review…" : runtime.pendingAction === "issue" ? "Approving repository access…" : runtime.pendingAction === "revoke" ? "Ending repository access…" : "Checking repository access…";
   return <TerasPanel spacing="normal" frame="padded" treatment="state" tone={runtime.error ? "danger" : "info"}>
     <TerasPanelHeader busy={runtime.pending || continuePending} busyLabel={waiting} kicker="Permissions" title={closureSessionId ? "Confirm repository access ended" : runtime.previousAccess ? "Previous repository access" : subject.kind === "repository-bootstrap" ? "Review setup access" : "Repository access"} description={closureSessionId ? "Check that the Console’s permission to use this repository has ended." : runtime.previousAccess
@@ -41,6 +44,12 @@ export function SourceAuthorizationPanel({ subject, sourceStartDigest, decision 
         </TerasActionButton>}>
         <TerasTechnicalDetails items={[{ label: "Access response", value: runtime.error }]} />
       </TerasContentTray> : null}
+      {reviewRequired ? <TerasContentTray role="status" title="Review repository access"
+        description="This access no longer applies to the current work. End it, then review the current repository and branch before approving replacement access." /> : null}
+      {eligibilityUnavailable ? <TerasContentTray role="status" title="Repository access could not be checked"
+        description="Check access status again to see whether this approval still applies." /> : null}
+      {renewOnStart && !reviewRequired ? <TerasContentTray role="status" title="Access will renew when you start"
+        description="Your approval still applies to this work. Delivery will renew the temporary access when you start the session." /> : null}
       {runtime.pending && !scope ? <TerasLoadingState label={waiting} skeleton="details" /> : null}
       {scope ? <TerasMetadataList items={[
         { label: "Repository", value: scope.repository }, { label: "Branch", value: scope.branch },

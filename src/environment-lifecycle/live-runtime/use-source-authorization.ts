@@ -12,7 +12,7 @@ function hasConfirmedAccess(value: SourceAuthorizationPreparation | null) {
   return value?.authorization.state === "approved" && !!receipt && receipt.action !== "agent-source.revoke";
 }
 
-export function useSourceAuthorization(subject: SourceAuthorizationSelector, sourceStartDigest: string | null, decision: Record<string, unknown> | null = null, boundIntentRef: string | null = null, activeSession: ActiveSourceSession | null = null, closureSessionId: string | null = null) {
+export function useSourceAuthorization(subject: SourceAuthorizationSelector, sourceStartDigest: string | null, decision: Record<string, unknown> | null = null, boundIntentRef: string | null = null, activeSession: ActiveSourceSession | null = null, closureSessionId: string | null = null, verifyStart = false) {
   const [preparation, setPreparation] = useState<SourceAuthorizationPreparation | null>(null), [error, setError] = useState<string | null>(null), [pending, setPending] = useState(false);
   const [operation, setOperation] = useState<PlatformOperationRecord | null>(null);
   const [candidates, setCandidates] = useState<SourceAuthorizationPreparation[]>([]);
@@ -20,13 +20,14 @@ export function useSourceAuthorization(subject: SourceAuthorizationSelector, sou
   const [pendingAction, setPendingAction] = useState<"prepare" | "issue" | "revoke" | null>(null);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const [previousAccess, setPreviousAccess] = useState(false);
+  const [startEligibility, setStartEligibility] = useState<"required" | "eligible" | "renewal-required" | "stale" | "unavailable">("required");
   const retained = useRef(new Map<string, Record<string, unknown>>());
   const loadingRef = useRef(true), readyKey = useRef<string | null>(null), completedKey = useRef<string | null>(null);
   const selectedIntent = useRef<string | null>(null), refreshVersion = useRef(0);
-  const selected = useRef({ subject, sourceStartDigest, decision, boundIntentRef, activeSession, closureSessionId });
-  selected.current = { subject, sourceStartDigest, decision, boundIntentRef, activeSession, closureSessionId };
+  const selected = useRef({ subject, sourceStartDigest, decision, boundIntentRef, activeSession, closureSessionId, verifyStart });
+  selected.current = { subject, sourceStartDigest, decision, boundIntentRef, activeSession, closureSessionId, verifyStart };
   const pinnedDigest = useRef<string | null>(null);
-  const key = `${JSON.stringify(subject)}:${sourceStartDigest ?? stableJson(decision)}:${boundIntentRef ?? ""}:${activeSession?.sessionId ?? ""}:${activeSession?.predecessorIntentRef ?? ""}:${closureSessionId ?? ""}`;
+  const key = `${JSON.stringify(subject)}:${sourceStartDigest ?? stableJson(decision)}:${boundIntentRef ?? ""}:${activeSession?.sessionId ?? ""}:${activeSession?.predecessorIntentRef ?? ""}:${closureSessionId ?? ""}:${verifyStart}`;
   const activeKey = useRef(key), inFlight = useRef(false); activeKey.current = key;
   const refresh = useCallback(async () => {
     const expectedKey = activeKey.current, selection = selected.current;
@@ -93,8 +94,29 @@ export function useSourceAuthorization(subject: SourceAuthorizationSelector, sou
         if (current.intent_id !== selectedId || !matchesSubject(current)) throw new Error("The selected source authorization changed during reconciliation.");
         if (!session && selection.sourceStartDigest && current.source_intent.source_start_digest !== selection.sourceStartDigest) throw new Error("The source-start binding changed during reconciliation.");
       }
+      let eligibility: typeof startEligibility = "required";
+      if (selection.verifyStart && current && hasConfirmedAccess(current)) {
+        const expected = current;
+        try {
+          const value = await request(`${base}/${encodeURIComponent(expected.intent_id)}?verify_start=true`);
+          if (!value || typeof value !== "object" || !("start_access" in value)) {
+            throw new Error("The owner could not verify current access.");
+          }
+          const { start_access, ...projection } = value;
+          const observed = assertSourceAuthorizationPreparation(projection);
+          if (observed.intent_id !== expected.intent_id || observed.source_intent_digest !== expected.source_intent_digest) {
+            throw new Error("The current access review changed.");
+          }
+          current = observed;
+          eligibility = !hasConfirmedAccess(observed) || start_access === "scope-changed" ? "stale"
+            : start_access === "active" ? "eligible" : start_access === "renewal-required" ? "renewal-required" : "unavailable";
+        } catch {
+          eligibility = "unavailable";
+        }
+      }
       if (activeKey.current === expectedKey && version === refreshVersion.current) {
         readyKey.current = expectedKey;
+        setStartEligibility(eligibility);
         setPreparation(current);
         setPreviousAccess(!!current && !isCurrent(current));
         setOperation(ownerOperation);
@@ -115,7 +137,8 @@ export function useSourceAuthorization(subject: SourceAuthorizationSelector, sou
   const ready = readyKey.current === key && !loading && !error && !needsRefresh;
   return { preparation: ready ? preparation : null, operation: ready ? operation : null, candidates: ready ? candidates : [], error,
     previousAccess: ready && previousAccess,
-    approvedIntent: ready && !closureSessionId && !previousAccess && (activeSession ? hasConfirmedAccess(preparation) : preparation?.authorization.state === "approved") ? preparation?.intent_id ?? null : null,
+    startEligibility: ready ? startEligibility : "required",
+    approvedIntent: ready && (!verifyStart || startEligibility === "eligible" || startEligibility === "renewal-required") && !closureSessionId && !previousAccess && (activeSession ? hasConfirmedAccess(preparation) : preparation?.authorization.state === "approved") ? preparation?.intent_id ?? null : null,
     ready, pending: pending || loading || completedKey.current !== key, pendingAction, needsRefresh, refresh,
     select: (value: SourceAuthorizationPreparation) => {
       if (inFlight.current || loadingRef.current || !ready || !candidates.some(candidate => candidate.intent_id === value.intent_id)) return;

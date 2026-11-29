@@ -19,7 +19,10 @@ import type {
   DeliveryWorkSessionProjection,
 } from "../live-runtime/delivery-work-session-live-types.ts";
 
+type WorkSessionAcceptance = { state: "pending"; command_id: string };
+
 type DeliveryWorkSessionClientOptions = {
+  asynchronousCommandId?: string;
   env?: NodeJS.ProcessEnv;
   fetchImpl?: typeof fetch;
 };
@@ -40,12 +43,9 @@ export async function readDeliveryWorkSession(
   workItemId: number,
   options: DeliveryWorkSessionClientOptions = {},
 ) {
-  return requestWorkSession(
-    workItemId,
-    "",
-    { method: "GET" },
-    options,
-  );
+  const result = await requestWorkSession(workItemId, "", { method: "GET" }, { ...options, asynchronousCommandId: undefined });
+  if ("command_id" in result) throw new Error("The Work Session read did not include its current state.");
+  return result;
 }
 
 export async function startDeliveryWorkSession(
@@ -175,7 +175,7 @@ export async function prepareDeliveryWorkSessionDecision(
     },
     options,
   );
-  const draft = prepared.decision_draft;
+  const draft = "decision_draft" in prepared ? prepared.decision_draft : null;
   if (!draft || draft.work_item_id !== `work-item-${workItemId}`) {
     throw new DeliveryOosError(
       "OOS did not return a caller-bound Landing Unit decision draft.",
@@ -236,8 +236,8 @@ async function requestWorkSession(
   workItemIdInput: number,
   suffix: string,
   init: RequestInit,
-  { env = process.env, fetchImpl = fetch }: DeliveryWorkSessionClientOptions,
-): Promise<DeliveryWorkSessionProjection> {
+  { env = process.env, fetchImpl = fetch, asynchronousCommandId }: DeliveryWorkSessionClientOptions,
+): Promise<DeliveryWorkSessionProjection | WorkSessionAcceptance> {
   const workItemId = deliveryWorkSessionTargetId(workItemIdInput);
   const config = resolveWorkSessionConfig(env);
   const value = await deliveryOosRequest(
@@ -248,6 +248,7 @@ async function requestWorkSession(
       headers: {
         ...Object.fromEntries(new Headers(init.headers).entries()),
         "x-oos-operator-id": config.operatorId,
+        ...(asynchronousCommandId ? { Prefer: "respond-async" } : {}),
       },
     },
     fetchImpl,
@@ -262,6 +263,11 @@ async function requestWorkSession(
         }
       : undefined,
   );
+  if (asynchronousCommandId && value && typeof value === "object" &&
+      "state" in value && value.state === "pending" && "command_id" in value &&
+      value.command_id === asynchronousCommandId) {
+    return { state: "pending", command_id: asynchronousCommandId };
+  }
   const projection = assertDeliveryWorkSessionProjection(value);
   if (projection.work_item_id !== `work-item-${workItemId}`) {
     throw new DeliveryOosError(

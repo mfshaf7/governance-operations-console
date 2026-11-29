@@ -44,7 +44,9 @@ async function harness(page, initial = {}){
     ...(state.boundAccess ? {source_authorization:{intent_ref:state.boundAccess,session_id:state.sessionId}} : {}),
     ...(state.closedSession ? { cleanup_receipt:{ session_id:state.closedSession, outcome:"complete" },
       source_authorization:{ intent_ref:"source-intent:closed",session_id:state.closedSession,
-        state:state.closureConfirmed ? "revoked" : "revocation-pending" } } : {}),
+        state:state.closureConfirmed ? "revoked" : "revocation-pending" },
+      closed_review:{ covered_work_item_ids:["work-item-3","work-item-4"],
+        pull_request_urls:["https://github.com/example/work/pull/43"], verification_recorded:true } } : {}),
     ...(state.feature && state.complete ? { cleanup_receipt:{ session_id:"work-session:delivery-1:workflow", outcome:"complete" },
       ...(reviewRead ? { closed_review:{ covered_work_item_ids:["work-item-3","work-item-4"],
         pull_request_urls:["https://github.com/example/work/pull/43"], verification_recorded:true } } : {}) } : {}),
@@ -100,7 +102,7 @@ async function harness(page, initial = {}){
       if(id===state.verificationCommandId)return route.fulfill({json:{state:"completed",result:session().projection}});
       if (id === state.publishCommandId) return route.fulfill({json:state.publishFinished
         ? {state:"completed",result:session().projection}
-        : {state:"pending",publication:state.publication}});
+        : {state:"pending",publication:state.publication,...(state.publishInterrupted ? {recoveryRequired:true} : {})}});
       if(state.pendingRebuild === id) return route.fulfill({json:{state:"pending",rebuildRevision:state.rebuildRevision}});
       if(id!==state.lostCommandId || !state.complete) return route.fulfill({json:{state:"pending"}});
       return route.fulfill({json:{state:"completed",result:session().projection}});
@@ -125,7 +127,7 @@ async function harness(page, initial = {}){
       }
       if (path.endsWith("/work-session/continue") && state.code === "agent-source-publish-required" && state.publication) {
         state.publishCommandId = request.postDataJSON().commandId;
-        return route.fulfill({status:502,json:{code:"delivery_oos_unavailable"}});
+        return route.fulfill({status:202,json:{command_id:state.publishCommandId,state:"pending"}});
       }
       if (path.endsWith("/work-session/continue") && state.code === "agent-source-credential-required" && state.pendingSourceOperation) {
         return route.fulfill({ status:409, json:{ mode:"live", status:"offline", code:"platform_source_credential_pending",
@@ -179,6 +181,11 @@ test("publication shows the confirmed PR while the same command finishes its che
   await expect(modal.getByRole("heading",{name:"Pull request opened",exact:true})).toBeVisible();
   await expect(modal.getByRole("link",{name:"Open Pull Request ↗",exact:true})).toHaveAttribute("href",publication.url);
   await expect(modal.getByRole("button",{name:"Send changes for review",exact:true})).toHaveCount(0);
+  state.publishInterrupted = true;
+  await expect(modal.getByRole("heading",{name:"Work Session needs recovery",exact:true})).toBeVisible({timeout:15000});
+  await expect(modal.getByRole("link",{name:"Open Pull Request ↗",exact:true})).toHaveAttribute("href",publication.url);
+  await modal.getByRole("button",{name:"Read Current Session",exact:true}).click();
+  expect(state.writes).toHaveLength(1);
   state.pullRequest = { state:"open", ...publication };
   state.code = "pull-request-review-required";
   state.publishFinished = true;
@@ -228,7 +235,7 @@ test("a retired session follows its original access closure and returns to close
     },
   });
   await expect(modal.getByRole("heading",{name:"Confirm repository access ended",exact:true})).toBeVisible();
-  await expect(modal).toContainText("This session is closed.");
+  await expect(modal.getByRole("link",{name:"example/work #43 ↗",exact:true})).toBeVisible();
   await expect(modal.getByText("Results pending", {exact:true})).toHaveCount(0);
   await expect(modal.getByText("Final review pending", {exact:true})).toHaveCount(0);
   await expect(modal.getByRole("button",{name:"Approve repository access",exact:true})).toHaveCount(0);
@@ -387,12 +394,24 @@ test("Prepare Session reports when the source executor rejects it before submiss
 
 test("starting a session follows the same action after a lost response", async ({ page }) => {
   const id = "source-intent:start-approved";
-  const access = deliverySourceAccess(id, `sha256:${"a".repeat(64)}`, null, "approved");
+  const access = deliverySourceAccess(id, `sha256:${"a".repeat(64)}`, null, "approved", { confirmed:true });
+  let accessVerdict = "scope-changed";
   const { state, modal } = await harness(page, {
     entryIsNew: true, sessionId: null, sessionStatus: "decision-required", code: "work-session-start-ready",
     decisionDraft: access.preparation.start_decision,
-    sourceAccess: route => route.fulfill({json:{mode:"live",error:null,projection:[access.preparation]}}),
+    sourceAccess: (route, path) => {
+      if (path.startsWith("/api/environment-operations/")) return route.fulfill({ json:access.operation });
+      const request = new URL(route.request().url());
+      const projection = request.searchParams.has("verify_start") ? { ...access.preparation, start_access:accessVerdict }
+        : path.endsWith("/source-authorizations") ? [access.preparation] : access.preparation;
+      return route.fulfill({json:{mode:"live",error:null,projection}});
+    },
   });
+  await expect(modal.getByRole("heading", {name:"Review repository access",exact:true}).first()).toBeVisible();
+  await expect(modal.getByRole("button", {name:"Start Work Session",exact:true})).toHaveCount(0);
+  accessVerdict = "active";
+  await modal.getByRole("button", {name:"Check access status",exact:true}).click();
+  await expect(modal.getByRole("button", {name:"Start Work Session",exact:true})).toBeEnabled();
   await page.clock.install();
   await modal.getByRole("button", {name:"Start Work Session", exact:true}).click();
   await expect(modal.getByRole("heading", {name:"Checking the original result", exact:true})).toBeVisible();

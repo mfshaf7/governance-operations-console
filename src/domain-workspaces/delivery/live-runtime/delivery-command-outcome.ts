@@ -11,7 +11,7 @@ export type DeliveryCommandReference = {
 export type DeliveryPublication = { url: string; head_commit: string };
 
 type Outcome =
-  | { state: "pending" | "unconfirmed" | "failed"; rebuildRevision?: string; publication?: DeliveryPublication }
+  | { state: "pending" | "unconfirmed" | "failed"; rebuildRevision?: string; publication?: DeliveryPublication; recoveryRequired?: boolean }
   | { state: "completed"; result: unknown };
 
 const storagePrefix = "console.delivery.command.";
@@ -66,7 +66,9 @@ async function readOutcome(ref: DeliveryCommandReference): Promise<Outcome> {
       typeof body.rebuildRevision === "string" && Number.isFinite(Date.parse(body.rebuildRevision)) ? body.rebuildRevision : undefined;
     const publication = state === "pending" && ref.kind === "work-session" && "publication" in body
       ? validPublication(body.publication) : undefined;
-    return { state, rebuildRevision, publication };
+    const recoveryRequired = state === "pending" && ref.kind === "work-session" &&
+      "recoveryRequired" in body && body.recoveryRequired === true;
+    return { state, rebuildRevision, publication, recoveryRequired };
   }
   throw new DeliveryCommandUnconfirmed();
 }
@@ -125,7 +127,7 @@ export async function submitTrackedDeliveryCommand<T>({
     observing = false;
     clearTimeout(timer);
   }
-  if (response?.ok && body !== undefined) {
+  if (response?.ok && response.status !== 202 && body !== undefined) {
     try {
       const result = accept(body, false);
       removeReference(scope, reference);
@@ -162,7 +164,7 @@ export async function submitTrackedDeliveryCommand<T>({
       removeReference(scope, reference);
       throw new DeliveryCommandFailed();
     }
-    if (outcome?.state === "pending" && outcome.rebuildRevision) throw new DeliveryCommandUnconfirmed();
+    if (outcome?.state === "pending" && (outcome.rebuildRevision || outcome.recoveryRequired)) throw new DeliveryCommandUnconfirmed();
     await delay();
   }
   throw new DeliveryCommandUnconfirmed();
@@ -172,18 +174,22 @@ export function useDeliveryCommandRecovery(
   scope: string | null, busy: boolean, onRecovered: (result: unknown) => boolean,
   onRebuild?: (pending: { reference: DeliveryCommandReference; revision: string } | null) => void,
   onPublication?: (publication: DeliveryPublication) => void,
+  onInterrupted?: (interrupted: boolean) => void,
 ) {
   const [status, setStatus] = useState<"idle" | "checking" | "completed" | "failed">("idle");
   const resultHandler = useRef(onRecovered);
   resultHandler.current = onRecovered;
   const rebuildHandler = useRef(onRebuild);
   rebuildHandler.current = onRebuild;
+  const interruptionHandler = useRef(onInterrupted);
+  interruptionHandler.current = onInterrupted;
   const publicationHandler = useRef(onPublication);
   publicationHandler.current = onPublication;
   useEffect(() => setStatus("idle"), [scope]);
 
   useEffect(() => {
     rebuildHandler.current?.(null);
+    interruptionHandler.current?.(false);
     if (busy) {
       setStatus("idle");
       return;
@@ -199,6 +205,7 @@ export function useDeliveryCommandRecovery(
       try {
         const outcome = await readOutcome(reference);
         if (!current) return;
+        interruptionHandler.current?.(outcome.state === "pending" && outcome.recoveryRequired === true);
         rebuildHandler.current?.(outcome.state === "pending" && outcome.rebuildRevision
           ? { reference, revision: outcome.rebuildRevision } : null);
         if (outcome.state === "pending" && outcome.publication) publicationHandler.current?.(outcome.publication);
