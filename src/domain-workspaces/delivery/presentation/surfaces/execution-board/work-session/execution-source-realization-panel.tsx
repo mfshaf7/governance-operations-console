@@ -89,6 +89,7 @@ export function ExecutionSourceRealizationPanel({ sessionId, sessionRevision, so
         Refresh file status
       </TerasActionButton>
       {editorOpen && current ? <SourceEditorWorkspace key={sessionId} workContext={workContext} target={{ endpoint: `/api/delivery/execution/${workItemId}/work-session/realization`, label: "Delivery source workspace",
+        savedRuntimeEndpoint: `/api/delivery/execution/${workItemId}/work-session/project-runtime`,
         current: { sessionId, revision: current.revision, state: current.state, attempt: current.attempt ? { requestId: current.attempt.request_id, executionId: current.attempt.execution_id ?? "", objectiveDigest: current.attempt.objective_digest, digest: current.attempt.change_set?.digest ?? null } : null },
         objective, objectiveMin: 20, objectiveMax: 12000, scope: null, sectionEditing: true, retainedDraftAvailable: current.retained_draft_available }} onClose={() => setEditorOpen(false)} onSaved={() => { setReviewed(null); run(runtime.refresh); }} onReviewed={draft => setReviewed({ digest: draft.digest, revision: draft.revision })} /> : null}
     </TerasFieldStack>

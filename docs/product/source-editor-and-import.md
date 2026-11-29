@@ -185,12 +185,11 @@ Unapplied source operations show a draft notice even after private saving.
 build, restart or publish source. **Open in browser** opens the confirmed
 running loopback endpoint in a separate tab.
 
-Prototype source sessions select their exact prototype's existing runtime.
-Delivery source sessions currently expose no preview binding; they retain
-Edit/Diff until an authoritative binding exists. The shared view never infers
-a running app from repository files or invents a Delivery runtime. The current
-Studio runtime serves static UI projects; framework compilation is not added
-by this view.
+Prototype source sessions select their exact prototype's existing Studio
+runtime. A Delivery Work Session uses the shared saved-draft runtime when
+Platform has admitted that project and setup. The editor reads the recorded
+runtime binding and confirmed result. The current Studio runtime serves
+static UI projects using its existing preview.
 
 Embedding is an explicit reviewed profile choice. In the existing Preview
 profile source-preparation form, **Embedded editor preview → Allow this
@@ -239,10 +238,10 @@ not manual editing permission. Scope/forbidden-path/provider admission still app
 File contents are read on an explicit request, not by selecting the checkbox.
 Combined preview review and operating qualification remain unfinished.
 
-### Run an exact saved Prototype draft
+### Run an exact saved draft
 
-An admitted Prototype project may use the shared runtime from the existing
-Source Workspace. **Save private draft** records your edits without starting a
+An admitted project may use the shared runtime from the Prototype Source
+Workspace or Delivery Work Session editor. **Save private draft** records your edits without starting a
 run. **Run saved draft** uses the last confirmed save, even if you have
 unsaved changes. **Save and run** starts only after the current edits are
 saved and the owner confirms that exact revision and digest. A failed save
@@ -253,6 +252,12 @@ source for the original command. Use **Check original run** if its response is
 lost. **Retry original run** uses the same retained command. The Studio
 preview remains available for applied source. The saved-source view opens a
 browser preview only when the owner confirms a qualified project address.
+
+For Delivery, open the Work Session and choose **Edit or import files**.
+The same Run controls are available for a direct Delivery project and a
+Prototype that moved to Delivery with a compatible setup. When the Work
+Session ends, its original run and source evidence remain available through
+the admitted project history.
 
 The shared runtime requires the existing review, applied setup, and Platform
 admission. Its current source integration can be exercised in the disposable
