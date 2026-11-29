@@ -2,7 +2,8 @@ import { assertSourceOperations, byteLength, sourceEditorLimits, sourceSectionLi
 
 export type SourceBuffer = { path: string; content: string; expectedDigest: string | null; baseline?: string | null; changed: boolean; deleted: boolean;
   patch?: SourcePatch; region?: SourceFileRegion };
-export const sourceEditable = (state: string) => ["not-started", "draft-ready", "failed", "cancelled"].includes(state);
+export const sourceEditable = (state: string, followUp = false) =>
+  ["not-started", "draft-ready", "failed", "cancelled"].includes(state) || (followUp && state === "source-created");
 export function draftBuffers(draft: SourceDraft | null): SourceBuffer[] {
   return draft?.change_set.operations.map(row => ({ path: row.path, content: row.content ?? "", expectedDigest: row.expected_digest,
     ...(row.action === "create" ? { baseline: null } : row.patch ? { baseline: row.patch.before, patch: row.patch } : {}),
@@ -36,7 +37,7 @@ function boundedReplacement(operation: SourceOperation, buffer: SourceBuffer): S
 }
 
 export function sourceSaveCommand(current: SourceEditorState, objective: string, message: string, buffers: SourceBuffer[], inputOrigin: "manual" | "import", nonce: string, at: string, sectionEditing = false) {
-  if (!sourceEditable(current.state)) throw new Error("The current source action is read-only. Use its existing recovery or delivery controls.");
+  if (!sourceEditable(current.state, current.followUp)) throw new Error("The current source action is read-only. Use its existing recovery or delivery controls.");
   const editing = current.state === "draft-ready";
   if (editing && (!current.attempt?.digest || !current.attempt.executionId)) throw new Error("Reload this exact retained source attempt before amending it.");
   const operations = sourceBufferOperations(buffers);

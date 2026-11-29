@@ -42,6 +42,7 @@ export function assertDeliverySourceRealizationProjection(value: unknown): Deliv
     state: item.state as DeliverySourceRealizationProjection["state"],
     next_action: { authority: text(next.authority), code: text(next.code), reason: text(next.reason, 2000) },
     replayed: boolean(item.replayed),
+    ...(item.editor_base_commit === undefined ? {} : { editor_base_commit: commit(item.editor_base_commit) }),
     ...(item.retained_draft_available === undefined ? {} : { retained_draft_available: boolean(item.retained_draft_available) }),
     attempt: attempt ? {
       request_id: stable(attempt.request_id), state: text(attempt.state), retry_of: nullableStable(attempt.retry_of), objective_digest: digest(attempt.objective_digest),
@@ -50,7 +51,8 @@ export function assertDeliverySourceRealizationProjection(value: unknown): Deliv
         ...(Object.hasOwn(model, "effective_selection") ? { effective_selection: assertEffectiveModelSelection(model.effective_selection, text(model.profile_id) + "/source_realization") } : {}),
       } : null,
       context: context ? { packet_ref: text(context.packet_ref, 1024) } : null,
-      change_set: change ? { digest: digest(change.digest), commit_message: text(change.commit_message, 120), operations } : null,
+      change_set: change ? { digest: digest(change.digest), commit_message: text(change.commit_message, 120), operations,
+        ...(change.base_commit === undefined ? {} : { base_commit: commit(change.base_commit) }) } : null,
       source_receipt: receipt ? { receipt_id: stable(receipt.receipt_id), receipt_digest: digest(receipt.receipt_digest), head_commit: commit(receipt.head_commit), change_set_digest: digest(receipt.change_set_digest) } : null,
       failure: failure ? { code: text(failure.code), retryable: boolean(failure.retryable) } : null,
     } : null,

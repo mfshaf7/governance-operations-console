@@ -6,7 +6,7 @@ import {
   TerasLoadingState, TerasModalShell, TerasNoteField, TerasRecordMetaText, TerasSelectField, TerasTextField,
 } from "@/teras";
 import { assertDeliveryChangeResult } from "../../../live-runtime/delivery-change-live-contract.ts";
-import { useDeliveryCommandRecovery } from "../../../live-runtime/delivery-command-outcome.ts";
+import { DeliveryCommandUnconfirmed, useDeliveryCommandRecovery } from "../../../live-runtime/delivery-command-outcome.ts";
 import { applyPIPlanningEpic, PIPlanningApplyError, piPlanningCommandScope, readPIPlanningEpic } from "../../../live-runtime/pi-planning-change.ts";
 import type { DatedPIPlacement, DeliveryChangeOperation, DeliveryChangeProjection } from "../../../live-runtime/delivery-change-live-types.ts";
 
@@ -40,7 +40,10 @@ export function PIPlanningFeatureDialog({ epic, pi, placements, onClose, onSaved
     const result = assertDeliveryChangeResult(value);
     request.current = null;
     if (result.status === "applied") onSaved();
-    else setNeedsRefresh(true);
+    else {
+      setNeedsRefresh(true);
+      setError("Review the current Epic before trying again. The original operation did not finish applying the plan.");
+    }
     return result.status === "applied";
   });
   const checkingResult = checking || recovery === "checking";
@@ -67,9 +70,16 @@ export function PIPlanningFeatureDialog({ epic, pi, placements, onClose, onSaved
   const tooLate = Boolean(targetPlacement && childPlacement && childPlacement.sequence > targetPlacement.sequence);
   const needsTargetReason = Boolean(targetPlacement && childPlacement && childPlacement.sequence < targetPlacement.sequence);
   const locked = saving || checkingResult || Boolean(request.current) || needsRefresh;
-  const ready = Boolean(source && targetPlacement && childPlacement && !tooLate &&
-    title.trim() && childTitle.trim() && description.trim() && childDescription.trim() &&
-    (!needsTargetReason || targetReason.trim()));
+  const requiredInputs = [
+    !title.trim() && "Feature title",
+    !description.trim() && "Feature outcome",
+    !targetPlacement && "Delivery target",
+    !childTitle.trim() && "Work item title",
+    !childDescription.trim() && "What needs to be done?",
+    !childPlacement && "Work item iteration",
+    needsTargetReason && !targetReason.trim() && "Reason for the later delivery target",
+  ].filter(Boolean);
+  const ready = Boolean(source && !tooLate && !requiredInputs.length);
   const choices = [{ value: "", label: "Choose an iteration" }, ...placements.map(item => ({
     value: item.iteration, label: item.label,
   }))];
@@ -121,7 +131,9 @@ export function PIPlanningFeatureDialog({ epic, pi, placements, onClose, onSaved
         request.current = null;
         setNeedsRefresh(true);
       }
-      setError(failure instanceof Error ? failure.message : "The result is unavailable. Retry the same request.");
+      if (!(failure instanceof DeliveryCommandUnconfirmed)) {
+        setError(failure instanceof Error ? failure.message : "The result is unavailable. Check the current plan before continuing.");
+      }
     } finally {
       setChecking(false);
       setSaving(false);
@@ -133,14 +145,19 @@ export function PIPlanningFeatureDialog({ epic, pi, placements, onClose, onSaved
     description={`Epic #${epic.id} · ${epic.title} · ${pi}`} bodyLayout="scroll" height="content" width="medium"
     busy={saving} busyLabel={checkingResult ? "Checking the original result…" : "Saving Feature and first work item…"}
     onClose={() => { if (!saving && !request.current) onClose(needsRefresh); }}
-    footer={<TerasActionRow>
-      <TerasActionButton emphasis="secondary" onClick={() => onClose(needsRefresh)} disabled={saving || Boolean(request.current)}>
-        {needsRefresh ? "Return to plan" : "Cancel"}
-      </TerasActionButton>
-      {source && !needsRefresh && <TerasActionButton onClick={() => void save()} disabled={(!ready && !request.current) || saving || checkingResult}>
-        {checkingResult ? "Checking Result" : "Add Feature and work item"}
-      </TerasActionButton>}
-    </TerasActionRow>}>
+    footer={<TerasFieldStack spacing="compact">
+      {source && !locked && requiredInputs.length > 0 && <div role="status">
+        <TerasRecordMetaText>Needed before adding the Feature · {requiredInputs.join(" · ")}</TerasRecordMetaText>
+      </div>}
+      <TerasActionRow>
+        <TerasActionButton emphasis="secondary" onClick={() => onClose(needsRefresh)} disabled={saving || Boolean(request.current)}>
+          {needsRefresh ? "Return to plan" : "Cancel"}
+        </TerasActionButton>
+        {source && !needsRefresh && <TerasActionButton onClick={() => void save()} disabled={(!ready && !request.current) || saving || checkingResult}>
+          {checkingResult ? "Checking Result" : "Add Feature and work item"}
+        </TerasActionButton>}
+      </TerasActionRow>
+    </TerasFieldStack>}>
     <TerasFieldStack spacing="normal">
       {!source && (readError ? <TerasContentTray title="Epic unavailable" description={readError}
         actions={<TerasActionButton emphasis="secondary" onClick={() => {
@@ -150,8 +167,8 @@ export function PIPlanningFeatureDialog({ epic, pi, placements, onClose, onSaved
       {source && <>
         <TerasContentTray title="Feature">
           <TerasFieldStack spacing="compact">
-            <TerasTextField label="Feature title" value={title} disabled={locked} maxLength={255} onValueChange={setTitle} />
-            <TerasNoteField minimumHeight="short" label="Feature outcome" value={description} disabled={locked} maxLength={16000} onValueChange={setDescription} />
+            <TerasTextField required label="Feature title" value={title} disabled={locked} maxLength={255} onValueChange={setTitle} />
+            <TerasNoteField required minimumHeight="short" label="Feature outcome" value={description} disabled={locked} maxLength={16000} onValueChange={setDescription} />
             <TerasSelectField label="Delivery target" options={choices} value={target} disabled={locked} onValueChange={setTarget} />
           </TerasFieldStack>
         </TerasContentTray>
@@ -164,13 +181,13 @@ export function PIPlanningFeatureDialog({ epic, pi, placements, onClose, onSaved
               <TerasSelectField label="Work item iteration" options={choices} value={childIteration}
                 disabled={locked} onValueChange={setChildIteration} />
             </TerasFieldGrid>
-            <TerasTextField label="Work item title" value={childTitle} disabled={locked} maxLength={255} onValueChange={setChildTitle} />
-            <TerasNoteField minimumHeight="short" label="What needs to be done?" value={childDescription} disabled={locked} maxLength={16000} onValueChange={setChildDescription} />
+            <TerasTextField required label="Work item title" value={childTitle} disabled={locked} maxLength={255} onValueChange={setChildTitle} />
+            <TerasNoteField required minimumHeight="short" label="What needs to be done?" value={childDescription} disabled={locked} maxLength={16000} onValueChange={setChildDescription} />
             <TerasRecordMetaText>New work still needs the normal readiness checks in Execution.</TerasRecordMetaText>
           </TerasFieldStack>
         </TerasContentTray>
         {needsTargetReason && <TerasContentTray title="Later delivery target">
-          <TerasNoteField minimumHeight="short" label="Why is delivery scheduled later?"
+          <TerasNoteField required minimumHeight="short" label="Why is delivery scheduled later?"
             value={targetReason} disabled={locked} maxLength={4000} onValueChange={setTargetReason} />
         </TerasContentTray>}
       </>}

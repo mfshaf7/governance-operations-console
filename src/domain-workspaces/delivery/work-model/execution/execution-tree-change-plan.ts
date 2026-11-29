@@ -90,12 +90,14 @@ export function buildExecutionTreeChangePlan({
     const descriptionChanged =
       node.draftBody.trim() !== source.draftBody.trim();
     const workNote = node.remark.trim() !== source.remark.trim() ? node.remark.trim() : "";
-    if (!subjectChanged && !descriptionChanged && !workNote) continue;
+    const repositoryChanged = Boolean(node.ownerRepository && node.ownerRepository !== source.ownerRepository);
+    if (!subjectChanged && !descriptionChanged && !workNote && !repositoryChanged) continue;
     const changes: Record<string, string> = {};
     if (subjectChanged) changes.subject = node.title.trim();
     if (descriptionChanged) {
       changes.description = node.draftBody.trim();
     }
+    if (repositoryChanged && node.ownerRepository) changes.owner_repo = node.ownerRepository;
     plan.push({
       buildOperation: () => ({
         payload: {
@@ -106,7 +108,8 @@ export function buildExecutionTreeChangePlan({
         type: "revise_work_item",
       }),
       id: `revise-${node.legacyWorkPackageId}`,
-      label: `${subjectChanged || descriptionChanged ? "Revise" : "Save remark on"} ${node.kind} #${node.legacyWorkPackageId}`,
+      label: `${subjectChanged || descriptionChanged ? "Revise" : repositoryChanged ? "Correct repository for" : "Save remark on"} ${node.kind} #${node.legacyWorkPackageId}` +
+        (repositoryChanged ? ` · ${node.ownerRepository}` : ""),
       localNodeId: null,
     });
   }

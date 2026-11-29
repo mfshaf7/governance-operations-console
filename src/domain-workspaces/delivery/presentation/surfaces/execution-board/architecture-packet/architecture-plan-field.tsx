@@ -585,7 +585,7 @@ function PlanArrayFields({ schema, value, onChange, name, path = name, emptyAnsw
   if (itemSchema.type === "string" && referenced && values.every(item => typeof item === "string")) {
     const picked = new Set(values);
     const known = new Set(referenced.map(item => item.value));
-    const scrollHeight = path.startsWith("cases.") ? "short" : "medium";
+    const scrollHeight = "medium";
     const toggle = (id: string) => onChange(picked.has(id)
       ? values.filter(value => value !== id) : [...values, id]);
     return <TerasFieldStack spacing="compact">
@@ -745,6 +745,7 @@ function PlanArrayFields({ schema, value, onChange, name, path = name, emptyAnsw
     </TechnicalPlanFormDialog> : null}
     {pendingEntry ? <TechnicalPlanAddDialog title={addLabel}
       width={name === "cases" ? "large" : compactForm ? "compact" : "standard"}
+      description={name === "cases" ? "Choose the work this check covers and describe the result that would count as a pass." : undefined}
       actionLabel={name === "cases" && pendingEntry.edited && technicalPlanMissingCaseFields(pendingEntry.value, itemSchema).length
         ? "Keep incomplete case" : undefined}
       disabled={props.disabled || atLimit || !pendingEntry.edited || manualReference &&

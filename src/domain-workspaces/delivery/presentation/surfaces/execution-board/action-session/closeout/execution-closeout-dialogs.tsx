@@ -33,7 +33,7 @@ export function ExecutionCloseoutEvidenceDialog({
       }
       closeLabel="Close supporting evidence"
       contentOverflow="auto"
-      description="Add links or notes that show what you demonstrated and reviewed."
+      description="Closeout requires the demo and inspection fields below. The completion note is optional."
       height="fill"
       kicker="Delivery Closeout"
       onClose={onClose}
@@ -44,6 +44,7 @@ export function ExecutionCloseoutEvidenceDialog({
       <TerasFieldGrid columns={2} align="stretch">
         <TerasNoteField
           label="Demo summary"
+          required
           minimumHeight="short"
           onValueChange={(value) => update("demoSummary", value)}
           placeholder="Summarize what was demonstrated."
@@ -51,6 +52,7 @@ export function ExecutionCloseoutEvidenceDialog({
         />
         <TerasNoteField
           label="Demo outcome"
+          required
           minimumHeight="short"
           onValueChange={(value) => update("demoOutcome", value)}
           placeholder="Record the reviewed outcome."
@@ -58,6 +60,7 @@ export function ExecutionCloseoutEvidenceDialog({
         />
         <TerasNoteField
           label="Demo evidence"
+          required
           minimumHeight="short"
           onValueChange={(value) => update("demoEvidence", value)}
           placeholder="Reference the bounded demonstration proof."
@@ -65,6 +68,7 @@ export function ExecutionCloseoutEvidenceDialog({
         />
         <TerasNoteField
           label="Inspection summary"
+          required
           minimumHeight="short"
           onValueChange={(value) => update("inspectSummary", value)}
           placeholder="Summarize the closeout inspection."
@@ -72,13 +76,14 @@ export function ExecutionCloseoutEvidenceDialog({
         />
         <TerasNoteField
           label="Inspection actions"
+          required
           minimumHeight="short"
           onValueChange={(value) => update("inspectActionItems", value)}
           placeholder="Record retained actions or state that none remain."
           value={draft.inspectActionItems}
         />
         <TerasNoteField
-          label="Completion note"
+          label="Completion note (optional)"
           minimumHeight="short"
           onValueChange={(value) => update("completionNote", value)}
           placeholder="Optional operator closeout note."

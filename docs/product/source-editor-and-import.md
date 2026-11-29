@@ -34,8 +34,12 @@ Save, failed save and uncertain acknowledgement preserve those buffers. Retry
 uses the original immutable command; a stale acknowledgement cannot replace a
 newer draft. Cold reload restores the original owner-retained objective and
 checks its digest, so an amendment needs no reconstructed or retyped objective.
-Reload/discard is explicit. Applying, uncertain apply and completed
-source are read-only and use the existing recovery/delivery controls.
+Reload and discard are explicit. Applying and uncertain apply are read-only.
+After a Delivery draft has been applied, reopen the editor to make a follow-up
+change on the same unmerged branch. The editor opens the last confirmed commit,
+and the Work Session keeps the earlier draft and apply receipt. Save, inspect
+and apply the new draft separately. Publish the new head for fresh review
+before merging. Prototype keeps its existing source lifecycle.
 
 ## Operator procedure
 
@@ -80,7 +84,7 @@ One section per file is saved with the original file digest and precise text
 range. A contiguous edit that grows an open file beyond the whole-file limit
 can be saved using the same representation.
 
-This applies to regular UTF-8 Delivery source files up to 256 KiB. Section
+This applies to regular UTF-8 Delivery source files up to 4 MiB. Section
 editing is manual and uses the same private draft save, exact saved-review, and
 approval steps. Whole-file import, deletion, Prototype and AI context keep
 their existing bounds.

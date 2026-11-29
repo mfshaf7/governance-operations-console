@@ -9,6 +9,7 @@ import { inheritedExecutionTreePI, type ExecutionCreationPlanningChoices } from 
 
 import {
   TerasAdvisorPanel,
+  TerasFieldStack,
   TerasInspectionSection,
   TerasPanel,
   TerasPanelHeader,
@@ -17,11 +18,13 @@ import {
   TerasActionButton,
   TerasLoadingState,
   TerasSelectField,
+  TerasTextField,
   TerasContentTray,
 } from "@/teras";
 import type { ExecutionTreeDraftNode } from "./execution-board-view-model.ts";
 import { executionAdvisorUpstreamContext } from "./execution-advisor-context.ts";
 import { ExecutionTreeDependencyEditor } from "./execution-tree-dependency-editor.tsx";
+import { useRepositoryCatalogChoices } from "../../../../../workspace-registry/live-runtime/use-repository-catalog-choices.ts";
 
 type AdvisorLine = {
   id: string;
@@ -40,6 +43,7 @@ export function ExecutionTreeEditSupportPanel({
   onUpdatePlanningInputs,
   onUpdateText,
   onUpdateDependencies,
+  onUpdateRepository,
   disabled = false,
 }: {
   sourceTree: ExecutionTreeDraftNode | null;
@@ -52,6 +56,7 @@ export function ExecutionTreeEditSupportPanel({
   onUpdatePlanningInputs?: (values: { targetPi?: string; iteration?: string }) => void;
   onUpdateText?: (values: { title?: string; draftBody?: string; remark?: string }) => void;
   onUpdateDependencies?: (ids:string[])=>void;
+  onUpdateRepository?: (repository: string) => void;
   disabled?: boolean;
 }) {
   const [advisorPrompt, setAdvisorPrompt] = useState("");
@@ -75,6 +80,9 @@ export function ExecutionTreeEditSupportPanel({
     apply: (edits) => { onUpdateText?.(Object.fromEntries(edits.map((edit) => [edit.field, edit.value]))); return edits; },
   });
   const parentPi = draftTree ? inheritedExecutionTreePI(draftTree, selectedNode.id) : "";
+  const repositories = useRepositoryCatalogChoices(Boolean(onUpdateRepository));
+  const repositoryOptions = repositories.result?.options.map(option => ({ value: option.valueKey, label: option.label })) ?? [];
+  const currentRepository = selectedNode.ownerRepository ?? "";
   const selectedPi = selectedNode.targetPi || parentPi;
   const iterations = planningChoices?.get(selectedPi) ?? [];
   const advisorTranscript: AdvisorLine[] = [
@@ -127,6 +135,26 @@ export function ExecutionTreeEditSupportPanel({
         tone="warn"
       >
         <TerasPanelHeader kicker="Work Tree" title="Editing tools" />
+
+        {onUpdateRepository ? <TerasInspectionSection title="Repository"><TerasFieldStack spacing="compact">
+          <TerasTextField label="Find a repository" value={repositories.query} disabled={disabled}
+            onValueChange={repositories.onQueryChange} />
+          {repositories.loading ? <TerasLoadingState label="Reading available repositories…" /> :
+            repositories.result ? <TerasSelectField label="Repository" value={currentRepository}
+              helper={repositories.result.more
+                ? "Search by name to find more registered repositories."
+                : "Choose the repository this story will use. Review and apply the change before preparing a work session."}
+              disabled={disabled || repositoryOptions.length === 0}
+              options={[
+                ...(!currentRepository ? [{ label: "Choose a repository", value: "" }] :
+                  repositoryOptions.some(option => option.value === currentRepository) ? [] : [{ label: currentRepository, value: currentRepository }]),
+                ...repositoryOptions,
+              ]}
+              onValueChange={value => {
+                if (repositoryOptions.some(option => option.value === value)) onUpdateRepository(value);
+              }} /> : <TerasContentTray title="Repositories could not load"
+                actions={<TerasActionButton emphasis="secondary" onClick={() => repositories.refresh()}>Retry loading</TerasActionButton>} />}
+        </TerasFieldStack></TerasInspectionSection> : null}
 
         {selectedNode.kind === "Epic" && selectedPi ? <TerasInspectionSection title="Feature Changes">
           <TerasRecordMetaText>Adding a Feature to a committed PI requires a reviewed initiative plan.</TerasRecordMetaText>

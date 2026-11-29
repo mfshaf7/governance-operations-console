@@ -1,6 +1,47 @@
 import { assertDeliveryChangeCommandResult, assertDeliveryChangeResult, assertDeliveryChangeSnapshot } from "./delivery-change-live-contract.ts";
 import { submitTrackedDeliveryCommand } from "./delivery-command-outcome.ts";
 import type { DeliveryChangeResult } from "./delivery-change-live-types.ts";
+import type { PreviewPIPlan } from "../local-runtime/projections/pi-planning-preview.ts";
+import { browserOperationTabStorage } from "../../operation-runtime/browser-draft-store.ts";
+
+type PIReviewDraft = { plan: PreviewPIPlan; descriptions: Record<number, string> };
+
+function reviewDraftKey(pi: string) {
+  return `console.delivery.pi-review.v1.${pi}`;
+}
+
+export function readPIReviewDraft(pi: string): PIReviewDraft | null {
+  try {
+    const raw = browserOperationTabStorage()?.getItem(reviewDraftKey(pi));
+    if (!raw) return null;
+    const draft = JSON.parse(raw) as PIReviewDraft;
+    if (draft.plan?.pi !== pi || !draft.plan.assignments || !draft.plan.objectives || !draft.descriptions) return null;
+    if (!Object.entries(draft.plan.assignments).every(([key, item]) =>
+      item && Number.isSafeInteger(item.epicId) && item.epicId > 0 &&
+      key === `${item.epicId}/${item.itemId}` && typeof item.iteration === "string")) return null;
+    return draft;
+  } catch {
+    return null;
+  }
+}
+
+export function writePIReviewDraft(pi: string, draft: PIReviewDraft | null) {
+  const storage = browserOperationTabStorage();
+  if (!storage) throw new Error("The Console couldn’t keep the remaining assignments in this tab. Allow tab storage and try again.");
+  if (draft) storage.setItem(reviewDraftKey(pi), JSON.stringify(draft));
+  else storage.removeItem(reviewDraftKey(pi));
+}
+
+export function remainingPIReviewDraft(draft: PIReviewDraft | null, appliedEpicId: number): PIReviewDraft | null {
+  if (!draft) return null;
+  const assignments = Object.fromEntries(Object.entries(draft.plan.assignments).filter(([, value]) => value.epicId !== appliedEpicId));
+  if (!Object.keys(assignments).length) return null;
+  const { [appliedEpicId]: _objective, ...objectives } = draft.plan.objectives;
+  const { [appliedEpicId]: _description, ...descriptions } = draft.descriptions;
+  const deliveryTargetNotes = Object.fromEntries(Object.entries(draft.plan.deliveryTargetNotes ?? {})
+    .filter(([key]) => !key.startsWith(`${appliedEpicId}/`)));
+  return { plan: { ...draft.plan, assignments, objectives, deliveryTargetNotes }, descriptions };
+}
 
 export class PIPlanningApplyError extends Error {
   readonly status: number;

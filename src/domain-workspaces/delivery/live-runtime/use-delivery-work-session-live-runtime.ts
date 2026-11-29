@@ -25,11 +25,6 @@ export class DeliveryWorkSessionLiveRuntimeError extends Error {
   }
 }
 
-type PendingCommand = {
-  commandId: string;
-  requestKey: string;
-};
-
 type RetainedWorkSessionRead = {
   workItemId: number;
   deliveryId: string;
@@ -91,7 +86,6 @@ export function useDeliveryWorkSessionLiveRuntime(
 ) {
   const [snapshot, setSnapshot] =
     useState<DeliveryWorkSessionSnapshot | null>(null);
-  const pendingCommands = useRef<Record<string, PendingCommand>>({});
   const confirmedRevision = useRef<string | null>(null);
   const [dispatching, setDispatching] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -102,7 +96,7 @@ export function useDeliveryWorkSessionLiveRuntime(
   const changed = useRef(onCanonicalChanged); changed.current = onCanonicalChanged;
   const publish = useCallback((next: DeliveryWorkSessionSnapshot) => {
     const revision = next.projection?.session_revision ?? null;
-    if (next.mode === "live" && next.status === "current" && (Object.keys(pendingCommands.current).length > 0 || revision && confirmedRevision.current && revision !== confirmedRevision.current)) {
+    if (next.mode === "live" && next.status === "current" && revision && confirmedRevision.current && revision !== confirmedRevision.current) {
       void changed.current?.().catch(() => undefined);
     }
     confirmedRevision.current = revision;
@@ -185,7 +179,6 @@ export function useDeliveryWorkSessionLiveRuntime(
     setPublication(null);
     setPendingAccess(null);
     setAccessCheckFailed(false);
-    pendingCommands.current = {};
     confirmedRevision.current = null;
     if (workItemId === null) return;
     const receipt = retainedSnapshot?.projection;
@@ -247,7 +240,7 @@ export function useDeliveryWorkSessionLiveRuntime(
   }, setPendingRebuild, setPublication);
 
   const track = useCallback(async (action: string, target: number, path: string, body: Record<string, unknown>, observePublication = false) => {
-    const commandId = commandIdentity(action, "");
+    const commandId = commandIdentity(action);
     setDispatching(true);
     setPublication(null);
     setAccessCheckFailed(false);
@@ -285,17 +278,11 @@ export function useDeliveryWorkSessionLiveRuntime(
   const prepare = useCallback(async () => {
     const current = await currentSnapshot(snapshot, refresh);
     if (current.mode === "disconnected-preview") return current;
-    return submitDeliveryWorkSessionCommand({
-      action: "prepare",
-      body: {
-        expectedSessionRevision:
-          current.projection?.session_revision ?? null,
-      },
-      path: `${workSessionPath(requiredTarget(workItemId))}/start`,
-      pendingCommands,
-      setSnapshot: next => { confirmedRevision.current = next.projection?.session_revision ?? null; setSnapshot(next); },
+    const target = requiredTarget(workItemId);
+    return track("prepare", target, `${workSessionPath(target)}/start`, {
+      expectedSessionRevision: current.projection?.session_revision ?? null,
     });
-  }, [refresh, snapshot, workItemId]);
+  }, [refresh, snapshot, workItemId, track]);
 
   const start = useCallback(
     async (decision: DeliveryWorkSessionDecisionInput, sourceIntentRef?: string) => {
@@ -330,7 +317,8 @@ export function useDeliveryWorkSessionLiveRuntime(
       ...(sourceIntentRef ? { sourceIntentRef } : {}),
       ...(reviewedVerificationDigest ? { reviewedVerificationDigest } : {}),
       ...(action === "recover" ? { recovery: recoveryFromWorkSession(current.projection!, reason ?? "") } : {}),
-    }, action === "continue" && current.projection?.next_action?.code === "agent-source-publish-required");
+    }, action === "continue" && ["agent-source-publish-required", "pull-request-base-update-required"]
+      .includes(current.projection?.next_action?.code ?? ""));
   }, [refresh, snapshot, workItemId, track]);
 
   const continueWork = useCallback((sourceIntentRef?: string, reviewedVerificationDigest?: string) =>
@@ -419,56 +407,10 @@ function clientError(value: unknown) {
   );
 }
 
-function commandIdentity(action: string, _requestKey: string) {
+function commandIdentity(action: string) {
   const randomId = globalThis.crypto?.randomUUID?.() ??
     `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
   return `work-session-command:console-${action}-${randomId}`;
-}
-
-export async function submitDeliveryWorkSessionCommand({
-  action,
-  body,
-  path,
-  pendingCommands,
-  setSnapshot,
-}: {
-  action: string;
-  body: Record<string, unknown>;
-  path: string;
-  pendingCommands: React.MutableRefObject<Record<string, PendingCommand>>;
-  setSnapshot: (snapshot: DeliveryWorkSessionSnapshot) => void;
-}) {
-  const requestKey = JSON.stringify({ path, body });
-  const pending = pendingCommands.current[action];
-  const commandId =
-    pending?.requestKey === requestKey
-      ? pending.commandId
-      : commandIdentity(action, requestKey);
-  pendingCommands.current[action] = { commandId, requestKey };
-  const response = await fetch(path, {
-    body: JSON.stringify({ ...body, commandId }),
-    headers: { "Content-Type": "application/json" },
-    method: "POST",
-  });
-  const value: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    // A server/timeout failure may follow an accepted owner effect. Retain the
-    // exact command for recovery; only a known rejection releases its identity.
-    const error = clientError(value);
-    if (response.status < 500 && response.status !== 408) {
-      delete pendingCommands.current[action];
-    } else if (response.status === 408 || error.code === "delivery_oos_unavailable") {
-      throw new DeliveryWorkSessionLiveRuntimeError(
-        "Delivery has not confirmed the result yet. Read Current Session before retrying the same command.",
-        error.code,
-      );
-    }
-    throw error;
-  }
-  const next = assertDeliveryWorkSessionSnapshot(value);
-  delete pendingCommands.current[action];
-  setSnapshot(next);
-  return next;
 }
 
 function requiredTarget(workItemId: number | null) {

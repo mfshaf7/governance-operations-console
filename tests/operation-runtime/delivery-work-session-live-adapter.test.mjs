@@ -35,7 +35,7 @@ import {
   assertCanonicalSourceRequest,
   canonicalSourceResponse,
 } from "../support/console-source-projection.mjs";
-import { submitDeliveryWorkSessionCommand } from "../../src/domain-workspaces/delivery/live-runtime/use-delivery-work-session-live-runtime.ts";
+import { DeliveryCommandUnconfirmed, submitTrackedDeliveryCommand } from "../../src/domain-workspaces/delivery/live-runtime/delivery-command-outcome.ts";
 
 const env = {
   GOVERNANCE_CONSOLE_OPERATOR_ID: "operator:console-owner",
@@ -44,50 +44,60 @@ const env = {
   OOS_CALLER_SECRET: "test-only-console-secret",
 };
 
-test("a committed owner command with lost HTTP acknowledgement retains exact retry identity and input", async (t) => {
-  for (const status of [408, 502, 503]) {
-    const calls = [], accepted = [];
-    const pendingCommands = { current: {} };
-    const original = globalThis.fetch;
-    globalThis.fetch = async (_path, init) => {
-      const body = JSON.parse(init.body); calls.push(body);
-      if (calls.length === 1) return jsonResponse({ code: "delivery_oos_unavailable", error: "The operation was aborted due to timeout", mode: "live", status: "offline" }, status);
-      // The owner committed the first request. A second identity would be a
-      // different operation, not reconciliation of its lost acknowledgement.
-      assert.deepEqual(body, calls[0]);
-      const result = projection({ receipt: true }); result.command_receipt.command_id = body.commandId;
-      return jsonResponse({ error: null, mode: "live", observedAt: "2026-10-08T17:00:00Z", projection: result, status: "current" });
-    };
-    try {
-      const command = { action: "continue", body: { expectedSessionRevision: "2026-08-27T02:00:00.000Z", sourceIntentRef: "source-intent:original-source-scope" }, path: "/api/delivery/execution/714/work-session/continue", pendingCommands, setSnapshot: value => accepted.push(value) };
-      await assert.rejects(submitDeliveryWorkSessionCommand(command), /has not confirmed the result yet.*retrying the same command/);
-      assert.equal(accepted.length, 0);
-      assert.equal(pendingCommands.current.continue.commandId, calls[0].commandId);
-      await submitDeliveryWorkSessionCommand(command);
-      assert.equal(accepted.length, 1);
-      assert.equal(pendingCommands.current.continue, undefined);
-    } finally { globalThis.fetch = original; }
-  }
-});
+test("a lost Work Session response follows the original journal entry without resubmitting", async (t) => {
+  const originalWindow = globalThis.window;
+  const tab = new Map();
+  globalThis.window = { sessionStorage: {
+    getItem: key => tab.get(key) ?? null,
+    setItem: (key, value) => tab.set(key, value),
+    removeItem: key => tab.delete(key),
+  } };
+  t.after(() => {
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+  });
 
-test("known rejection and changed target or scope cannot reuse another command identity", async () => {
-  const original = globalThis.fetch, calls = [];
-  const pendingCommands = { current: {} };
-  let responseStatus = 400;
-  globalThis.fetch = async (_path, init) => { calls.push(JSON.parse(init.body)); return jsonResponse({ code: "delivery_work_session_adapter_request_invalid", error: "Request rejected before effects", mode: "live", status: "offline" }, responseStatus); };
-  const command = { action: "continue", body: { expectedSessionRevision: "2026-08-27T02:00:00.000Z", sourceIntentRef: "source-intent:first-scope" }, path: "/api/delivery/execution/714/work-session/continue", pendingCommands, setSnapshot: () => assert.fail("Rejected input cannot produce local progress") };
-  try {
-    await assert.rejects(submitDeliveryWorkSessionCommand(command));
-    assert.equal(pendingCommands.current.continue, undefined);
-    await assert.rejects(submitDeliveryWorkSessionCommand(command));
-    assert.notEqual(calls[0].commandId, calls[1].commandId);
-    responseStatus = 502;
-    await assert.rejects(submitDeliveryWorkSessionCommand(command));
-    await assert.rejects(submitDeliveryWorkSessionCommand({ ...command, path: "/api/delivery/execution/715/work-session/continue" }));
-    assert.notEqual(calls[2].commandId, calls[3].commandId);
-    await assert.rejects(submitDeliveryWorkSessionCommand({ ...command, path: "/api/delivery/execution/715/work-session/continue", body: { ...command.body, sourceIntentRef: "source-intent:second-scope" } }));
-    assert.notEqual(calls[3].commandId, calls[4].commandId);
-  } finally { globalThis.fetch = original; }
+  const scope = "work-session:714";
+  const reference = { kind: "work-session", target: "714", commandId: "work-session-command:console-prepare-original" };
+  const result = projection({ receipt: true });
+  result.command_receipt.command_id = reference.commandId;
+  const accept = (body, recovered) => {
+    assert.equal(recovered, true);
+    return assertDeliveryWorkSessionProjection(body);
+  };
+  const reject = (body) => new Error(body.error);
+  const journal = t.mock.method(globalThis, "fetch", async (path, options) => {
+    assert.equal(path, "/api/delivery/execution/714/work-session/commands/" + encodeURIComponent(reference.commandId));
+    assert.equal(options.method, undefined);
+    return jsonResponse({ state: "completed", result });
+  });
+
+  for (const status of [408, 502, 503]) {
+    const send = t.mock.fn(async () => {
+      await assert.rejects(submitTrackedDeliveryCommand({
+        scope,
+        reference: { ...reference, commandId: "work-session-command:console-prepare-duplicate" },
+        send: () => assert.fail("A second command must wait for the original result"),
+        accept,
+        reject,
+      }), DeliveryCommandUnconfirmed);
+      return jsonResponse({ error: "The original response was lost" }, status);
+    });
+    assert.deepEqual(await submitTrackedDeliveryCommand({ scope, reference, send, accept, reject }), result);
+    assert.equal(send.mock.callCount(), 1);
+    assert.equal(tab.size, 0);
+  }
+  assert.equal(journal.mock.callCount(), 3);
+
+  await assert.rejects(submitTrackedDeliveryCommand({
+    scope,
+    reference,
+    send: async () => jsonResponse({ error: "Request rejected before effects" }, 400),
+    accept: () => assert.fail("Rejected input cannot produce local progress"),
+    reject,
+  }), /Request rejected before effects/);
+  assert.equal(tab.size, 0);
+  assert.equal(journal.mock.callCount(), 3);
 });
 
 test("case:delivery-execution-source-provenance-positive reads and advances only OOS-owned state", async () => {

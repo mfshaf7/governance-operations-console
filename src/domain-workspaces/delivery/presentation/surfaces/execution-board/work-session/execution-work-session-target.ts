@@ -139,7 +139,7 @@ const workSessionMoves: Record<string, { title: string; description: string; sta
   "source-revocation-pending": { title: "Repository access is ending", description: "Read the current session to confirm that repository access has closed.", status: "Waiting" },
   "pull-request-required": { title: "Open the pull request", description: "This session is waiting for a pull request for its reviewed branch." },
   "pull-request-review-required": { title: "Review the file changes", description: "Open the pull request to inspect the changes and record the review.", status: "Waiting for review" },
-  "pull-request-base-update-required": { title: "Update the pull request branch", description: "Open the pull request to check the required branch update. The updated revision needs fresh checks and review before merge.", status: "Branch behind" },
+  "pull-request-base-update-required": { title: "Update the pull request branch", description: "Open the pull request and update its branch in GitHub. Read the current session afterward to see which checks or approvals are needed for the new revision.", status: "Branch update needed" },
   "source-merge-approval-required": { title: "Merge the reviewed changes", description: "Merge the approved pull request for this session." },
   "owner-evidence-acquisition-required": { title: "Run the verification checks", description: "Run the required checks on the changes being reviewed." },
   "acquire-operating-evidence": { title: "Verify the runtime results", description: "Run the approved checks against the merged changes before completing the work." },

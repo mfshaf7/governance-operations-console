@@ -20,6 +20,7 @@ import {
   TerasTechnicalDetails,
 } from "@/teras";
 import type { DeliveryReadModel } from "../../../../read-model/delivery-read-model.ts";
+import { technicalPlanCheckSection } from "../../../../live-runtime/architecture-packet-live-contract.ts";
 import type { ArchitecturePacketEditor } from "./architecture-packet-editor-model.ts";
 import { architectureFormContract, planFieldLabel } from "../../../../work-model/execution/architecture-form-model.ts";
 import { useRepositoryCatalogChoices } from "../../../../../../workspace-registry/live-runtime/use-repository-catalog-choices.ts";
@@ -30,8 +31,9 @@ import { ArchitecturePlanField, type PlanChangeConfirmation, type PlanChoice } f
 import { isTechnicalPlanChangeGroup, TechnicalPlanChangeGroups } from "./technical-plan-change-groups.tsx";
 import { TechnicalPlanWorkTitle } from "./technical-plan-overview.tsx";
 
-export function ArchitecturePlanEditor({ editor, model, disabled, navigationDisabled = false, onEdit, selectedSection, onSectionChange, confirmChange, approvedRuntimeResponsibilities }: {
+export function ArchitecturePlanEditor({ editor, model, disabled, navigationDisabled = false, onEdit, selectedSection, onSectionChange, confirmChange, approvedRuntimeResponsibilities, reviewIssues }: {
   editor: ArchitecturePacketEditor; model: DeliveryReadModel; disabled: boolean;
+  reviewIssues: string[];
   navigationDisabled?: boolean;
   approvedRuntimeResponsibilities?: unknown;
   selectedSection?: string; onSectionChange?: (section: string) => void;
@@ -51,6 +53,19 @@ export function ArchitecturePlanEditor({ editor, model, disabled, navigationDisa
   const area = technicalPlanGroup(section);
   const [, sectionLabel, sectionDescription, sectionGuidance] = technicalPlanSection(section);
   const sectionState = technicalPlanInputState(editor, section);
+  const sectionsToReview = new Set(reviewIssues.flatMap(issue => {
+    const section = technicalPlanCheckSection(issue);
+    return section ? [section] : [];
+  }));
+  const otherRequiredSections = area.sections.filter(candidate => candidate !== section && sectionsToReview.has(candidate));
+  function sectionStatus(key: string) {
+    const input = key === section ? sectionState : technicalPlanInputState(editor, key);
+    if (sectionsToReview.has(key)) return input === "Empty" ? "Required" : "Needs attention";
+    if (input === "None applies") return technicalPlanEmptyAnswers[key] ??
+      (key === "architecture:runtime_boundaries" ? "Standard rules" : "Doesn’t apply");
+    if (input === "Empty") return "Optional";
+    return input === "Draft" ? "Ready to review" : input;
+  }
   const repositoryLookupFields = technicalPlanRepositoryLookupFields(section);
   const [repositorySearchSection, setRepositorySearchSection] = useState<string | null>(null);
   const repositorySearch = repositorySearchSection === section;
@@ -67,7 +82,7 @@ export function ArchitecturePlanEditor({ editor, model, disabled, navigationDisa
   const planningAreas = technicalPlanGroups.map((group, index) => ({
     ...group,
     number: index + 1,
-    state: technicalPlanGroupState(editor, group),
+    state: technicalPlanGroupState(editor, group, sectionsToReview),
   }));
   const [group, key] = section.split(":") as ["architecture" | "conformance_plan" | "repo_revisions", string?];
   const field = group === "architecture" ? "architectureJson" : group === "conformance_plan" ? "conformanceJson" : "repoRevisionsJson";
@@ -116,6 +131,7 @@ export function ArchitecturePlanEditor({ editor, model, disabled, navigationDisa
   const visibleSections = area.sections.filter(candidate => {
     if (candidate === section) return true;
     if (area.id === "verification") return false;
+    if (sectionsToReview.has(candidate)) return true;
     switch (candidate) {
       case "architecture:source_landing_graph":
         return changeGroups.filter(group => group.source_backed).length > 1 || Boolean(sourceGraph?.edges?.length);
@@ -138,7 +154,7 @@ export function ArchitecturePlanEditor({ editor, model, disabled, navigationDisa
   const hasHiddenOperationOptions = area.id === "operation" &&
     operationOptions.some(option => !visibleSections.includes(option));
   const sections = visibleSections.map(value => {
-    const state = technicalPlanInputState(editor, value);
+    const state = sectionStatus(value);
     return { value, label: <span title={state}>{technicalPlanSection(value)[1]}<TerasPlanning.AccessibleText> · {state}</TerasPlanning.AccessibleText></span> };
   });
   const emptyAnswer = key === "runtime_activation_chains" && activationGates.length
@@ -191,6 +207,7 @@ export function ArchitecturePlanEditor({ editor, model, disabled, navigationDisa
             onSelect={() => setSection(group.id === "verification" ? "conformance_plan:cases" : group.sections[0])} />)}
         </TerasPlanning.NavigationSteps>
       </TerasPlanning.NavigationPanel>} selector={<TerasSelectField label="Planning area" disabled={navigationDisabled} value={area.id}
+      helper={disabled ? undefined : planningAreas.find(item => item.id === area.id)?.state}
       options={planningAreas.map(group => ({ value: group.id, label: `${group.number}. ${group.label}` }))}
       onValueChange={id => setSection(id === "verification" ? "conformance_plan:cases" : technicalPlanGroups.find(group => group.id === id)!.sections[0])} />}
       sectionSelector={<TerasPlanning.SectionHeader>
@@ -201,7 +218,9 @@ export function ArchitecturePlanEditor({ editor, model, disabled, navigationDisa
               {!planChoices.length ? "Select scope" : `${unassignedWork} unassigned`}
             </TerasStatusPill> : null}
             {disabled ? <TerasStatusPill tone="muted">Read-only</TerasStatusPill> :
-              <TerasStatusPill tone={sectionState === "Needs attention" ? "warn" : "info"}>{sectionState}</TerasStatusPill>}
+              <TerasStatusPill tone={sectionsToReview.has(section) || sectionState === "Needs attention" ? "warn" : "info"}>
+                {sectionStatus(section)}
+              </TerasStatusPill>}
             {hasHiddenOperationOptions ? <TerasActionButton emphasis="secondary" size="table-compact"
               onClick={() => setShowOperationDetails(true)}>Show lifecycle and access options</TerasActionButton> : null}
             {area.id === "verification" && key !== "cases" ? <TerasActionButton emphasis="secondary" size="table-compact"
@@ -218,6 +237,9 @@ export function ArchitecturePlanEditor({ editor, model, disabled, navigationDisa
         aria-labelledby={hasSectionTabs ? `${sectionPanelId}-tab-${section}` : sectionTitleId}>
         <TerasPlanning.SectionFields role="region" aria-label="Section fields" fill scroll tabIndex={0}>
           <TerasFieldStack spacing="normal">
+            {!disabled && otherRequiredSections.length > 0 ? <TerasPlanning.FieldHint>
+              <strong>Also needed before review</strong> {otherRequiredSections.map(key => technicalPlanSection(key)[1]).join(" · ")}
+            </TerasPlanning.FieldHint> : null}
             {groupEditor ? <TechnicalPlanChangeGroups groups={changeGroups} work={planChoices} repositories={repositoryChoices}
               pins={source.pins} onOpenRevisions={() => setSection("repo_revisions")}
               disabled={disabled} onChange={change} repositorySearch={repositorySearchControl} confirmChange={confirmChange} /> : <>

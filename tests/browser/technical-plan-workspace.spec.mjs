@@ -563,7 +563,7 @@ test("a fresh draft explains verification and records valid empty answers", asyn
  ]){
   await openSection(area,section);
   await expect(panel).toContainText(answer+" · recorded in this draft");
-  await expect(tabs.getByRole("tab",{selected:true})).toContainText("None applies");
+  await expect(tabs.getByRole("tab",{selected:true})).toContainText(answer);
  }
  await areas.getByRole("button",{name:/Sequence & Handoffs/}).click();
  await expect(tabs).toHaveCount(0);
@@ -578,6 +578,7 @@ test("a fresh draft explains verification and records valid empty answers", asyn
  await expect(panel).toContainText("main · dddddddddddd");
  expect(state.factReads.at(-1)).toMatchObject({kind:"revision",delivery_id:"delivery-1",covered_work_item_ids:["work-item-3"]});
  await areas.getByRole("button",{name:/Verification/}).click();
+ await expect(areas.getByRole("button",{name:/Verification/})).toContainText(/sections to check/);
  await expect(tabs).toHaveCount(0);
  const verification=modal.getByRole("region",{name:"Verification cases",exact:true});
  await expect(verification.getByRole("button",{name:"Add verification case",exact:true})).toBeVisible();

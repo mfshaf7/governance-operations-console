@@ -12,7 +12,7 @@ const draftingStages: Record<DeliverySourceRealizationProjection["state"], { lab
   "draft-ready": { label: "Draft ready", help: "Open the editor to review the changes before applying the draft." },
   applying: { label: "Applying", help: "The approved draft is being applied." },
   "apply-unknown": { label: "Checking required", help: "Check the result of the original request before trying again." },
-  "source-created": { label: "Changes created", help: "The draft changes have been applied to this session’s branch." },
+  "source-created": { label: "Changes applied", help: "Edit again on this branch, or send the applied changes for review." },
   cancelled: { label: "Cancelled", help: "The draft request was cancelled." },
   failed: { label: "Needs attention", help: "The draft request failed. Check the details before trying again." },
 };
@@ -29,7 +29,8 @@ export function ExecutionSourceRealizationPanel({ sessionId, sessionRevision, so
   const draft = current?.attempt?.change_set;
   const canStart = sourceWorkRequired && ["source-realization-start-required", "source-realization-retry-available"].includes(current?.next_action.code ?? "");
   const canCancel = current && ["accepted", "draft-ready"].includes(current.state);
-  const canAccept = sourceWorkRequired && current?.state === "draft-ready" && current.next_action.code === "source-realization-acceptance-required" && draft && reviewed?.digest === draft.digest && reviewed.revision === current.revision;
+  const editingAvailable = sourceWorkRequired || Boolean(current?.editor_base_commit);
+  const canAccept = editingAvailable && current?.state === "draft-ready" && current.next_action.code === "source-realization-acceptance-required" && draft && reviewed?.digest === draft.digest && reviewed.revision === current.revision;
 
   function run(command: () => Promise<unknown>) { void command().catch(() => undefined); }
   const authorization = sourceIntentRef ? { sourceIntentRef } : {};
@@ -40,7 +41,7 @@ export function ExecutionSourceRealizationPanel({ sessionId, sessionRevision, so
         draftingStage?.help ?? (runtime.pending ? "Loading the editor and draft status." : "The files could not be loaded. Refresh to try again.")}
       statusLabel={runtime.pending ? "Working" : runtime.error ? "Check result" : draftingStage?.label ?? "Unavailable"} />
     <TerasFieldStack spacing="normal">
-      <TerasActionButton emphasis="secondary" disabled={runtime.pending || !current || !sourceWorkRequired && current.state !== "source-created"} onClick={() => setEditorOpen(true)}>Edit or import files</TerasActionButton>
+      <TerasActionButton emphasis="secondary" disabled={runtime.pending || !current || !editingAvailable && current.state !== "source-created"} onClick={() => setEditorOpen(true)}>Edit or import files</TerasActionButton>
       <TerasTechnicalDetails items={[
         ...(runtime.error ? [{ label: "Read or action result", value: runtime.error }] : []),
         ...(current?.next_action.reason ? [{ label: "Recorded reason", value: current.next_action.reason }] : []),
@@ -90,7 +91,7 @@ export function ExecutionSourceRealizationPanel({ sessionId, sessionRevision, so
       </TerasActionButton>
       {editorOpen && current ? <SourceEditorWorkspace key={sessionId} workContext={workContext} target={{ endpoint: `/api/delivery/execution/${workItemId}/work-session/realization`, label: "Delivery source workspace",
         savedRuntimeEndpoint: `/api/delivery/execution/${workItemId}/work-session/project-runtime`,
-        current: { sessionId, revision: current.revision, state: current.state, attempt: current.attempt ? { requestId: current.attempt.request_id, executionId: current.attempt.execution_id ?? "", objectiveDigest: current.attempt.objective_digest, digest: current.attempt.change_set?.digest ?? null } : null },
+        current: { sessionId, revision: current.revision, state: current.state, followUp: Boolean(current.editor_base_commit), attempt: current.attempt ? { requestId: current.attempt.request_id, executionId: current.attempt.execution_id ?? "", objectiveDigest: current.attempt.objective_digest, digest: current.attempt.change_set?.digest ?? null } : null },
         objective, objectiveMin: 20, objectiveMax: 12000, scope: null, sectionEditing: true, retainedDraftAvailable: current.retained_draft_available }} onClose={() => setEditorOpen(false)} onSaved={() => { setReviewed(null); run(runtime.refresh); }} onReviewed={draft => setReviewed({ digest: draft.digest, revision: draft.revision })} /> : null}
     </TerasFieldStack>
   </TerasPanel>;

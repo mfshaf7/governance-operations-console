@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  TerasActionButton, TerasActionRow, TerasContentTray, TerasEmptyState, TerasFieldGrid, TerasFieldStack, TerasMetadataList,
+  TerasActionButton, TerasActionRow, TerasContentTray, TerasDialog, TerasEmptyState, TerasFieldGrid, TerasFieldStack, TerasMetadataList,
   TerasInspectionSection, TerasList, TerasLoadingState, TerasModalShell, TerasNoteField, TerasPanel, TerasPanelHeader, TerasRecordCellText, TerasRecordMetaText,
   TerasRecordTable, TerasSegmentedControl, TerasSelectField, TerasSignalItem, TerasStatusPill, TerasTextField,
 } from "@/teras";
 import { assertDeliveryChangeResult } from "../../../live-runtime/delivery-change-live-contract.ts";
-import { useDeliveryCommandRecovery } from "../../../live-runtime/delivery-command-outcome.ts";
-import { applyPIPlanningEpic, PIPlanningApplyError, piPlanningCommandScope, readPIPlanningEpic } from "../../../live-runtime/pi-planning-change.ts";
+import { DeliveryCommandUnconfirmed, useDeliveryCommandRecovery } from "../../../live-runtime/delivery-command-outcome.ts";
+import { applyPIPlanningEpic, PIPlanningApplyError, piPlanningCommandScope, readPIPlanningEpic,
+  readPIReviewDraft, remainingPIReviewDraft, writePIReviewDraft } from "../../../live-runtime/pi-planning-change.ts";
 import type { DeliveryChangeNode, DeliveryChangeOperation, DeliveryChangeProjection } from "../../../live-runtime/delivery-change-live-types.ts";
 import {
   assessFeatureDeliveryTarget, findPIPlanningDependencyConflict, findPIPlanningStructureConflict, getPlanningNodes,
@@ -161,6 +162,7 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
   const [focusFeatureId, setFocusFeatureId] = useState<string | null>(null);
   const [lastViewedFeatureId, setLastViewedFeatureId] = useState<string>();
   const [overviewWorkId, setOverviewWorkId] = useState<string>();
+  const [objectiveDetails, setObjectiveDetails] = useState<{ epicId: number; pi: string } | null>(null);
   const [draft, setDraft] = useState<PreviewPIPlan | null>(null);
   const [review, setReview] = useState(false);
   const [addingFeature, setAddingFeature] = useState(false);
@@ -211,11 +213,26 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
   const currentPI = currentPlanningIncrement(model.catalog.values);
   const pi = model.planning_scope?.target_pi ??
     (increments.includes(selectedPI) ? selectedPI : (currentPI && increments.includes(currentPI) ? currentPI : increments[0]) ?? "");
+  useEffect(() => {
+    if (local || !pi) return;
+    const retained = readPIReviewDraft(pi);
+    if (!retained) return;
+    setDraft(retained.plan);
+    setReviewDescriptions(retained.descriptions);
+  }, [local, pi]);
   const recovery = useDeliveryCommandRecovery(!local && !addingFeature ? piPlanningCommandScope(pi) : null, recording, value => {
     const result = assertDeliveryChangeResult(value);
     liveProgress.current = null;
-    setDraft(null);
+    if (result.event.operation_type === "apply_pi_plan" && result.status === "applied" &&
+        typeof result.event.delivery_id === "string") {
+      const epicId = Number(result.event.delivery_id.slice("delivery-".length));
+      const remaining = remainingPIReviewDraft(readPIReviewDraft(pi), epicId);
+      writePIReviewDraft(pi, remaining);
+      setDraft(remaining?.plan ?? null);
+      setReviewDescriptions(remaining?.descriptions ?? {});
+    }
     setReview(false);
+    setReviewError("");
     setMessage(result.status === "applied"
       ? "Your submitted plan change was recorded. Review any remaining assignments on the current board."
       : "Check the saved plan before submitting further assignments.");
@@ -407,12 +424,18 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
     }));
   }
 
-  const validObjectives = touchedEpics.every(epicId => {
+  const objectiveIssues = new Map(touchedEpics.map(epicId => {
     const objective = objectiveFor(epicId);
-    return Boolean(objective.title.trim() && objective.type && /^\d+$/.test(objective.plannedBusinessValue)
-      && Number.isSafeInteger(Number(objective.plannedBusinessValue))
-      && (local || objective.id || reviewDescriptions[epicId]?.trim()));
-  });
+    const issues = [
+      !objective.title.trim() && "Objective title",
+      !objective.type && "Objective type",
+      (!/^\d+$/.test(objective.plannedBusinessValue) || !Number.isSafeInteger(Number(objective.plannedBusinessValue))) &&
+        "Planned business value (a whole number of 0 or more)",
+      !local && !objective.id && !reviewDescriptions[epicId]?.trim() && "Expected outcome",
+    ].filter(Boolean);
+    return [epicId, issues] as const;
+  }));
+  const validObjectives = [...objectiveIssues.values()].every(issues => !issues.length);
 
   async function openPlanReview() {
     setReview(true);
@@ -509,6 +532,10 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
     setReviewError("");
     try {
       const progress = liveProgress.current ?? { commands: liveCommands(), completed: 0, stopped: false };
+      if (!liveProgress.current) {
+        const assignments = Object.fromEntries(planItems.map(item => [item.id, plan.assignments[item.id]]));
+        writePIReviewDraft(pi, { plan: { ...plan, assignments }, descriptions: reviewDescriptions });
+      }
       liveProgress.current = progress;
       while (progress.completed < progress.commands.length) {
         const { epicId, body } = progress.commands[progress.completed];
@@ -521,6 +548,7 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
           throw new Error(`Epic #${epicId}: ${detail}`);
         }
         progress.completed += 1;
+        writePIReviewDraft(pi, remainingPIReviewDraft(readPIReviewDraft(pi), epicId));
       }
       liveProgress.current = null;
       setDraft(null);
@@ -532,9 +560,11 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
       if (liveProgress.current && failure instanceof PIPlanningApplyError && failure.status < 500) {
         liveProgress.current.stopped = true;
       }
-      const completed = liveProgress.current?.completed ?? 0;
-      setReviewError(`${completed ? `${completed} Epic plans saved. ` : ""}${failure instanceof Error
-        ? failure.message : "The remaining plan could not be confirmed."}`);
+      if (!(failure instanceof DeliveryCommandUnconfirmed)) {
+        const completed = liveProgress.current?.completed ?? 0;
+        setReviewError(`${completed ? `${completed} Epic plans saved. ` : ""}${failure instanceof Error
+          ? failure.message : "The remaining plan could not be confirmed."}`);
+      }
     } finally {
       setChecking(false);
       setRecording(false);
@@ -546,7 +576,9 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
     if (liveProgress.current) {
       if (!liveProgress.current.stopped) return;
       liveProgress.current = null;
-      setDraft(null);
+      const remaining = readPIReviewDraft(pi);
+      setDraft(remaining?.plan ?? null);
+      setReviewDescriptions(remaining?.descriptions ?? {});
       void refresh?.().catch(() => undefined);
       void onCanonicalChanged?.().catch(() => undefined);
     }
@@ -649,7 +681,11 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
       end={sourceError && refresh ? <TerasActionButton busy={refreshing} emphasis="secondary" size="table-compact"
         onClick={() => void refresh().catch(() => undefined)}>Retry loading plan</TerasActionButton>
         : draftDirty ? <TerasActionRow spacing="tight">
-          <TerasActionButton emphasis="secondary" size="table-compact" onClick={() => { setDraft(null); setMessage(""); }}>
+          <TerasActionButton disabled={checkingResult} emphasis="secondary" size="table-compact" onClick={() => {
+            if (!local && readPIReviewDraft(pi)) writePIReviewDraft(pi, null);
+            setDraft(null);
+            setMessage("");
+          }}>
             Discard changes
           </TerasActionButton>
           <TerasActionButton size="table-compact" disabled={!canReview || checkingResult} onClick={() => void openPlanReview()}>Review plan</TerasActionButton>
@@ -688,9 +724,16 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
     const inPI = (nodesByEpic.get(id) ?? []).filter(inSelectedPI);
     const objective = plan.objectives[id];
     if (epic.target_pi !== pi && !inPI.length && !objective) return [];
-    const objectives = inPI.filter(item => item.type === "PI Objective" && item.status !== "retired" && item.id !== `${id}/${objective?.id}`)
-      .map(item => ({ id: item.id, title: item.title, type: item.objectiveType }));
-    if (objective?.title.trim()) objectives.push({ id: "preview-objective", title: objective.title, type: objective.type });
+    const savedObjectives = inPI.filter(item => item.type === "PI Objective" && item.status !== "retired");
+    const objectives = savedObjectives.map(item => {
+      const override = objective?.title.trim() && item.id === `${id}/${objective.id}` ? objective : null;
+      return { id: item.id, number: item.number, title: override?.title ?? item.title,
+        type: override?.type ?? item.objectiveType, draft: Boolean(override && override !== recorded.objectives[id]) };
+    });
+    if (objective?.title.trim() && !objective.id) {
+      objectives.push({ id: "preview-objective", number: null, title: objective.title,
+        type: objective.type, draft: objective !== recorded.objectives[id] });
+    }
     const scopedFeatures = (featuresByEpic.get(id) ?? []).filter(item =>
       (inSelectedPI(item.feature) || item.descendants.some(child => !child.terminal && inSelectedPI(child))));
     const openWork = inPI.filter(item => !inactive.has(item.status) && iterationBoardTypes.has(item.type));
@@ -753,6 +796,9 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
     return (epicStatus === "all" || epicStatus === rowStatus)
       && `${epic.display_name} Epic ${epic.legacy_epic_id} #${epic.legacy_epic_id}`.toLowerCase().includes(query);
   });
+  const objectivesRow = objectiveDetails?.pi === pi
+    ? epicRows.find(row => row.epic.legacy_epic_id === objectiveDetails.epicId && row.objectives.length)
+    : undefined;
 
   return <>
     {view === "overview" ? <ControlBoardWorkspaceFrame header={header} boardVariant="dark" board={<ControlBoardPlanningOverview
@@ -784,15 +830,21 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
       epicSearch={search} epicStatus={epicStatus} onEpicSearchChange={setSearch} onEpicStatusChange={setEpicStatus}
       epics={visibleEpicRows.length ? <TerasRecordTable ariaLabel="Epics in this PI" rows={visibleEpicRows} density="compact" fill
         getRowId={row => row.epic.delivery_package_id} onSelect={row => openEpic(row.epic.legacy_epic_id)} columns={[
+          { key: "index", header: "No.", intent: "index", render: (_row, index) => String(index + 1).padStart(2, "0") },
           { key: "epic", header: "Epic", intent: "primary", render: row =>
             <TerasRecordCellText title={row.epic.display_name} description={`Epic ${row.epic.legacy_epic_id}`} /> },
-          { key: "objectives", header: "PI objectives", render: row => row.objectives.length
-            ? <TerasFieldStack spacing="compact">{row.objectives.map(item => <TerasActionRow key={item.id} spacing="tight">
-              <TerasRecordMetaText>{item.title}</TerasRecordMetaText>
-              {["Committed", "Stretch"].includes(item.type) &&
-                <TerasStatusPill size="compact" tone={item.type === "Committed" ? "info" : "muted"}>{item.type}</TerasStatusPill>}
-            </TerasActionRow>)}</TerasFieldStack>
-            : <TerasRecordMetaText>None recorded</TerasRecordMetaText> },
+          { key: "objectives", header: "PI objectives", render: row => {
+            const count = row.objectives.length;
+            if (!count) return <TerasRecordMetaText>None recorded</TerasRecordMetaText>;
+            const label = count === 1 ? "1 objective" : `${count} objectives`;
+            return <TerasActionButton size="table-compact" emphasis="secondary" aria-haspopup="dialog" aria-label={`View ${label}`}
+              onKeyDown={event => event.stopPropagation()} onClick={event => {
+                event.stopPropagation();
+                setObjectiveDetails({ epicId: row.epic.legacy_epic_id, pi });
+              }}>
+              {label}
+            </TerasActionButton>;
+          } },
           { key: "targets", header: "Feature plan", render: row => row.scopedFeatures.length
             ? `${row.scopedFeatures.filter(item => item.target).length} of ${row.scopedFeatures.length} targeted`
             : <TerasRecordMetaText>No Feature scope recorded</TerasRecordMetaText> },
@@ -847,6 +899,18 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
         </TerasInspectionSection>;
       }}
       header={header} />}
+    {objectivesRow && <TerasDialog open kicker="PI Planning"
+      title="PI objectives"
+      description={`Epic #${objectivesRow.epic.legacy_epic_id} · ${objectivesRow.epic.display_name} · ${pi}`}
+      contentOverflow="auto" height="content" width="standard" onClose={() => setObjectiveDetails(null)}
+      actions={<TerasActionButton emphasis="secondary" onClick={() => setObjectiveDetails(null)}>Done</TerasActionButton>}>
+      <TerasList ariaLabel="Objectives for this Epic">
+        {objectivesRow.objectives.map(item => <TerasSignalItem key={item.id} textOverflow="wrap"
+          label={item.number ? `PI Objective #${item.number}` : item.draft ? "Draft objective" : "PI Objective"}
+          title={item.title} meta={item.draft && item.number ? "Draft changes" : undefined}
+          statusLabel={item.type || undefined} tone={item.type === "Committed" ? "info" : "muted"} />)}
+      </TerasList>
+    </TerasDialog>}
     {calendarDialog === "view" && <TerasModalShell surfaceId="delivery-pi-planning-calendar" kicker="PI Planning"
       title="Planning calendar" bodyLayout="scroll" height="content" width="medium"
       onClose={() => setCalendarDialog(null)}
@@ -887,7 +951,7 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
           {liveProgress.current?.stopped ? "Return to saved plan" : "Back to board"}
         </TerasActionButton>
         {!local && reviewError && !liveProgress.current && <TerasActionButton emphasis="secondary"
-          onClick={() => { setDraft(null); closeReview(); void refresh?.().catch(() => undefined); }}>Refresh board</TerasActionButton>}
+          onClick={() => { closeReview(); void refresh?.().catch(() => undefined); }}>Refresh board</TerasActionButton>}
         <TerasActionButton disabled={recording || checkingResult || readingReview || !validObjectives || !canReview || !explainedTargets ||
             (!local && !liveReview) || Boolean(liveProgress.current?.stopped)} onClick={record}>
           {local ? "Record in preview" : checkingResult ? "Checking Result" : "Apply plan"}
@@ -895,7 +959,9 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
       </TerasActionRow>}>
       <TerasFieldStack spacing="compact">
         {readingReview && <TerasLoadingState inline label="Checking current Epic plans…" />}
-        {reviewError && <div role="alert"><TerasContentTray description={reviewError} /></div>}
+        {checkingResult ? <TerasContentTray title="Checking the original result"
+          description="Once Delivery confirms this change, assignments still waiting to be applied will remain in the draft." /> :
+          reviewError && <div role="alert"><TerasContentTray description={reviewError} /></div>}
         {touchedEpics.map(epicId => {
           const epic = byEpic.get(epicId);
           const objective = objectiveFor(epicId);
@@ -903,29 +969,34 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
           return <TerasPanel key={epicId} frame="padded" treatment="neutral">
             <TerasFieldStack spacing="compact">
             <TerasPanelHeader kicker={`Epic ${epicId}`} title={epic?.display_name ?? `Epic ${epicId}`} />
-            <TerasContentTray title="PI objective">
+            <TerasContentTray title="PI objective" description={objective.id
+              ? "The existing objective supplies the title. Confirm its type and planned business value."
+              : "Provide a title, type and planned business value for the new objective."}>
               <TerasFieldGrid columns={3} spacing="compact">
                 {choicesForEpic.length > 0 && <TerasSelectField label="Objective" value={objective.id ?? "new"} disabled={reviewLocked}
                   options={[...choicesForEpic.map(item => ({ value: item.id.split("/")[1], label: item.title })), { value: "new", label: "New objective" }]}
                   onValueChange={id => updateObjective(epicId, objectiveFromNode(choicesForEpic.find(item => item.id.split("/")[1] === id)))} />}
-                {!objective.id && <TerasTextField label="Objective title" value={objective.title} disabled={reviewLocked}
+                {!objective.id && <TerasTextField required label="Objective title" value={objective.title} disabled={reviewLocked}
                   onValueChange={title => updateObjective(epicId, { title })} />}
                 <TerasSelectField label="Objective type" value={objective.type || "choose"} disabled={reviewLocked}
                   options={[{ value: "choose", label: "Choose type" }, ...choices(["Committed", "Stretch"])]}
                   onValueChange={value => updateObjective(epicId, { type: value === "Committed" || value === "Stretch" ? value : "" })} />
-                <TerasTextField label="Planned business value" type="number" inputMode="numeric" min={0} step={1}
+                <TerasTextField required label="Planned business value" type="number" inputMode="numeric" min={0} step={1}
                   helper="Score the objective’s expected business benefit. Enter a whole number of 0 or more."
                   value={objective.plannedBusinessValue} disabled={reviewLocked}
                   onValueChange={plannedBusinessValue => updateObjective(epicId, { plannedBusinessValue })} />
               </TerasFieldGrid>
-              {!local && !objective.id && <TerasNoteField label="Expected outcome" disabled={reviewLocked}
-                helper="New objectives are recorded in the first iteration of this PI."
+              {!local && !objective.id && <TerasNoteField required label="Expected outcome" disabled={reviewLocked}
+                helper="Describe what the objective should achieve. New objectives are recorded in the first iteration."
                 value={reviewDescriptions[epicId] ?? ""} onValueChange={value => setReviewDescriptions(previous => ({ ...previous, [epicId]: value }))} />}
+              {Boolean(objectiveIssues.get(epicId)?.length) && !readingReview && !reviewLocked &&
+                <TerasContentTray title="Needed before applying" description={objectiveIssues.get(epicId)!.join(" · ")} />}
             </TerasContentTray>
             {laterTargets.filter(item => item.feature.epicId === epicId).map(({ feature, latest, target }) =>
               latest && target && <TerasContentTray key={feature.id} title={feature.title}
                 description={`Child work is planned through ${iterationName(latest)}. Delivery is targeted for ${iterationName(target)}.`}>
-                <TerasTextField label="Reason for later target" value={targetNote(feature.id, target)} disabled={reviewLocked}
+                <TerasTextField required label="Reason for later target" value={targetNote(feature.id, target)} disabled={reviewLocked}
+                  helper="Explain why delivery is scheduled after the last work item."
                   onValueChange={reason => setDraft(current => current && ({
                     ...current, deliveryTargetNotes: { ...current.deliveryTargetNotes, [feature.id]: { iteration: target, reason } },
                   }))} />

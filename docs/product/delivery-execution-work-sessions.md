@@ -107,14 +107,17 @@ credentials, or derive progress and completion.
 
 ## PI Planning in Preview
 
-Open **PI Planning**, select an initiative that has completed Refinement, and
-choose **Prepare PI plan** or **Update PI plan**. Set the planning increment,
-objective, and iteration at the top. Drag work between **Unscheduled**,
-**Committed**, and **Stretch**, or select a card and use **Move to**. The
-selected card shows its description and recorded dependencies when available.
-The plan needs at least one committed item, and open prerequisites in the same
-plan must also be committed. **Review plan** shows the objective, iteration, and
-assignments before **Record in preview** saves the draft locally.
+Open **PI Planning** and choose a PI. Use **Features** to set delivery targets
+and **Work items** to schedule the underlying work into iterations. Select a
+card and use **Move to**, or drag it to the appropriate iteration. **Review
+plan** shows the proposed schedule and the objective for each affected Epic.
+An existing objective supplies its title. A new objective in a connected
+workspace also needs an expected outcome. Review identifies missing inputs
+before enabling **Apply plan**.
+
+Use **Set up calendar** to choose a new or existing PI and confirm its start
+date, iteration count, and iteration length. The Console calculates the end
+date and supplies a name when creating a PI.
 
 Use **Work items** in the Epic's PI Planning view to place a prepared Risk or
 Milestone in a dated iteration. Choose the existing objective, review the
@@ -166,6 +169,12 @@ The workspace is titled Technical Plan & Approval. The global Architecture Packe
 source session reports a missing or unbound architecture requirement, Next Action
 also opens the same package-scoped workspace and identifies the affected work.
 No package-wide permission is inferred from one work item's requirement.
+
+In **Plan the changes → Edit plan**, use **Planning areas** to see which
+sections need attention and which are ready to review. A section can show
+an explicit empty answer, such as **No approvals needed**, or use the
+installation’s standard rules. In **Verification**, use **Check coverage** and
+**Connection and Git checks** for the requirements listed with the cases.
 
 In **Review & record**, validate the draft to see **Impact on work in progress**.
 Review any session that needs a plan-link refresh, a rebuild, or an operator
@@ -497,11 +506,24 @@ Platform operation and reads the session again when it finishes.
 After an interruption, use **Open access request** and **Check access status**
 (or **Check original access request** after a lost response) to
 inspect the same approval and owner operation. Wait for the current session
-projection before continuing. An unknown command outcome must be reconciled
-through the original session before another action. A valid approval does not
+projection before continuing. For **Prepare Session**, **Start Work Session**,
+and later session actions, **Checking the original result** means the Console
+is following the submitted operation. Reopening the session in the same tab
+continues that check. The Console shows the recorded result and next action
+once Delivery confirms it. A valid approval does not
 require another scope or manual token handling just because its hourly
 credential expired. Expired or revoked approval requires the existing explicit
 scope review; unavailable or stale authority never enables continuation.
+
+If a new or ready story uses the wrong repository, open **Edit Work
+Structure**, select the story and choose a registered repository under
+**Editing tools**. Review and apply the change before preparing the Work
+Session. A story with an existing Work Session needs the session-specific
+recovery path.
+
+If GitHub reports that a pull request branch needs updating, open the exact
+pull request from the Work Session. Update its branch there, then use **Read
+Current Session** to see what the new head needs before merge.
 
 ## Evidence-Only Completion And Completed Parents
 

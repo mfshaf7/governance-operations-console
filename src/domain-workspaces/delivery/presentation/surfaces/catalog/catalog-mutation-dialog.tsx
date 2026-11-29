@@ -353,6 +353,7 @@ export function CatalogMutationDialog({
       <TerasTrayStack>
         {calendarTarget && awaitingCalendarTarget &&
           <TerasSelectField label="Planning increment" value={calendarTarget.value}
+            helper="Choose a PI before entering its dates."
             options={calendarTarget.options} onValueChange={requestCalendarTarget} disabled={submitting || recoveryRequired} />}
         {sourceChanged ? <TerasEmptyState>Catalog values changed while this draft was open. Your edits are retained. Reload the current values before submitting.
           <TerasActionButton disabled={submitting || recoveryRequired} emphasis="secondary" onClick={() => setCloseGuard("reload")}>Reload current values</TerasActionButton>
@@ -422,6 +423,8 @@ export function CatalogMutationDialog({
                   autoFocus={Boolean(calendarTarget) && !recoveryRequired && !hasDatedIterations}
                   disabled={submitting || recoveryRequired}
                   label="Planning Start"
+                  required
+                  helper="Enter a date or choose it on the calendar."
                   onValueChange={setPlanningWindowStartDate}
                   type="date"
                   value={planningWindowStartDate}
@@ -430,21 +433,23 @@ export function CatalogMutationDialog({
                   disabled={submitting || recoveryRequired}
                   readOnly
                   label="Planning End"
+                  helper="Calculated from the start date, iteration count and iteration length."
                   onValueChange={() => undefined}
                   type="date"
                   value={effectivePlanningEnd}
                 />
-                  <TerasTextField label="Number of iterations" type="number" min={1} max={100} step={1}
+                  <TerasTextField required label="Number of iterations" type="number" min={1} max={100} step={1}
                     disabled={submitting || recoveryRequired} value={iterationCount} onValueChange={setIterationCount} />
-                  <TerasTextField label="Iteration length (days)" type="number" min={1} step={1}
+                  <TerasTextField required label="Iteration length (days)" type="number" min={1} step={1}
                     disabled={submitting || recoveryRequired} value={iterationLength} onValueChange={setIterationLength} />
               </TerasFieldGrid>
             ) : null}
+            {generatesIterations && planningWindowStartDate && !upcomingWindows.length &&
+              <TerasContentTray title="Calendar needs attention"
+                description="Enter a valid start date, 1 to 100 iterations, and a length of at least one whole day." />}
             {generatesIterations && <DeliveryPlanningCalendar catalogValues={catalogValues}
               pi={value?.value_key ?? derivedValueKey} startDate={planningWindowStartDate}
               iterations={upcomingWindows} onSelectStart={setPlanningWindowStartDate} disabled={submitting || recoveryRequired} />}
-            {generatesIterations && planningWindowStartDate && !upcomingWindows.length &&
-              <TerasContentTray description="Enter a valid start date, 1 to 100 iterations, and a length in whole days." />}
             {generatesIterations && otherLabels.length > 0 && <TerasContentTray title={upcomingWindows.length ? "Labels outside this calendar" : "Recorded iteration labels"}
               description={upcomingWindows.length ? "These assignments keep their existing labels. Review any open work that needs a scheduled iteration." : undefined}>
               <TerasMetadataList columns={2} items={otherLabels.map(entry => ({

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { assertOperatorDraftCommand, assertSourceOperations, byteLength, sourcePathIssue, type OperatorDraftCommand, type SourceDraft, type SourceEditorState, type SourceEditorTarget } from "../source-editor-contract.ts";
+import { assertOperatorDraftCommand, assertSourceOperations, byteLength, sourcePathIssue, sourceSectionLimits, type OperatorDraftCommand, type SourceDraft, type SourceEditorState, type SourceEditorTarget } from "../source-editor-contract.ts";
 import { draftBuffers, replaceSourceBuffer, sourceBufferOperations, sourceDraftFingerprint, sourceAssistantFingerprint, sourceEditable, sourceSaveCommand, type SourceBuffer } from "../source-editor-model.ts";
 import { sourceCreationIssue } from "../source-file-tree.ts";
 import { expiredSourceEditorSession, missingEditorDraft, readEditorDraft, readEditorFiles, sourceDefinitiveSaveRejection, sourceEditorRequest, sourceObjectiveDigest, SourceEditorRequestError, type SourceSaveAcknowledgement } from "./source-editor-api.ts";
@@ -38,12 +38,14 @@ export function useSourceEditor(target: SourceEditorTarget, onSaved: (draft: Sou
     let current = draft?.editorState ?? target.current, paths = draft?.change_set.operations.map(row => row.path) ?? [], truncated = false, base = draft?.change_set.base_commit ?? "";
     if (draft && (!draft.editorState || draft.session_id !== target.current.sessionId || draft.revision !== current.revision || draft.digest !== current.attempt?.digest)) throw new Error("Source changed while loading. Refresh the owner state; your buffers are retained.");
     if (expectedDigest && draft?.digest !== expectedDigest) throw new Error("Your save was acknowledged, but a newer owner draft now exists. Your local buffers are retained; reload explicitly to reconcile.");
-    if (sourceEditable(current.state)) {
+    if (sourceEditable(current.state, current.followUp)) {
       const result = await readEditorFiles(target.endpoint);
       if (result.current.sessionId !== target.current.sessionId || draft && (result.current.revision !== draft.revision || result.current.attempt?.digest !== draft.digest) || !draft && result.current.attempt?.digest) throw new Error("Source changed during inspection. Reload the current owner draft before editing.");
       current = result.current; paths = result.capture.tree.paths; truncated = result.capture.tree.truncated; base = result.capture.head_commit;
     }
-    const buffers = draftBuffers(draft), message = draft?.change_set.commit_message ?? "", objective = draft?.objective ?? target.objective;
+    const objective = draft?.objective ?? target.objective;
+    if (draft?.accepted && current.followUp && current.state === "source-created") draft = null;
+    const buffers = draftBuffers(draft), message = draft?.change_set.commit_message ?? "";
     if (!alive.current) return;
     command.current = null; setUncertain(false);
     setBlocked(null);
@@ -61,7 +63,7 @@ export function useSourceEditor(target: SourceEditorTarget, onSaved: (draft: Sou
   }, [dirty, pending, uncertain]);
   function update(operation: (current: EditorData) => EditorData) {
     if (busy.current || command.current || blocked) return;
-    setData(current => current && sourceEditable(current.current.state) ? operation(current) : current);
+    setData(current => current && sourceEditable(current.current.state, current.current.followUp) ? operation(current) : current);
   }
   async function baseline(path: string, current: EditorData): Promise<SourceBuffer> {
     const existing = current.buffers.find(row => row.path === path);
@@ -72,7 +74,7 @@ export function useSourceEditor(target: SourceEditorTarget, onSaved: (draft: Sou
     return existing ? { ...existing, baseline: file.content } : { path, content: file.content, expectedDigest: file.content_digest, baseline: file.content, changed: false, deleted: false };
   }
   async function loadSection(path: string, line: number, current: EditorData) {
-    if (!target.sectionEditing || !Number.isSafeInteger(line) || line < 1 || line > 262144) throw new Error("Enter a valid starting line.");
+    if (!target.sectionEditing || !Number.isSafeInteger(line) || line < 1 || line > sourceSectionLimits.fileBytes) throw new Error("Enter a valid starting line.");
     if (current.buffers.some(file => file.path === path && file.changed)) {
       throw new Error("Undo this file’s local change before opening a different section.");
     }
@@ -90,7 +92,7 @@ export function useSourceEditor(target: SourceEditorTarget, onSaved: (draft: Sou
     }) });
   }
   const addPath = (path: string, folder = false) => run(async () => {
-    const current = latest.current; if (!current || !sourceEditable(current.current.state) || command.current) return;
+    const current = latest.current; if (!current || !sourceEditable(current.current.state, current.current.followUp) || command.current) return;
     const paths = [...new Set([...current.paths, ...current.buffers.map(row => row.path)])];
     const issue = sourceCreationIssue(path, paths, current.truncated, target.scope, folder); if (issue) throw new Error(issue);
     if (sourceBufferOperations(current.buffers).length >= 64) throw new Error("The draft already contains 64 changed files.");
@@ -99,7 +101,7 @@ export function useSourceEditor(target: SourceEditorTarget, onSaved: (draft: Sou
     setNotice(folder ? "Folder added to your local draft with a .gitkeep file. Save the private draft to retain it." : "File added to your local draft. Save the private draft to retain it.");
   });
   return { data, pending, dirty, uncertain, error, notice, retained, blocked, sectionPath,
-    editable: !!data && sourceEditable(data.current.state) && !pending && !uncertain && !blocked,
+    editable: !!data && sourceEditable(data.current.state, data.current.followUp) && !pending && !uncertain && !blocked,
     checkWorkspace: () => run(async () => {
       const current = latest.current;
       if (!current) { await load(); return; }
@@ -127,7 +129,7 @@ export function useSourceEditor(target: SourceEditorTarget, onSaved: (draft: Sou
     recoverRetained: () => run(async () => {
       const current = latest.current;
       if (!retained?.sameRepository || !current || retained.sessionId !== current.current.sessionId ||
-          !sourceEditable(current.current.state) || current.draft || dirty || command.current) {
+          !sourceEditable(current.current.state, current.current.followUp) || current.draft || dirty || command.current) {
         throw new Error("The previous draft is available for review. Start with an empty draft in the same repository to recover its files.");
       }
       const buffers = draftBuffers(retained.draft);
@@ -173,11 +175,11 @@ export function useSourceEditor(target: SourceEditorTarget, onSaved: (draft: Sou
     reload: () => run(async () => { await load(); }),
     openSection: (path: string, line: number) => run(async () => {
       const current = latest.current;
-      if (current && !blocked && !command.current && sourceEditable(current.current.state)) await loadSection(path, line, current);
+      if (current && !blocked && !command.current && sourceEditable(current.current.state, current.current.followUp)) await loadSection(path, line, current);
     }),
     select: (path: string) => run(async () => {
       const current = latest.current; if (!current) return;
-      if (!sourceEditable(current.current.state) || blocked) { setData({ ...current, selected: path }); return; }
+      if (!sourceEditable(current.current.state, current.current.followUp) || blocked) { setData({ ...current, selected: path }); return; }
       try {
         const buffer = await baseline(path, current);
         if (alive.current) {
@@ -200,14 +202,14 @@ export function useSourceEditor(target: SourceEditorTarget, onSaved: (draft: Sou
     addFolder: (path: string) => addPath(path, true),
     remove: () => update(current => ({ ...current, buffers: current.buffers.flatMap(row => row.path !== current.selected || row.patch ? [row] : row.expectedDigest === null ? [] : [{ ...row, changed: true, deleted: true }]) })),
     undoChange: () => run(async () => {
-      const current = latest.current; if (!current || !current.selected || !sourceEditable(current.current.state) || command.current) return;
+      const current = latest.current; if (!current || !current.selected || !sourceEditable(current.current.state, current.current.followUp) || command.current) return;
       const existing = current.buffers.find(row => row.path === current.selected); if (!existing) return;
       if (existing.expectedDigest === null) { setData({ ...current, buffers: current.buffers.filter(row => row !== existing), selected: null }); return; }
       const original = await baseline(existing.path, current);
       setData({ ...current, buffers: replaceSourceBuffer(current.buffers, { ...original, content: original.baseline!, deleted: false, changed: false }) });
     }),
     importFiles: (files: Array<{ path: string; content: string }>) => run(async () => {
-      const current = latest.current; if (!current || !sourceEditable(current.current.state) || command.current) return;
+      const current = latest.current; if (!current || !sourceEditable(current.current.state, current.current.followUp) || command.current) return;
       let buffers = [...current.buffers];
       // Prepare every baseline before changing any local buffer. A partial
       // import failure must never silently stage only half the selection.
@@ -240,7 +242,7 @@ export function useSourceEditor(target: SourceEditorTarget, onSaved: (draft: Sou
       let snapshot: { fingerprint: string; current: SourceEditorState; files: SourceBuffer[]; readOnlyPaths: string[] } | null = null;
       const success = await run(async () => {
         const current = latest.current;
-        if (!current || command.current || !sourceEditable(current.current.state) || !paths.length || paths.length > 48) throw Error("Select editable source files first.");
+        if (!current || command.current || !sourceEditable(current.current.state, current.current.followUp) || !paths.length || paths.length > 48) throw Error("Select editable source files first.");
         const files: SourceBuffer[] = [];
         for (const path of paths) {
           const file = await baseline(path, current);
@@ -257,7 +259,7 @@ export function useSourceEditor(target: SourceEditorTarget, onSaved: (draft: Sou
     },
     applyAssistant: (snapshot: { fingerprint: string; current: SourceEditorState; files: SourceBuffer[]; readOnlyPaths?: string[] }, edits: Array<{path: string; content: string | null}>) => {
       const current = latest.current;
-      if (!current || busy.current || command.current || blocked || !sourceEditable(current.current.state) || current.current.revision !== snapshot.current.revision || sourceAssistantFingerprint(current.buffers, snapshot.files) !== snapshot.fingerprint) throw Error("Your draft changed after this proposal. Ask again using the current files; later edits were preserved.");
+      if (!current || busy.current || command.current || blocked || !sourceEditable(current.current.state, current.current.followUp) || current.current.revision !== snapshot.current.revision || sourceAssistantFingerprint(current.buffers, snapshot.files) !== snapshot.fingerprint) throw Error("Your draft changed after this proposal. Ask again using the current files; later edits were preserved.");
       let buffers = [...current.buffers];
       for (const edit of edits) {
         const original = snapshot.files.find(file => file.path === edit.path);

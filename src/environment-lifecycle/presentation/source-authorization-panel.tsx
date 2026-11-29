@@ -23,6 +23,10 @@ export function SourceAuthorizationPanel({ subject, sourceStartDigest, decision 
   const state = preparation?.authorization.state;
   useEffect(() => { if (closureSessionId && state === "revoked") onAccessClosed?.(); }, [closureSessionId, state, onAccessClosed]);
   const states: Record<string, string> = { prepared: "Ready for approval", revoked: "Access closed", "revocation-requested": "Closing access", expired: "Access expired" };
+  const requestLabel = (intentId: string, state: string) =>
+    intentId === boundIntentRef ? "Current session’s request" :
+      state === "approved" ? "Earlier approved request" :
+      state === "prepared" ? "Awaiting approval" : states[state] ?? "Earlier request";
   const status = runtime.error ? "Unavailable" : !runtime.ready ? "Loading" : state === "approved" ? preparation?.authorization.credential_receipt ? "Access active" : "Approval recorded" : states[state ?? ""] ?? "Not prepared";
   const waiting = continuePending ? "Continuing with approved access…" : runtime.pendingAction === "prepare" ? "Preparing access for review…" : runtime.pendingAction === "issue" ? "Approving repository access…" : runtime.pendingAction === "revoke" ? "Ending repository access…" : "Checking repository access…";
   return <TerasPanel spacing="normal" frame="padded" treatment="state" tone={runtime.error ? "danger" : "info"}>
@@ -64,7 +68,9 @@ export function SourceAuthorizationPanel({ subject, sourceStartDigest, decision 
         ...(runtime.operation?.provider_operation.failure?.retry_after ? [{ label: "Retry no earlier than", value: runtime.operation.provider_operation.failure.retry_after }] : []),
       ]} /> : null}
       <TerasActionRow>
-        {runtime.candidates.filter(value => value.intent_id !== preparation?.intent_id && (value.start_decision === null || onRecoverDecision)).map(value => <TerasActionButton key={value.intent_id} disabled={runtime.pending} emphasis="secondary" onClick={() => { if (value.start_decision && onRecoverDecision) onRecoverDecision(value.start_decision); runtime.select(value); }}>Open access request · {new Date(value.created_at).toLocaleString()}</TerasActionButton>)}
+        {runtime.candidates.filter(value => value.intent_id !== preparation?.intent_id && (value.start_decision === null || onRecoverDecision)).map(value => <TerasActionButton key={value.intent_id} disabled={runtime.pending} emphasis="secondary" onClick={() => { if (value.start_decision && onRecoverDecision) onRecoverDecision(value.start_decision); runtime.select(value); }}>
+          {requestLabel(value.intent_id, value.authorization.state)} · {new Date(value.created_at).toLocaleString()}
+        </TerasActionButton>)}
         {canPrepare ? <TerasActionButton busy={runtime.pendingAction === "prepare"} disabled={runtime.pending} onClick={() => void runtime.prepare()}>{preparation ? "Show replacement access request" : "Show access request"}</TerasActionButton> : null}
         {!closureSessionId && !runtime.previousAccess && preparation?.authorization.state === "prepared" ? <TerasActionButton busy={runtime.pendingAction === "issue"} disabled={runtime.pending} onClick={() => void runtime.command("issue")}>Approve repository access</TerasActionButton> : null}
         {!closureSessionId && !runtime.previousAccess && preparation?.authorization.state === "approved" && !preparation.authorization.credential_receipt ? <TerasActionButton busy={runtime.pendingAction === "issue"} disabled={runtime.pending || Boolean(runtime.operation?.provider_operation.failure?.retry_after && Date.parse(runtime.operation.provider_operation.failure.retry_after) > Date.now())} onClick={() => void runtime.command("issue")}>Check access activation</TerasActionButton> : null}

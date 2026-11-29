@@ -93,6 +93,8 @@ async function harness(page, initial = {}){
       const id=decodeURIComponent(path.split("/").at(-1));
       state.resultReads ??= [];
       state.resultReads.push(id);
+      if (id === state.prepareCommandId) return route.fulfill({ json: state.prepareFinished
+        ? { state:"completed", result:session().projection } : { state:state.prepareOutcome ?? "pending" } });
       if(id===state.startCommandId)return route.fulfill({json:state.startFinished
         ? {state:"completed",result:session().projection} : {state:"pending"}});
       if(id===state.verificationCommandId)return route.fulfill({json:{state:"completed",result:session().projection}});
@@ -106,6 +108,13 @@ async function harness(page, initial = {}){
     if(request.method()==="POST"){
       state.writes.push({path,body:request.postDataJSON()});
       if (path.endsWith("/work-session/start") && state.entryIsNew) {
+        if (state.prepareOnStart && !request.postDataJSON().decision) {
+          state.prepareCommandId = request.postDataJSON().commandId;
+          if (state.prepareUnavailable) return route.fulfill({ status:503, json:{
+            code:"delivery_art_work_session_executor_unavailable", error:"Delivery could not start the work session. Try again when the source workspace is available.",
+          } });
+          return route.fulfill({ status:502, json:{ code:"delivery_oos_unavailable" } });
+        }
         state.startCommandId = request.postDataJSON().commandId;
         return route.fulfill({status:502,json:{code:"delivery_oos_unavailable"}});
       }
@@ -326,6 +335,55 @@ async function openWorkSession(page, feature = false, retained = false, entryIsN
   await workspace.getByRole("button",{name:entryIsNew?"Check Work Requirements":"Open Work Session",exact:true}).click();
   return {workspace,modal:page.getByRole("dialog",{name:"Work Session",exact:true})};
 }
+
+test("Prepare Session follows its original result after a lost response and reload", async ({ page }) => {
+  const access = deliverySourceAccess("source-intent:preparation-ready", `sha256:${"a".repeat(64)}`, null, "approved");
+  const { state, modal } = await harness(page, {
+    entryIsNew: true, sessionId: null, sessionStatus: "decision-required", code: "work-session-start-required",
+    prepareOnStart: true,
+    sourceAccess: route => route.fulfill({ json:{ mode:"live",error:null,projection:[access.preparation] } }),
+  });
+  await modal.getByRole("button",{ name:"Prepare Session", exact:true }).click();
+  await expect(modal.getByRole("heading",{ name:"Checking the original result", exact:true })).toBeVisible();
+  const reopened = await openWorkSession(page, false, false, true);
+  await expect(reopened.modal.getByRole("heading",{ name:"Checking the original result", exact:true })).toBeVisible();
+  await expect(reopened.modal.getByRole("button",{ name:"Prepare Session", exact:true })).toHaveCount(0);
+  state.code = "work-session-start-ready";
+  state.decisionDraft = access.preparation.start_decision;
+  state.prepareFinished = true;
+  await expect(reopened.modal.getByRole("button",{ name:"Start Work Session", exact:true })).toBeVisible({ timeout:15000 });
+  expect(state.writes.map(entry => entry.body.commandId)).toEqual([state.prepareCommandId]);
+  expect(new Set(state.resultReads)).toEqual(new Set([state.prepareCommandId]));
+});
+
+test("Prepare Session distinguishes a confirmed rejection from a missing receipt", async ({ page }) => {
+  const { state, modal } = await harness(page, {
+    entryIsNew: true, sessionId: null, sessionStatus: "decision-required", code: "work-session-start-required",
+    prepareOnStart: true, prepareOutcome: "unconfirmed",
+  });
+  await modal.getByRole("button", { name: "Prepare Session", exact: true }).click();
+  await expect(modal.getByRole("heading", { name: "Checking the original result", exact: true })).toBeVisible();
+  await expect(modal.getByRole("button", { name: "Prepare Session", exact: true })).toHaveCount(0);
+  state.prepareOutcome = "failed";
+  const read = modal.getByRole("button", { name: "Read Current Session", exact: true });
+  await expect(read).toBeVisible({ timeout: 15_000 });
+  expect(state.writes).toHaveLength(1);
+  await read.click();
+  await expect(modal.getByRole("button", { name: "Prepare Session", exact: true })).toBeEnabled();
+  expect(state.writes).toHaveLength(1);
+});
+
+test("Prepare Session reports when the source executor rejects it before submission", async ({ page }) => {
+  const { state, modal } = await harness(page, {
+    entryIsNew: true, sessionId: null, sessionStatus: "decision-required", code: "work-session-start-required",
+    prepareOnStart: true, prepareUnavailable: true,
+  });
+  await modal.getByRole("button", { name: "Prepare Session", exact: true }).click();
+  await expect(modal.getByRole("heading", { name: "Checking the original result", exact: true })).toHaveCount(0);
+  await expect(modal.getByRole("button", { name: "Prepare Session", exact: true })).toBeEnabled();
+  expect(state.writes).toHaveLength(1);
+  expect(state.resultReads ?? []).toEqual([]);
+});
 
 test("starting a session follows the same action after a lost response", async ({ page }) => {
   const id = "source-intent:start-approved";
@@ -644,10 +702,11 @@ test("human review remains a link and reconstruction uses its bounded owner acti
   await expect(modal.getByRole("button",{name:"Merge reviewed changes",exact:true})).toHaveCount(0);expect(state.writes).toEqual([]);
   state.code="pull-request-base-update-required";
   await modal.getByRole("button",{name:"Refresh session",exact:true}).click();
-  await expect(modal.getByText("Branch behind",{exact:true})).toBeVisible();
+  await expect(modal.getByText("Branch update needed",{exact:true})).toBeVisible();
+  await expect(modal.getByText(/update its branch in GitHub/)).toBeVisible();
   await expect(modal.getByRole("button",{name:"Merge reviewed changes",exact:true})).toHaveCount(0);
   state.code="source-merge-approval-required";
-  await modal.getByRole("button",{name:"Refresh session",exact:true}).click();
+  await modal.getByRole("button",{name:"Read Current Session",exact:true}).click();
   await expect(modal.getByRole("button",{name:"Merge reviewed changes",exact:true})).toBeVisible();
   await expect(modal.getByRole("link",{name:"Open Pull Request ↗",exact:true})).toBeVisible();
   state.code="architecture-reconstruction-required";

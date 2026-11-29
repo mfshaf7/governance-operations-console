@@ -358,6 +358,7 @@ test("non-source completion protects evidence on both Escape and board navigatio
   await openWorkItem(page, h, "Review Completion");
   const modal = page.getByRole("dialog", { name:"Complete Work",exact:true });
   await expect(modal).toContainText("Synthetic non-source completion inspection");
+  await expect(modal).toContainText("Completion evidence needs attention");
   const field=modal.getByRole("textbox",{name:"Completion summary",exact:true});await field.fill("Unsubmitted completion evidence");
   await page.keyboard.press("Escape");const guard=page.getByRole("alertdialog",{name:"Leave completion draft?",exact:true});
   await guard.getByRole("button",{name:"Keep Editing",exact:true}).click();await expect(field).toHaveValue("Unsubmitted completion evidence");
@@ -490,6 +491,10 @@ test("source decision preserves edits on refresh and guards changed source and c
   await expect(modal.getByRole("button",{name:"How will the changes merge?",exact:true})).toHaveText(/Merge the feature’s work together/);
   await expect(modal.getByText("Next action",{exact:true})).toBeVisible();
   await expect(modal.getByRole("heading",{name:"Approve access to start",exact:true})).toBeVisible();
+  const branch = modal.getByRole("textbox",{name:"Branch",exact:true});
+  await branch.fill("");
+  await expect(modal).toContainText("Enter the branch this session will use.");
+  await branch.fill(snapshot.projection.decision_draft.landing_unit.branch);
   const permission = modal.getByRole("region",{name:"Repository access",exact:true});
   await expect(permission.getByRole("heading",{name:"Repository access",exact:true})).toBeVisible();
   await expect(permission).toContainText("which repository and branch the Console can use");
@@ -548,6 +553,7 @@ test("closeout Result remains pending and all impact branches retain nonoverlapp
   await h.workspace.getByRole("button",{name:"Review Closeout",exact:true}).click();
   const modal=page.getByRole("dialog",{name:"Delivery Closeout",exact:true});
   await expect(modal.locator('[data-teras-progress-step-list] button').last()).toContainText("Pending");
+  await expect(modal).toContainText("Demo summary · Demo outcome · Demo evidence · Inspection summary · Inspection actions");
   for(const name of ["Completion summary","Changed surfaces","Test result evidence","Validation evidence"]) await modal.getByRole("textbox",{name,exact:true}).fill("Synthetic layout inspection only");
   for (const name of ["Test result", "Validation result"]) {
     await modal.getByRole("button", { name, exact: true }).click(); await page.getByRole("option", { name: "Passed", exact: true }).click();
@@ -557,7 +563,9 @@ test("closeout Result remains pending and all impact branches retain nonoverlapp
   for(const name of ["Demo summary","Demo outcome","Demo evidence","Inspection summary","Inspection actions"])await support.getByRole("textbox",{name,exact:true}).fill("Synthetic layout inspection only");
   await support.getByRole("button",{name:"Done",exact:true}).click();
   await modal.getByRole("button",{name:"Review Closeout",exact:true}).click();
-  await modal.getByRole("radio",{name:"New workspace registration",exact:true}).click();await modal.getByRole("button",{name:"Configure",exact:true}).click();
+  await modal.getByRole("radio",{name:"New workspace registration",exact:true}).click();
+  await expect(modal).toContainText("Needed in Configure · Display name · Registration name");
+  await modal.getByRole("button",{name:"Open impact details",exact:true}).click();
   const impact=page.getByRole("dialog",{name:"New workspace registration",exact:true});
   for(const [width,height] of [[1700,1000],[1280,720]]) {
     await page.setViewportSize({width,height});
@@ -919,6 +927,7 @@ for (const [packageName, actionName, reviewName, recordName] of [
       }
     }
     await verifyContent("draft");
+    await expect(modal.getByText("Required for this action.", { exact: true }).first()).toBeVisible();
     for (const field of await modal.locator("textarea").all()) await field.fill("Synthetic browser layout evidence only; no owner command is authorized.");
     for (const field of await modal.locator('input[type="date"]').all()) await field.fill("2027-01-08");
     if (actionName === "Resume Work") {
