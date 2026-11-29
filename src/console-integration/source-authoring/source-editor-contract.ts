@@ -65,7 +65,12 @@ export function sourceText(value: unknown) {
 }
 export function sourcePath(value: unknown) {
   const result = sourceString(value, 240);
-  if (!/^[A-Za-z0-9._/-]+$/.test(result) || result.startsWith("/") || result.split("/").some(part => !part || part === "." || part === ".." || part === ".git")) invalid(); return result;
+  const segments = result.split("/");
+  const fileSegment = /^[A-Za-z0-9._-]+$/;
+  const routeSegment = /^\[(?:\.\.\.)?[A-Za-z0-9_-]+\]$|^\[\[\.\.\.[A-Za-z0-9_-]+\]\]$/;
+  if (!segments.every((segment, index) => segment !== "." && segment !== ".." && segment.toLowerCase() !== ".git" &&
+      (fileSegment.test(segment) || index < segments.length - 1 && routeSegment.test(segment)))) invalid();
+  return result;
 }
 export function sourcePathIssue(path: string, scope: SourceEditorTarget["scope"]): string | null {
   try { sourcePath(path); } catch { return "Unsupported or unsafe source path"; }
