@@ -15,4 +15,4 @@ export {
 export { prototypeSourceEditorRoute } from "./prototype-source-editor-api-routes.ts";
 export { readCanonicalPrototypeWorkspace } from "./project-context.ts";
 
-export { prototypeProjectRuntimeRoute } from "./prototype-project-runtime-routes.ts";
+export { prototypeProjectRuntimeRoute, prototypeProjectRuntimeManagementRoute } from "./prototype-project-runtime-routes.ts";

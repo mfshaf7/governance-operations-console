@@ -267,3 +267,31 @@ The shared runtime requires the existing review, applied setup, and Platform
 admission. Its current source integration can be exercised in the disposable
 dev-integration lane. The live activation and any legacy retirement follow
 the separate publication decision.
+
+### Manage a project runtime
+
+In either source workspace, choose **Manage project runtime**. The overview
+shows the connected project, app folder and environment. It shows the current
+setup, the source selected for the next run and Platform's last observation
+separately. **Set up runtime** inspects the admitted source revision and lets
+you review and save a supported run type. Saving the setup does not start the
+app or change running data.
+
+In **Project instances**, browse the instances you can access. Select a row
+to inspect the recorded action or read a bounded app or API log on request.
+**Run history** shows earlier saved-source runs. Their results and logs are
+available for inspection. Use the source workspace that owns the current
+instance for its controls. Dev Integration has separate **Profiles** and
+**Custom requests** views for reviewing definitions and submissions.
+
+Use **Stop instance** on a running instance. **Resume instance** starts the
+last successful build. It normally preserves data. **Reset project data**
+requires a stopped instance and a fresh confirmation for its current data.
+Choose **Cancel** to dismiss the confirmation without sending a Reset.
+Confirming removes the development data. The next Resume starts with empty
+data.
+
+If a response is interrupted, choose **Check original result**. A confirmed
+result is tied to the original command. When you can retry, **Retry original
+action** uses that same command and scope. A request acknowledgement alone
+does not establish that an instance is running or that data was reset.

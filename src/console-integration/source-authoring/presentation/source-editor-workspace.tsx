@@ -9,6 +9,7 @@ import { useSourceAssistant } from "../live-runtime/use-source-assistant.ts";
 import { SourceFileExplorer } from "./source-file-explorer.tsx";
 import { SourceImportPanel } from "./source-import-panel.tsx";
 import { SourcePreviewPanel } from "./source-preview-panel.tsx";
+import { ProjectRuntimeManagement } from "./project-runtime-management.tsx";
 import { SavedProjectRuntimePanel } from "./saved-project-runtime-panel.tsx";
 import { useSavedProjectRuntime } from "../live-runtime/use-saved-project-runtime.ts";
 import { SourceAssistantPanel } from "./source-assistant-panel.tsx";
@@ -19,6 +20,7 @@ export function SourceEditorWorkspace({target,onClose,onSaved,onReviewed,workCon
  const [assistantOpen,setAssistantOpen]=useState(true),[mode,setMode]=useState<"edit"|"diff">("edit");
  const [previewLayout,setPreviewLayout]=useState<"none"|"preview"|"split">("none");
  const savedRuntime = useSavedProjectRuntime(target.savedRuntimeEndpoint);
+ const [managementOpen, setManagementOpen] = useState(false);
  const [previewKind, setPreviewKind] = useState<"studio"|"saved">(target.preview ? "studio" : "saved");
  const [importOpen,setImportOpen]=useState(false),[guard,setGuard]=useState<"close"|"reload"|null>(null),[showDetails,setShowDetails]=useState(false);
  const [retainedPath, setRetainedPath] = useState<string | null>(null);
@@ -63,6 +65,7 @@ export function SourceEditorWorkspace({target,onClose,onSaved,onReviewed,workCon
       <TerasActionButton disabled={!canRun || !runtime.editable || !runtime.dirty || !operations.length}
         onClick={() => void runtime.save(runDraft)}>Save and run</TerasActionButton>
     </> : null}
+    {target.savedRuntimeEndpoint ? <TerasActionButton emphasis="secondary" onClick={() => setManagementOpen(true)}>Manage project runtime</TerasActionButton> : null}
     {runtime.uncertain?<TerasActionButton disabled={runtime.pending||!!runtime.blocked} onClick={save}>Retry original save</TerasActionButton>:null}
     <TerasActionButton emphasis="secondary" disabled={!!retained||runtime.pending||!!runtime.error||runtime.dirty||runtime.uncertain||!current?.draft||current.current.state!=="draft-ready"} onClick={()=>current?.draft&&onReviewed(current.draft)}>Mark saved digest inspected</TerasActionButton>
     <TerasActionButton emphasis="secondary" disabled={runtime.pending||assistant.pending||!!runtime.blocked} onClick={requestReload}>Reload saved source draft</TerasActionButton>
@@ -139,6 +142,10 @@ export function SourceEditorWorkspace({target,onClose,onSaved,onReviewed,workCon
     </div>
    </div>
   </TerasModalShell>
+  {managementOpen && target.savedRuntimeEndpoint ? <ProjectRuntimeManagement endpoint={target.savedRuntimeEndpoint}
+    projectLabel={target.label} draft={current?.draft ?? null} onClose={() => setManagementOpen(false)} onSetupChanged={() => void savedRuntime.refresh()}
+    history={<SavedProjectRuntimePanel runtime={savedRuntime} draft={current?.draft ?? null} dirty={runtime.dirty}
+      managementEndpoint={target.savedRuntimeEndpoint} />} /> : null}
   <TerasDraftCloseGuardDialog open={guard!==null} kicker="Unsaved source work" title="Discard local edits?" description="Saved source drafts and acknowledged conversations stay in private storage. Unsaved buffers and unreviewed AI proposals will be lost. An AI request may still finish after you stop waiting." leaveLabel={guard==="reload"?"Discard buffers and reload":"Discard buffers and close"} onKeepEditing={()=>setGuard(null)} onLeave={()=>{const action=guard;setGuard(null);assistant.stopWaiting();assistant.reject();if(action==="reload")void runtime.reload();else onClose();}}/>
  </>;
 }

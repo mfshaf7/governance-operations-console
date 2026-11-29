@@ -586,3 +586,21 @@ canonical receipts survive failed list reads, and new changes remain blocked
 while Catalog freshness is unavailable. Owner receipt replay cannot authorize a
 new stale write. Native qualification follows coordinated source publication;
 disconnected browser proofs do not claim live operating acceptance.
+
+### Source-bound project runtime management
+
+The Prototype and Delivery source workspaces use the existing verified Console
+session and the server-held Broker caller binding. Only fixed, bounded project
+settings, instance pages, controls, original operation reads and selected logs
+are available. The Broker derives project custody from the current source
+workspace, checks access again for selected rows, and calls Platform through
+its admitted server-only channel. The browser supplies no host, provider
+credential, repository permission or destination.
+
+Stop and Resume use the reviewed current instance revision. Reset accepts only
+explicit confirmation of the exact stopped data revision. Cancel sends no
+mutation. A retained browser command uses the same identifier and parameters
+when its original result is checked or that action is retried. Platform owns
+the result and the data. Earlier actions can be read but do not grant control.
+Selected logs are bounded, rendered as text, and excluded from source or model
+context and public cache. Source approval and release acceptance are separate.

@@ -1,3 +1,4 @@
+import { readRuntimeManagementRequest, runtimeManagementMessage, runtimeManagementResult } from "../../../console-integration/source-authoring/server/project-runtime-management-request.ts";
 import { NextResponse } from "next/server";
 import { consoleOosModeSelected, resolveConsoleOosOperatorConfiguration } from "../../../console-integration/configuration/console-runtime-configuration.ts";
 import { readSavedProjectRuntimeRequest, verifySavedProjectRuntimeProjection, type SavedProjectRuntimeAction } from "../../../console-integration/source-authoring/server/saved-project-runtime-request.ts";
@@ -30,4 +31,31 @@ export async function prototypeProjectRuntimeRoute(request: Request, requestId: 
       "The runtime owner did not confirm this operation. Check the original result or refresh the setup.";
     return NextResponse.json({ projection: null, code, error }, { headers, status: ownerFailure ? failure.status : 400 });
   }
+}
+
+export async function prototypeProjectRuntimeManagementRoute(request: Request, requestId: string, segments: string[]) {
+  if (!consoleOosModeSelected()) return managementFailure(503, "project_runtime_unavailable");
+  let id, prepared;
+  try {
+    id = prototypeSourceRequestId(requestId);
+    prepared = await readRuntimeManagementRequest(request, segments);
+  } catch { return managementFailure(400, "project_runtime_query_invalid"); }
+  const base = `/v1/prototype-source-requests/${encodeURIComponent(id)}/project-runtime`;
+  try {
+    const config = resolveConsoleOosOperatorConfiguration();
+    const value = await prototypeOwnerRequest(base + prepared.suffix, {
+      method: prepared.method, headers: { "x-oos-operator-id": config.operatorId }, redirect: "error", body: prepared.body,
+    }, { config }, prepared.recordSuffix ? {
+      ...owner, recordRef: `oos://prototype-source-requests/${id}/project-runtime${prepared.recordSuffix}`,
+    } : undefined, 256 * 1024, prepared.timeout);
+    const projection = runtimeManagementResult(prepared, value, { kind: "prototype", ref: id });
+    return NextResponse.json({ projection, error: null }, { headers, status: prepared.status });
+  } catch (failure) {
+    return failure instanceof PrototypeLandingOosError ? managementFailure(failure.status, failure.code)
+      : managementFailure(502, "project_runtime_invalid_response");
+  }
+}
+
+function managementFailure(status: number, code: string) {
+  return NextResponse.json({ projection: null, code, error: runtimeManagementMessage(code) }, { headers, status });
 }
