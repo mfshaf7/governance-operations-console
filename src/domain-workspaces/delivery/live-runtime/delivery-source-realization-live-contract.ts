@@ -1,4 +1,5 @@
 import { assertEffectiveModelSelection } from "../../../console-integration/governed-ai/model-selection.ts";
+import { sourcePath } from "../../../console-integration/source-authoring/source-editor-contract.ts";
 import type { DeliverySourceRealizationInput, DeliverySourceRealizationProjection } from "./delivery-source-realization-live-types.ts";
 
 const digestPattern = /^sha256:[0-9a-f]{64}$/;
@@ -26,8 +27,7 @@ export function assertDeliverySourceRealizationProjection(value: unknown): Deliv
     const operation = record(entry);
     if (Object.keys(operation).sort().join(",") !== "action,content_digest,expected_digest,path") invalid();
     if (!["create", "replace", "delete", "patch"].includes(String(operation.action))) invalid();
-    const path = text(operation.path, 240);
-    if (!/^[A-Za-z0-9._/-]+$/.test(path) || path.startsWith("/") || path.split("/").some((part) => !part || part === "." || part === ".." || part === ".git")) invalid();
+    const path = sourcePath(operation.path);
     const contentDigest = nullableDigest(operation.content_digest);
     const expectedDigest = nullableDigest(operation.expected_digest);
     if (operation.action === "create" && (!contentDigest || expectedDigest !== null) ||

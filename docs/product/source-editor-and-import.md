@@ -44,6 +44,8 @@ source are read-only and use the existing recovery/delivery controls.
 2. Choose **Edit or import source**. Select a readable text file, add a path,
    or choose files/a folder from the computer. Specify the target folder when
    importing. Folder import removes the selected outer folder before mapping.
+   Use the literal repository name for Next.js route folders, including
+   `[itemId]`, `[...segments]`, and `[[...segments]]`.
 3. Review each mapped path and the visible import exclusions. Import only the
    selected supported files. Missing files never become deletions. Delete is
    an explicit action on an existing file and can be undone before save.

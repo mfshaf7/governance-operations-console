@@ -11,6 +11,18 @@ import { applyCodeTextChanges, normalizedCodeText } from "../../src/teras/teras-
 import { createBytePreservingCodeState } from "../../src/teras/teras-code-state.ts";
 import { EditorState, Transaction } from "@codemirror/state";
 import { history, undo, redo } from "@codemirror/commands";
+test("real route folders remain literal during source import and editor validation", () => {
+  for (const folder of ["src/app/[itemId]", "src/app/[...params]", "src/app/[[...params]]"]) {
+    const file = { path: "route.ts", size: 6, read: async () => new TextEncoder().encode("route;").buffer };
+    const [mapped] = mapSourceImports([file], folder, null);
+    assert.equal(mapped.target, `${folder}/route.ts`);
+    assert.equal(mapped.issue, null);
+    assert.equal(sourcePathIssue(`${folder}/.env.local`, null), "Credential path is excluded");
+  }
+  for (const value of ["src/app/[unclosed/route.ts", "src/app/[id]/../route.ts", "src/app/[id]/*.ts", "src/.GIT/config"]) {
+    assert.equal(sourcePathIssue(value, null), "Unsupported or unsafe source path");
+  }
+});
 import { readSourceSaveBody, sourceBoundedFetch, sourceFileSelectors, sourceCanonicalDigest as digest, sourceTextDigest as textDigest, verifySourceCapture, verifySourceDraft, verifySourceSaveAcknowledgement } from "../../src/console-integration/source-authoring/server/source-editor-evidence.ts";
 
 const at = "2026-10-25T00:00:00.000Z", later = "2026-10-25T00:00:01.000Z", sessionId = "source-session:sample";
