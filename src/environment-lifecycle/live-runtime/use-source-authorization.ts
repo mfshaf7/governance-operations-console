@@ -5,6 +5,7 @@ import { assertPlatformOperationRecord } from "./platform-operation-contract.ts"
 import type { PlatformOperationRecord } from "./platform-operation-types.ts";
 
 const base = "/api/platform-operations/source-authorizations";
+const authorizationTimeoutMs = 135_000;
 export type ActiveSourceSession = { sessionId: string; landingUnitId: string | null; predecessorIntentRef?: string };
 
 function hasConfirmedAccess(value: SourceAuthorizationPreparation | null) {
@@ -98,7 +99,9 @@ export function useSourceAuthorization(subject: SourceAuthorizationSelector, sou
       if (selection.verifyStart && current && hasConfirmedAccess(current)) {
         const expected = current;
         try {
-          const value = await request(`${base}/${encodeURIComponent(expected.intent_id)}?verify_start=true`);
+          const value = await request(
+            `${base}/${encodeURIComponent(expected.intent_id)}?verify_start=true`, undefined, authorizationTimeoutMs,
+          );
           if (!value || typeof value !== "object" || !("start_access" in value)) {
             throw new Error("The owner could not verify current access.");
           }
@@ -165,9 +168,11 @@ export function useSourceAuthorization(subject: SourceAuthorizationSelector, sou
   };
 }
 function stableJson(value: unknown): string { if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`; if (value && typeof value === "object") return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stableJson((value as Record<string, unknown>)[key])}`).join(",")}}`; return JSON.stringify(value); }
-async function request(path: string, value?: unknown): Promise<unknown> {
+async function request(
+  path: string, value?: unknown, timeoutMs = value === undefined ? 15_000 : authorizationTimeoutMs,
+): Promise<unknown> {
   try {
-    const response = await fetch(path, { cache: "no-store", signal: AbortSignal.timeout(value === undefined ? 15_000 : 135_000), ...(value === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) }) });
+    const response = await fetch(path, { cache: "no-store", signal: AbortSignal.timeout(timeoutMs), ...(value === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) }) });
     const body = await response.json(); if (!response.ok || body.mode !== "live" || body.error) throw new Error(body.error ?? "Source access was not confirmed. Check its recorded status before continuing."); return body.projection;
   } catch (error) {
     if (error instanceof Error && error.name !== "TypeError" && error.name !== "TimeoutError" && error.name !== "AbortError") throw error;
