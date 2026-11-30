@@ -9,7 +9,8 @@ import type { SourceDraft } from "../source-editor-contract.ts";
 
 const activePhases = new Set(["acknowledged", "preparing", "building", "starting"]);
 const definiteRejections = new Set(["project_runtime_command_invalid", "project_runtime_selection_changed",
-  "project_runtime_revision_stale", "project_runtime_setup_unavailable", "project_runtime_source_session_closed"]);
+  "project_runtime_revision_stale", "project_runtime_setup_unavailable", "project_runtime_source_session_closed",
+  "project_runtime_no_workload"]);
 
 class RuntimeResponseError extends Error {
   constructor(message: string, readonly code: string | undefined, readonly status: number) { super(message); }
@@ -123,7 +124,7 @@ export function useSavedProjectRuntime(endpoint: string | undefined) {
   }, [act, busy, fault, latest, original]);
 
   function run(draft: SourceDraft) {
-    if (!overview || busy || submitting.current || original || draft.accepted || !draft.provenance) return;
+    if (!overview || overview.setup.recipe_id === "no-runtime" || busy || submitting.current || original || draft.accepted || !draft.provenance) return;
     const command = { command_id: `saved-run:${crypto.randomUUID()}`, expected_revision: overview.revision,
       source_revision: draft.revision, source_digest: draft.digest, configuration_revision: overview.setup.configuration_revision };
     remember(command);

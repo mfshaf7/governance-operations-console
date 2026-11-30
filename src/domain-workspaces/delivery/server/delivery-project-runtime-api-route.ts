@@ -28,7 +28,8 @@ export async function deliveryProjectRuntimeRoute(request: Request, id: string, 
   } catch (failure) {
     const ownerFailure = failure instanceof DeliveryOosError;
     const code = ownerFailure ? failure.code : "project_runtime_invalid_response";
-    const error = code === "project_runtime_setup_unavailable" ? "This project needs a reviewed runtime setup."
+    const error = code === "project_runtime_no_workload" ? "This project is set up without a running app." :
+      code === "project_runtime_setup_unavailable" ? "This project needs a reviewed runtime setup."
       : code === "project_runtime_selection_changed" ? "The saved source or setup changed. Review the current version before running."
       : code === "project_runtime_source_session_closed" ? "Open an authorized Work Session before starting a new run."
       : "The runtime owner did not confirm this operation. Check the original result or refresh the setup.";
