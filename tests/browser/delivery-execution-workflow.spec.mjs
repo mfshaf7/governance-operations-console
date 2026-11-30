@@ -393,16 +393,21 @@ test("Prepare Session reports when the source executor rejects it before submiss
 });
 
 test("starting a session follows the same action after a lost response", async ({ page }) => {
+  test.setTimeout(60_000);
   const id = "source-intent:start-approved";
   const access = deliverySourceAccess(id, `sha256:${"a".repeat(64)}`, null, "approved", { confirmed:true });
   let accessVerdict = "scope-changed";
   const { state, modal } = await harness(page, {
     entryIsNew: true, sessionId: null, sessionStatus: "decision-required", code: "work-session-start-ready",
     decisionDraft: access.preparation.start_decision,
-    sourceAccess: (route, path) => {
+    sourceAccess: async (route, path) => {
       if (path.startsWith("/api/environment-operations/")) return route.fulfill({ json:access.operation });
       const request = new URL(route.request().url());
-      const projection = request.searchParams.has("verify_start") ? { ...access.preparation, start_access:accessVerdict }
+      const verifiesStart = request.searchParams.has("verify_start");
+      if (verifiesStart && accessVerdict === "active") {
+        await new Promise(resolve => setTimeout(resolve, 16_000));
+      }
+      const projection = verifiesStart ? { ...access.preparation, start_access:accessVerdict }
         : path.endsWith("/source-authorizations") ? [access.preparation] : access.preparation;
       return route.fulfill({json:{mode:"live",error:null,projection}});
     },
@@ -411,7 +416,7 @@ test("starting a session follows the same action after a lost response", async (
   await expect(modal.getByRole("button", {name:"Start Work Session",exact:true})).toHaveCount(0);
   accessVerdict = "active";
   await modal.getByRole("button", {name:"Check access status",exact:true}).click();
-  await expect(modal.getByRole("button", {name:"Start Work Session",exact:true})).toBeEnabled();
+  await expect(modal.getByRole("button", {name:"Start Work Session",exact:true})).toBeEnabled({timeout:24_000});
   await page.clock.install();
   await modal.getByRole("button", {name:"Start Work Session", exact:true}).click();
   await expect(modal.getByRole("heading", {name:"Checking the original result", exact:true})).toBeVisible();
