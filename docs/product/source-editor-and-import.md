@@ -249,7 +249,9 @@ Workspace or Delivery Work Session editor. **Save private draft** records your e
 run. **Run saved draft** uses the last confirmed save, even if you have
 unsaved changes. **Save and run** starts only after the current edits are
 saved and the owner confirms that exact revision and digest. A failed save
-leaves the edits in the editor. Manual Save works with AI offline.
+leaves the edits in the editor. Manual Save works with AI offline. Choose
+**No running app** for documentation and other source-only projects. You
+can edit and save files, and the editor hides the Run actions for that setup.
 
 Choose **Saved draft run** in Preview or Split to inspect the result and
 source for the original command. Use **Check original run** if its response is

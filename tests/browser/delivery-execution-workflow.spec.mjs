@@ -645,6 +645,13 @@ test("source editor explains blocked source, resumes an expired save, and review
   let current={sessionId,revision:"2026-11-17T01:00:00Z",state:"not-started",attempt:null};
   let dirtyRepo=true, expired=false, saved=null, originalSave=null;
   const writes=[];
+  await page.route("**/api/delivery/execution/3/work-session/project-runtime", route => {
+    expect(route.request().method()).toBe("GET");
+    return route.fulfill({ json:{ projection:{
+      project_ref:"project:documentation", setup:{recipe_id:"no-runtime",configuration_revision:"setup:docs"},
+      revision:0, records:[], before:null,
+    }, error:null }});
+  });
   await page.route("**/api/delivery/execution/3/work-session/realization**", async route => {
     const request=route.request(),url=new URL(request.url());
     const success=projection=>route.fulfill({json:{mode:"live",projection,error:null}});
@@ -712,6 +719,10 @@ test("source editor explains blocked source, resumes an expired save, and review
   await expect(editor.locator(".cm-content").first()).toContainText("Original selected range");
   await expect(editor.locator(".cm-content").last()).toContainText("Revised selected range");
   await editor.screenshot({path:info.outputPath("editor-saved-section.png")});
+  await editor.getByRole("radio",{name:"Preview",exact:true}).click();
+  await expect(editor.getByRole("heading",{name:"No running app",exact:true})).toBeVisible();
+  await expect(editor.getByRole("button",{name:"Run saved draft",exact:true})).toHaveCount(0);
+  await expect(editor.getByRole("button",{name:"Save and run",exact:true})).toHaveCount(0);
   expect(writes).toEqual([originalSave]);
   expect(writes[0].operations).toEqual([{action:"patch",path:file,expected_digest:baselineDigest,
     content:"Revised selected range",patch:{offset_utf16:2400,before:sectionText}}]);

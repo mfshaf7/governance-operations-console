@@ -36,7 +36,8 @@ export function SourceEditorWorkspace({target,onClose,onSaved,onReviewed,workCon
  const requestReload=()=>{if(runtime.dirty||runtime.uncertain||assistant.proposal)setGuard("reload");else void runtime.reload();};
  const save=()=>void runtime.save();
  const sharedRuntimeVisible = Boolean(savedRuntime.overview || savedRuntime.original);
- const canRun = !!savedRuntime.overview && !savedRuntime.original && !savedRuntime.busy && !savedRuntime.checking &&
+ const runnableSetup = !!savedRuntime.overview && savedRuntime.overview.setup.recipe_id !== "no-runtime";
+ const canRun = runnableSetup && !savedRuntime.original && !savedRuntime.busy && !savedRuntime.checking &&
    !runtime.pending && !runtime.blocked && !runtime.uncertain && !runtime.error;
  const runDraft = (draft: SourceDraft) => {
    setPreviewKind("saved");
@@ -59,7 +60,7 @@ export function SourceEditorWorkspace({target,onClose,onSaved,onReviewed,workCon
    description="Edit files, import your work, or ask AI for reviewable changes. Your draft stays separate from source publication."
    footer={retained ? undefined : <TerasActionRow>
     <TerasActionButton disabled={!!retained||!runtime.editable||!operations.length||!runtime.dirty&&!!current?.draft} onClick={save}>Save private draft</TerasActionButton>
-    {sharedRuntimeVisible ? <>
+    {runnableSetup ? <>
       <TerasActionButton emphasis="secondary" disabled={!canRun || !current?.draft?.provenance || current.draft.accepted}
         onClick={() => current?.draft && runDraft(current.draft)}>Run saved draft</TerasActionButton>
       <TerasActionButton disabled={!canRun || !runtime.editable || !runtime.dirty || !operations.length}

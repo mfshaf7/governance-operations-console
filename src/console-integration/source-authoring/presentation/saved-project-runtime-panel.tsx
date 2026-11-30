@@ -53,10 +53,11 @@ export function SavedProjectRuntimePanel({ runtime, draft, dirty, managementEndp
   const currentSaved = draft && run?.source_digest === draft.digest && run.source_revision === draft.revision;
   const endpoint = runtime.confirmed && run?.status === "ready" ? previewAddress(run.observation?.endpoint_ref) : null;
   const title = run?.status === "ready" && !runtime.confirmed ? "Last recorded run was ready" :
-    run ? statuses[run.status] : "Run a saved draft";
+    run ? statuses[run.status] : runtime.overview?.setup.recipe_id === "no-runtime" ? "No running app" : "Run a saved draft";
   return <TerasFieldStack spacing="normal">
     <TerasContentTray kicker="Saved draft runtime" title={title}
-      description={dirty ? "Unsaved edits stay in the editor. Run saved draft uses the last confirmed save." :
+      description={runtime.overview?.setup.recipe_id === "no-runtime" ? "You can edit and save source files without starting a runtime." :
+        dirty ? "Unsaved edits stay in the editor. Run saved draft uses the last confirmed save." :
         draft ? `Latest saved draft · ${sourceLabel(draft.revision)}` : "Save your changes before running them."}>
       {runtime.busy || runtime.checking ? <TerasLoadingState inline label={runtime.busy ? "Checking the original run…" : "Reading project setup…"} /> : null}
       {runtime.fault ? <p role="status">{runtime.fault}</p> : null}

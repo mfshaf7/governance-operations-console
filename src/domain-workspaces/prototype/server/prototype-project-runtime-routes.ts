@@ -26,7 +26,8 @@ export async function prototypeProjectRuntimeRoute(request: Request, requestId: 
   } catch (failure) {
     const ownerFailure = failure instanceof PrototypeLandingOosError;
     const code = ownerFailure ? failure.code : "project_runtime_invalid_response";
-    const error = code === "project_runtime_setup_unavailable" ? "This project needs a reviewed runtime setup." :
+    const error = code === "project_runtime_no_workload" ? "This project is set up without a running app." :
+      code === "project_runtime_setup_unavailable" ? "This project needs a reviewed runtime setup." :
       code === "project_runtime_selection_changed" ? "The saved source or setup changed. Review the current version before running." :
       "The runtime owner did not confirm this operation. Check the original result or refresh the setup.";
     return NextResponse.json({ projection: null, code, error }, { headers, status: ownerFailure ? failure.status : 400 });
