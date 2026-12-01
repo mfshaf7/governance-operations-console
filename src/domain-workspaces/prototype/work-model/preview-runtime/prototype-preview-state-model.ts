@@ -43,6 +43,10 @@ export function prototypePreviewRuntimeCommandDisabledReason(
     return "Refresh the preview runtime projection before changing its state.";
   }
 
+  if (commandId !== "stop-preview" && record.preview.startBlocker === "missing-entry-page") {
+    return "Add and review an index.html page in Source Authoring before starting the static preview.";
+  }
+
   if (commandId === "start-preview") {
     return record.preview.runtimeState === "running"
       ? "The prototype-local preview is already running."

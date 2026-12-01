@@ -10,7 +10,7 @@ import { useProjectContextChoices } from "@/agent-console";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { DeliveryArtNode, DeliveryAvailableAction, DeliveryReadModel } from "../../../read-model/index.ts";
+import type { DeliveryArtNode, DeliveryAvailableAction, DeliveryPackageSummary, DeliveryReadModel } from "../../../read-model/index.ts";
 import {
   getAvailableActions,
   getChildCounts,
@@ -227,7 +227,7 @@ export function DeliveryExecutionBoard({
   const [workSessionTarget, setWorkSessionTarget] =
     useState<ExecutionWorkSessionTarget | null>(null);
   const [completionTarget, setCompletionTarget] = useState<number | null>(null);
-  const [closeoutOpen, setCloseoutOpen] = useState(false);
+  const [closeoutTarget, setCloseoutTarget] = useState<DeliveryPackageSummary | null>(null);
   const [architecturePacketOpen, setArchitecturePacketOpen] = useState(false);
   const [planStarter, setPlanStarter] = useState<ExecutionPlanStarterTransfer | null>(null);
   const [inspectApprovedPlan, setInspectApprovedPlan] = useState(false);
@@ -384,7 +384,7 @@ export function DeliveryExecutionBoard({
 
   const disconnectedPreview = model.source_truth === "mock" || deliveryChangeRuntime.mode === "disconnected-preview";
   const deliveryCloseoutRuntime = useDeliveryCloseoutLiveRuntime(
-    !readOnly && closeoutOpen ? (selectedPackage?.legacy_epic_id ?? null) : null,
+    !readOnly ? (closeoutTarget?.legacy_epic_id ?? null) : null,
     onCanonicalChanged,
   );
   const submitLiveExecutionAction = useCallback(
@@ -572,21 +572,21 @@ export function DeliveryExecutionBoard({
 
   useEffect(() => {
     if (
-      !closeoutOpen ||
+      !closeoutTarget ||
       deliveryCloseoutRuntime.mode !== "disconnected-preview"
     ) {
       return;
     }
-    const closeoutAction = selectedActions.find(
+    const closeoutAction = getAvailableActions(closeoutTarget.delivery_package_id, model).find(
       (action) => action.action_type === "open-closeout",
     );
-    setCloseoutOpen(false);
+    setCloseoutTarget(null);
     if (closeoutAction) actionSession.openAction(closeoutAction);
   }, [
     actionSession.openAction,
-    closeoutOpen,
+    closeoutTarget,
     deliveryCloseoutRuntime.mode,
-    selectedActions,
+    model,
   ]);
   const ownerHistory=useDeliveryOwnerHistory(model.source_truth === "OpenProject-backed OOS" ? selectedPackage?.delivery_package_id??null : null);
   const selectedAuditEvents = selectedPackage && ownerHistory.projection
@@ -807,7 +807,7 @@ export function DeliveryExecutionBoard({
       resetTreeEditDraft();
       setWorkSessionOpen(false);
       setWorkSessionTarget(null);
-      setCloseoutOpen(false);
+      setCloseoutTarget(null);
       setSelectedChildId(null);
       setBoardScope("");
       setLastFeatureId(null);
@@ -1261,7 +1261,7 @@ export function DeliveryExecutionBoard({
         historyDetail={ownerHistory.projection?.activity?.detail ?? (ownerHistory.projection ? "Latest loaded event. Open Original source evidence for activity and coverage." : undefined)}
         onInspectCloseout={!readOnly &&
           (model.source_truth === "OpenProject-backed OOS" || selectedActions.some(action => action.action_type === "open-closeout" && action.enabled))
-          ? () => setCloseoutOpen(true) : undefined}
+          ? () => setCloseoutTarget(selectedPackage) : undefined}
         auditEvents={selectedAuditEvents}
         details={selectedDetails}
         onActionSelect={handleActionSelect}
@@ -1461,7 +1461,7 @@ export function DeliveryExecutionBoard({
                 case "closeout":
                   handleSelectedPackageChange(item.delivery_package_id);
                   setPackageWorkspaceOpen(false);
-                  setCloseoutOpen(true);
+                  setCloseoutTarget(item);
                   break;
                 case "architecture":
                   handleSelectedPackageChange(item.delivery_package_id);
@@ -1526,10 +1526,11 @@ export function DeliveryExecutionBoard({
           setWorkSessionTarget(directExecutionWorkSessionTarget(completionTarget, model, selectedPackage));
           setCompletionTarget(null); setWorkSessionOpen(true);
         }} /> : null}
-      {!readOnly && selectedPackage && closeoutOpen ? (
+      {!readOnly && closeoutTarget ? (
         <ExecutionCloseoutModal
-          onClose={() => setCloseoutOpen(false)}
-          packageSummary={selectedPackage}
+          key={closeoutTarget.delivery_package_id}
+          onClose={() => setCloseoutTarget(null)}
+          packageSummary={closeoutTarget}
           runtime={deliveryCloseoutRuntime}
         />
       ) : null}

@@ -558,10 +558,12 @@ export function ExecutionWorkSessionModal({
             <TerasPanelHeader kicker="Verification" title="Failed checks" />
             <TerasMetadataList shape="list" wrap items={failedChecks.map(check => ({ label: check.name, value: check.reason }))} />
           </TerasPanel> : null}
-          {nextAction?.code === "architecture-recovery-required" ? (
+          {["architecture-recovery-required", "architecture-reviewed-source-refresh-required"].includes(nextAction?.code ?? "") ? (
             <TerasPanel spacing="normal" frame="padded" layout="header-body" treatment="neutral">
               <TerasPanelHeader kicker="Recovery" title="Previous session records"
-                description="Review the retained records and explain why you want to archive this session." />
+                description={nextAction?.code === "architecture-reviewed-source-refresh-required"
+                  ? "Confirm why to keep the original pull request and verify it against the updated plan."
+                  : "Review the retained records and explain why you want to archive this session."} />
               <TerasFieldStack spacing="normal">
                 {reviewUrl ? <a href={reviewUrl} target="_blank" rel="noopener noreferrer">Open the original pull request ↗</a> : null}
                 <TerasTechnicalDetails summary="Recovery evidence" items={[
@@ -569,7 +571,8 @@ export function ExecutionWorkSessionModal({
                   { label: "Source head", value: String(projection?.pull_request?.head_commit ?? projection?.source?.head_commit ?? "Unavailable") },
                   { label: "Merge commit", value: String(projection?.pull_request?.merge_commit ?? "Unmerged source") },
                 ]} />
-                <TerasNoteField label="Reason for archiving" value={recoveryReason} onValueChange={setRecoveryReason} placeholder="Explain why the superseded attempt should be retained as history." />
+                <TerasNoteField label={nextAction?.code === "architecture-reviewed-source-refresh-required" ? "Reason for continuing" : "Reason for archiving"} value={recoveryReason} onValueChange={setRecoveryReason}
+                  placeholder={nextAction?.code === "architecture-reviewed-source-refresh-required" ? "Explain why the same pull request should continue." : "Explain why the previous session should be kept in History."} />
               </TerasFieldStack>
             </TerasPanel>
           ) : null}
@@ -711,9 +714,11 @@ export function ExecutionWorkSessionModal({
                   : projectedCommand === "close" ? "Closing the work session" : undefined)}>
                 {workSessionCommandLabel(nextAction.code)}
               </TerasActionButton>
-            ) : nextAction?.code === "architecture-recovery-required" ? (
+            ) : ["architecture-recovery-required", "architecture-reviewed-source-refresh-required"].includes(nextAction?.code ?? "") ? (
                 <TerasActionButton disabled={submitting || runtime.mode !== "live" || runtime.projectionStatus !== "current" || !runtime.recoverWork || recoveryReason.trim().length < 20}
-                  onClick={() => run(() => runtime.recoverWork!(recoveryReason))}>Archive Superseded Session</TerasActionButton>
+                  onClick={() => run(() => runtime.recoverWork!(recoveryReason))}>
+                  {nextAction?.code === "architecture-reviewed-source-refresh-required" ? "Continue with reviewed source" : "Archive Superseded Session"}
+                </TerasActionButton>
             ) : reviewFeature ? (
               <TerasActionButton disabled={submitting} onClick={reviewFeature.open}>
                 Review Feature #{reviewFeature.workItemId}

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { assertOperatorDraftCommand, assertSourceOperations, byteLength, sourcePathIssue, sourceSectionLimits, type OperatorDraftCommand, type SourceDraft, type SourceEditorState, type SourceEditorTarget } from "../source-editor-contract.ts";
-import { draftBuffers, replaceSourceBuffer, sourceBufferOperations, sourceDraftFingerprint, sourceAssistantFingerprint, sourceEditable, sourceSaveCommand, type SourceBuffer } from "../source-editor-model.ts";
+import { draftBuffers, replaceSourceBuffer, sourceBufferOperations, sourceBufferSections, sourceDraftFingerprint, sourceAssistantFingerprint, sourceEditable, sourceSaveCommand, type SourceBuffer } from "../source-editor-model.ts";
 import { sourceCreationIssue } from "../source-file-tree.ts";
 import { expiredSourceEditorSession, missingEditorDraft, readEditorDraft, readEditorFiles, sourceDefinitiveSaveRejection, sourceEditorRequest, sourceObjectiveDigest, SourceEditorRequestError, type SourceSaveAcknowledgement } from "./source-editor-api.ts";
 
@@ -75,20 +75,29 @@ export function useSourceEditor(target: SourceEditorTarget, onSaved: (draft: Sou
   }
   async function loadSection(path: string, line: number, current: EditorData) {
     if (!target.sectionEditing || !Number.isSafeInteger(line) || line < 1 || line > sourceSectionLimits.fileBytes) throw new Error("Enter a valid starting line.");
-    if (current.buffers.some(file => file.path === path && file.changed)) {
-      throw new Error("Undo this file’s local change before opening a different section.");
-    }
+    const existing = current.buffers.find(file => file.path === path);
+    if (existing?.changed && !existing.patch) throw new Error("Save or undo the full-file change before editing by section.");
     const result = await readEditorFiles(target.endpoint, [path], line), file = result.capture.files[0], region = file?.region;
     if (!region || file.path !== path || result.capture.head_commit !== current.base ||
         result.current.sessionId !== current.current.sessionId || result.current.revision !== current.current.revision ||
-        result.current.attempt?.digest !== current.current.attempt?.digest) {
+        result.current.attempt?.digest !== current.current.attempt?.digest ||
+        existing?.expectedDigest && existing.expectedDigest !== region.baseline_digest) {
       throw new Error("The selected section no longer matches the current source workspace. Your edits are retained.");
     }
+    const sections = existing ? sourceBufferSections(existing) : [];
+    const offset = region.offset_utf16;
+    const active = sections.find(section => section.offset_utf16 === offset && section.before === file.content);
+    const additional = sections.filter(section => section !== active);
+    if (additional.some(section => section.offset_utf16 === offset ||
+        section.offset_utf16 < offset + file.content.length && offset < section.offset_utf16 + section.before.length)) {
+      throw new Error("This range overlaps a changed section. Open the original section or choose a different starting line.");
+    }
+    if (!active && additional.length >= sourceSectionLimits.sections) throw new Error("This file already has 16 changed sections. Finish this draft before editing another section.");
     if (!alive.current) return;
     setSectionPath(path);
     setData({ ...current, selected: path, buffers: replaceSourceBuffer(current.buffers, {
-      path, content: file.content, baseline: file.content, expectedDigest: region.baseline_digest, changed: false, deleted: false,
-      patch: { offset_utf16: region.offset_utf16, before: file.content }, region,
+      path, content: active?.content ?? file.content, baseline: file.content, expectedDigest: region.baseline_digest, changed: Boolean(sections.length), deleted: false,
+      patch: { offset_utf16: offset, before: file.content, ...(additional.length ? { additional } : {}) }, region,
     }) });
   }
   const addPath = (path: string, folder = false) => run(async () => {
@@ -197,7 +206,18 @@ export function useSourceEditor(target: SourceEditorTarget, onSaved: (draft: Sou
     }),
     setMessage: (message: string) => update(current => ({ ...current, message })),
     setObjective: (objective: string) => update(current => ({ ...current, objective })),
-    edit: (content: string) => update(current => ({ ...current, buffers: current.buffers.map(row => row.path === current.selected ? { ...row, content, deleted: false, changed: row.expectedDigest === null || row.baseline === undefined || content !== row.baseline } : row) })),
+    selectEditedSection: (offset: number) => update(current => {
+      const buffer = current.buffers.find(file => file.path === current.selected);
+      const sections = buffer ? sourceBufferSections(buffer) : [];
+      const selected = sections.find(section => section.offset_utf16 === offset);
+      if (!buffer || !selected) return current;
+      const additional = sections.filter(section => section !== selected);
+      return { ...current, buffers: replaceSourceBuffer(current.buffers, {
+        ...buffer, content: selected.content, baseline: selected.before, region: undefined,
+        patch: { offset_utf16: offset, before: selected.before, ...(additional.length ? { additional } : {}) },
+      }) };
+    }),
+    edit: (content: string) => update(current => ({ ...current, buffers: current.buffers.map(row => row.path === current.selected ? { ...row, content, deleted: false, changed: row.expectedDigest === null || row.baseline === undefined || content !== row.baseline || Boolean(row.patch?.additional?.length) } : row) })),
     add: (path: string) => addPath(path),
     addFolder: (path: string) => addPath(path, true),
     remove: () => update(current => ({ ...current, buffers: current.buffers.flatMap(row => row.path !== current.selected || row.patch ? [row] : row.expectedDigest === null ? [] : [{ ...row, changed: true, deleted: true }]) })),
@@ -206,7 +226,8 @@ export function useSourceEditor(target: SourceEditorTarget, onSaved: (draft: Sou
       const existing = current.buffers.find(row => row.path === current.selected); if (!existing) return;
       if (existing.expectedDigest === null) { setData({ ...current, buffers: current.buffers.filter(row => row !== existing), selected: null }); return; }
       const original = await baseline(existing.path, current);
-      setData({ ...current, buffers: replaceSourceBuffer(current.buffers, { ...original, content: original.baseline!, deleted: false, changed: false }) });
+      const patch = original.patch ? { offset_utf16: original.patch.offset_utf16, before: original.patch.before } : undefined;
+      setData({ ...current, buffers: replaceSourceBuffer(current.buffers, { ...original, patch, content: original.baseline!, deleted: false, changed: false }) });
     }),
     importFiles: (files: Array<{ path: string; content: string }>) => run(async () => {
       const current = latest.current; if (!current || !sourceEditable(current.current.state, current.current.followUp) || command.current) return;

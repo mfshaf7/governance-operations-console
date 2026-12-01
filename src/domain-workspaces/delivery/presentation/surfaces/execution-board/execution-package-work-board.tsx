@@ -6,12 +6,13 @@ import {
   TerasActionRow,
   TerasContentRegion,
   TerasContentTray,
+  TerasDocument,
   TerasFieldStack,
   TerasInspectionSection,
   TerasList,
   TerasMetadataList,
   TerasPanelHeader,
-  TerasRecordMetaText,
+  TerasReadoutField,
   TerasSignalItem,
   TerasStatusPill,
   type TerasMetadataItem,
@@ -26,6 +27,7 @@ import { ControlBoardCard } from "@/product-apps/control-board/control-board-das
 import { ControlBoardStatusBoard } from "@/product-apps/control-board/control-board-view";
 import { ControlBoardCardDisclosure, ControlBoardInspectorHeader } from "@/product-apps/control-board/control-board-inspection-layout";
 import { deliveryControlBoardPostureTerms } from "../../../product-adapters/control-board/index.ts";
+import { deliveryTreeTitleParts } from "../../../product-adapters/build-tree/delivery-tree-title.ts";
 import { getDeliveryEffectivePackageProjection, type DeliveryArtNode, type DeliveryPackageSummary } from "../../../read-model/index.ts";
 import { deliveryWorkItemStatus } from "../../../domain/delivery-execution.ts";
 import { executionPackageText } from "../../../work-model/execution/execution-package-content.ts";
@@ -46,6 +48,13 @@ const workPostureTerms = {
   Blocked: { label: "Blocked", description: "Waiting on a blocker or dependency." },
   Done: { label: "Done", description: "Recorded as complete." },
 };
+
+function workItemTitle(node: DeliveryArtNode) {
+  const parts = deliveryTreeTitleParts(
+    { kind: node.component_type, title: node.title }, node.legacy_work_package_id ?? undefined,
+  );
+  return executionPackageText(parts.reference ? parts.editable : node.title);
+}
 
 export type ExecutionWorkBoardSummary = {
   title: "Epic Work" | "Feature Work" | "All Work";
@@ -97,7 +106,7 @@ export function executionPackageWorkItems(tree: DeliveryArtNode | null, delivery
         lane: { status, title, tone: controlBoardPostureTone(title) },
       });
     }
-    const scope = isFeature ? { id: node.id, title: node.title } : feature;
+    const scope = isFeature ? { id: node.id, title: workItemTitle(node) } : feature;
     node.children.forEach(child => visit(child, scope));
   }
   if (tree) visit(tree, null);
@@ -165,7 +174,7 @@ export function ExecutionPackageWorkBoard({ items, selectedId, showFeatureName, 
             {featureProgress ? <ControlBoardCardDisclosure /> : null}
           </>}
           selected={node.id === selectedId}
-          title={executionPackageText(node.title)}
+          title={workItemTitle(node)}
           tone={lane.tone}
         />;
       }}
@@ -263,11 +272,13 @@ export function ExecutionPackageWorkItemPanel({ item, planningPlacement, action,
   return (
     <>
       <ControlBoardInspectorHeader closeLabel="Close work item details" onClose={onClose}>
-        <TerasPanelHeader kicker={workItemLabel(node)} title={executionPackageText(node.title)} statusLabel={lane.title} statusTone={lane.tone} />
+        <TerasPanelHeader kicker={workItemLabel(node)} title={workItemTitle(node)} statusLabel={lane.title} statusTone={lane.tone} />
       </ControlBoardInspectorHeader>
       <TerasContentRegion data-execution-work-item-details={node.id} scroll>
         {node.description.trim() ? <TerasInspectionSection title="Description">
-          <TerasRecordMetaText>{executionPackageText(node.description)}</TerasRecordMetaText>
+          <TerasReadoutField aria-label="Work item description" fit="content" surface="field" value={
+            <TerasDocument ariaLabel="Work item description" content={node.description} />
+          } />
         </TerasInspectionSection> : null}
         {facts.length ? <TerasInspectionSection title="Work Context">
           <TerasMetadataList items={facts} columns={1} wrap />
@@ -287,7 +298,7 @@ export function ExecutionPackageWorkItemPanel({ item, planningPlacement, action,
         {dependencies.length ? <TerasInspectionSection title="Depends on">
           <TerasList frame="contained">{dependencies.map(dependency => {
             const label = dependency.node ? workItemLabel(dependency.node) : `Work item #${dependency.id}`;
-            const title = dependency.node ? executionPackageText(dependency.node.title) : "Details unavailable in Delivery";
+            const title = dependency.node ? workItemTitle(dependency.node) : "Details unavailable in Delivery";
             return <TerasSignalItem key={dependency.id} label={label} title={title} textOverflow="wrap"
               actions={dependency.onOpen ? <TerasActionButton size="table-compact" emphasis="secondary"
                 aria-label={`Open ${label}: ${title}`} onClick={dependency.onOpen}>Open item</TerasActionButton> : undefined} />;

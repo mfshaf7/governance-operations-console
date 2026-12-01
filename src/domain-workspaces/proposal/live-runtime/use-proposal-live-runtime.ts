@@ -23,6 +23,17 @@ import type {
 
 import { useProposalSourceRead } from "./use-proposal-source-read.ts";
 
+function targetApplicationPath(proposalId: string) {
+  return `/api/proposals/${encodeURIComponent(proposalId)}/target-application`;
+}
+
+async function checkTargetApplication(proposalId: string, signal?: AbortSignal) {
+  const response = await fetch(targetApplicationPath(proposalId), { cache: "no-store", signal });
+  if (!response.ok) return null;
+  const result = assertProposalTargetApplicationResult(await response.json());
+  return result.proposal_id === proposalId ? result : null;
+}
+
 export function useProposalLiveRuntime(selection: ProposalRegisterSelection = {query:"",status:"all",ingress:"all"}, selectedId = "", pinnedId: string | null = null) {
   const source = useProposalSourceRead(selection, selectedId, pinnedId);
   const {refresh,refreshSelected} = source;
@@ -35,6 +46,21 @@ export function useProposalLiveRuntime(selection: ProposalRegisterSelection = {q
   const [targetApplicationPending, setTargetApplicationPending] = useState<
     Record<string, boolean>
   >({});
+  const retainTargetApplication = useCallback((proposalId: string, result: ProposalTargetApplicationResult) => {
+    setTargetApplications(current => current[proposalId]?.revision >= result.revision
+      ? current : { ...current, [proposalId]: result });
+  }, []);
+  const prototypeHandoffId = source.snapshot?.records.find(record =>
+    record.projection.proposal_id === pinnedId && record.projection.route?.target === "prototype" &&
+    Boolean(record.projection.handoff.packet_ref))?.projection.proposal_id;
+  useEffect(() => {
+    if (!prototypeHandoffId) return;
+    const request = new AbortController();
+    void checkTargetApplication(prototypeHandoffId, request.signal).then(result => {
+      if (result && !request.signal.aborted) retainTargetApplication(prototypeHandoffId, result);
+    }).catch(() => {});
+    return () => request.abort();
+  }, [prototypeHandoffId, retainTargetApplication]);
   const checkCapture = useCallback(async (request:ProposalLiveCaptureRequest):Promise<{status:"found"|"not-found";proposalId:string|null}> => {
     const response=await fetch("/api/proposals/capture-result",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request)});
     const value=await response.json();
@@ -139,9 +165,10 @@ export function useProposalLiveRuntime(selection: ProposalRegisterSelection = {q
         ...current,
         [proposalId]: true,
       }));
+      let recoverable = true;
       try {
         const response = await fetch(
-          `/api/proposals/${encodeURIComponent(proposalId)}/target-application`,
+          targetApplicationPath(proposalId),
           {
             ...(input ? { body: JSON.stringify(input) } : {}),
             headers: { "Content-Type": "application/json" },
@@ -149,12 +176,10 @@ export function useProposalLiveRuntime(selection: ProposalRegisterSelection = {q
           },
         );
         const body: unknown = await response.json().catch(() => null);
+        recoverable = response.ok || response.status >= 500 || [408, 409, 429].includes(response.status);
         if (!response.ok) throw proposalClientError(body);
         const result = assertProposalTargetApplicationResult(body);
-        setTargetApplications((current) => ({
-          ...current,
-          [proposalId]: result,
-        }));
+        retainTargetApplication(proposalId, result);
         setTargetApplicationErrors((current) => ({
           ...current,
           [proposalId]: null,
@@ -162,6 +187,18 @@ export function useProposalLiveRuntime(selection: ProposalRegisterSelection = {q
         if (result.status === "succeeded") {await refreshSelected();await refresh();}
         return result;
       } catch (error) {
+        if (recoverable) {
+          const recovered = await checkTargetApplication(proposalId).catch(() => null);
+          if (recovered && (input?.action !== "start" ||
+            recovered.execution_ref === `console:proposal-target:${proposalId}:${input.source.recordVersion}`)) {
+            retainTargetApplication(proposalId, recovered);
+            if (recovered.status === "succeeded") { await refreshSelected(); await refresh(); }
+            if (method !== "DELETE" || ["cancelled", "cancelling", "succeeded"].includes(recovered.status)) {
+              setTargetApplicationErrors(current => ({ ...current, [proposalId]: null }));
+              return recovered;
+            }
+          }
+        }
         const message =
           error instanceof Error ? error.message : "Target application failed.";
         setTargetApplicationErrors((current) => ({
@@ -176,7 +213,7 @@ export function useProposalLiveRuntime(selection: ProposalRegisterSelection = {q
         }));
       }
     },
-    [refresh,refreshSelected],
+    [refresh,refreshSelected,retainTargetApplication],
   );
 
   const startTargetApplication = useCallback(

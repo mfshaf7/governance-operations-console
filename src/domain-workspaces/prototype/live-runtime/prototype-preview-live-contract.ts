@@ -60,6 +60,7 @@ export function assertPrototypePreviewProjection(
     record.prototype_id !== `prototype:${expected.prototypeSlug}` ||
     record.source_revision !== expected.sourceRevision ||
     record.maturity_claim !== "prototype-preview-only" ||
+    (record.entry_page_missing !== undefined && record.entry_page_missing !== true) ||
     !digestPattern.test(string(record.profile_digest, "profile_digest")) ||
     !digestPattern.test(string(record.source_digest, "source_digest")) ||
     JSON.stringify(actions) !== JSON.stringify(expectedActions) ||

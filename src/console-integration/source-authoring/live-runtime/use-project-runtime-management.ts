@@ -36,7 +36,7 @@ function readPending(key: string): Pending | null {
   return record as Pending;
 }
 
-export function useProjectRuntimeManagement(endpoint: string, onSetupChanged: () => void) {
+export function useProjectRuntimeManagement(endpoint: string, onSetupChanged: () => void, runtimeRevision?: string) {
   const key = `console:project-runtime:original:${endpoint}`;
   const [current, setCurrent] = useState<Current | null>(null);
   const [loading, setLoading] = useState(true);
@@ -88,7 +88,7 @@ export function useProjectRuntimeManagement(endpoint: string, onSetupChanged: ()
   useEffect(() => {
     void refresh();
     return () => activeRead.current?.abort();
-  }, [refresh]);
+  }, [refresh, runtimeRevision]);
 
   function finish(pending: Pending) {
     // A request might finish while the dialog is closed. Remove only the

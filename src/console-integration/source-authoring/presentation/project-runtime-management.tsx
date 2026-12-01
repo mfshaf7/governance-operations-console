@@ -20,11 +20,12 @@ const tabs = [
 
 type Status = ReturnType<typeof useProjectRuntimeManagement>;
 
-export function ProjectRuntimeManagement({ endpoint, projectLabel, draft, history, onClose, onSetupChanged }: {
+export function ProjectRuntimeManagement({ endpoint, projectLabel, draft, history, onClose, onSetupChanged, runtimeRevision }: {
   endpoint: string; projectLabel: string; draft: SourceDraft | null; history: ReactNode; onClose: () => void; onSetupChanged: () => void;
+  runtimeRevision?: string;
 }) {
   const [tab, setTab] = useState<(typeof tabs)[number]["value"]>("overview");
-  const runtime = useProjectRuntimeManagement(endpoint, onSetupChanged);
+  const runtime = useProjectRuntimeManagement(endpoint, onSetupChanged, runtimeRevision);
 
   return <TerasDialog open width="wide" height="fill" contentOverflow="auto" kicker="Development runtime"
     title="Manage project runtime" description="Review the setup, what is running and the results for your saved source."

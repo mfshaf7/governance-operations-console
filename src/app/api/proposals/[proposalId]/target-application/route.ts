@@ -16,4 +16,5 @@ async function route(
 }
 
 export const DELETE = route;
+export const GET = route;
 export const POST = route;

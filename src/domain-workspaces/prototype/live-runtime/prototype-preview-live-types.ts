@@ -27,6 +27,7 @@ export type PrototypePreviewOwnerProjection = Readonly<{
   profile_id: string;
   prototype_id: string;
   runtime_state: PrototypePreviewOwnerRuntimeState;
+  entry_page_missing?: true;
   schema_version: 1;
   source_digest: string;
   source_revision: string;

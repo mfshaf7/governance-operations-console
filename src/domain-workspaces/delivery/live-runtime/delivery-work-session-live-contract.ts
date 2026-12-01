@@ -552,7 +552,8 @@ function workItemIdList(value: unknown, label: string) {
 export function assertDeliveryWorkSessionRecovery(value: unknown, revision: string): DeliveryWorkSessionRecovery {
   const input = record(value, "recovery decision");
   const unmerged = input.mode === "archive-unmerged";
-  const keys = ["session_id", "session_revision", "reason", "pull_request", ...(unmerged ? ["mode", "source"] : input.mode === "archive-merged-evidence" ? ["mode"] : [])];
+  const resuming = input.mode === "resume-reviewed-source";
+  const keys = ["session_id", "session_revision", "reason", "pull_request", ...(unmerged ? ["mode", "source"] : input.mode === "archive-merged-evidence" || resuming ? ["mode"] : [])];
   if (Object.keys(input).sort().join() !== keys.sort().join() || !/^work-session:delivery-[1-9][0-9]*:[a-z0-9][a-z0-9._:-]*$/.test(String(input.session_id)) ||
     input.session_revision !== revision || !Number.isFinite(Date.parse(revision)) || typeof input.reason !== "string" || input.reason.trim().length < 20 || input.reason.length > 4000) invalid("Review the exact session and give a substantive recovery reason.");
   if (unmerged) {
@@ -561,16 +562,21 @@ export function assertDeliveryWorkSessionRecovery(value: unknown, revision: stri
   } else {
     const pr = record(input.pull_request, "recovery pull request");
     if (Object.keys(pr).sort().join() !== "head_commit,merge_commit,url" || typeof pr.url !== "string" || !/^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/[1-9][0-9]*$/.test(pr.url) ||
-      !/^[a-f0-9]{40}$/.test(String(pr.head_commit)) || !/^[a-f0-9]{40}$/.test(String(pr.merge_commit))) invalid("Recovery must bind the exact merged pull request.");
+      !/^[a-f0-9]{40}$/.test(String(pr.head_commit)) ||
+      (resuming ? pr.merge_commit !== null : !/^[a-f0-9]{40}$/.test(String(pr.merge_commit)))) invalid("Recovery must bind the exact reviewed pull request.");
   }
   return input as DeliveryWorkSessionRecovery;
 }
 
 export function recoveryFromWorkSession(current: DeliveryWorkSessionProjection, reason: string): DeliveryWorkSessionRecovery {
-  if (current.next_action?.code !== "architecture-recovery-required") invalid("Read the current session before reviewing recovery.");
+  const code = current.next_action?.code;
+  if (!["architecture-recovery-required", "architecture-reviewed-closeout-required", "architecture-reviewed-source-refresh-required"].includes(code ?? "")) invalid("Read the current session before reviewing recovery.");
   const pr = current.pull_request;
   const source = current.architecture_supersession?.pristine_proof?.source;
-  const binding = pr?.state === "merged" ? {
+  const binding = code === "architecture-reviewed-source-refresh-required" && pr?.state === "open" ? {
+    mode: "resume-reviewed-source",
+    pull_request: { url: pr.url, head_commit: pr.head_commit, merge_commit: null },
+  } : pr?.state === "merged" ? {
     ...(current.facts?.review_packet === "merge-ready" ? { mode: "archive-merged-evidence" } : {}),
     pull_request: { url: pr.url, head_commit: pr.head_commit, merge_commit: pr.merge_commit },
   } : pr?.state === "missing" && source ? {

@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { TerasLoadingState,TerasActionButton,TerasActionRow,TerasCodeEditor,TerasContentRegion,TerasContentTray,TerasDraftCloseGuardDialog,TerasEmptyState,TerasFieldStack,TerasMetadataList,TerasModalShell,TerasNoteField,TerasPanel,TerasPanelHeader,TerasSegmentedControl,TerasTextField } from "@/teras";
+import { TerasLoadingState,TerasActionButton,TerasActionRow,TerasCodeEditor,TerasContentRegion,TerasContentTray,TerasDraftCloseGuardDialog,TerasEmptyState,TerasFieldStack,TerasMetadataList,TerasModalShell,TerasNoteField,TerasPanel,TerasPanelHeader,TerasSegmentedControl,TerasSelectField,TerasTextField } from "@/teras";
 import { byteLength,sourceSectionLimits,type SourceDraft,type SourceEditorTarget } from "../source-editor-contract.ts";
-import { sourceBufferOperations } from "../source-editor-model.ts";
+import { sourceBufferOperations, sourceBufferSections } from "../source-editor-model.ts";
 import { useSourceEditor } from "../live-runtime/use-source-editor.ts";
 import { useSourceAssistant } from "../live-runtime/use-source-assistant.ts";
 import { SourceFileExplorer } from "./source-file-explorer.tsx";
@@ -24,10 +24,17 @@ export function SourceEditorWorkspace({target,onClose,onSaved,onReviewed,workCon
  const [previewKind, setPreviewKind] = useState<"studio"|"saved">(target.preview ? "studio" : "saved");
  const [importOpen,setImportOpen]=useState(false),[guard,setGuard]=useState<"close"|"reload"|null>(null),[showDetails,setShowDetails]=useState(false);
  const [retainedPath, setRetainedPath] = useState<string | null>(null);
+ const [retainedSection, setRetainedSection] = useState<{ path: string; offset: number } | null>(null);
  const [sectionLine, setSectionLine] = useState("1");
  const retained = runtime.retained;
  const retainedFiles = retained?.draft.change_set.operations ?? [];
  const retainedFile = retainedFiles.find(file => file.path === retainedPath) ?? retainedFiles[0];
+ const retainedSections = retainedFile?.patch ? [
+   { offset_utf16: retainedFile.patch.offset_utf16, before: retainedFile.patch.before, content: retainedFile.content ?? "" },
+   ...(retainedFile.patch.additional ?? []),
+ ] : [];
+ const retainedEdit = retainedSections.find(section => retainedSection?.path === retainedFile?.path &&
+   retainedSection?.offset === section.offset_utf16) ?? retainedSections[0];
  const buffer=current?.buffers.find(row=>row.path===current.selected),inspectedBaseline=useRef<string|null>(null);
  useEffect(()=>{const key=`${current?.current.revision}:${current?.selected}`;if(current?.selected&&buffer&&buffer.baseline===undefined&&runtime.editable&&inspectedBaseline.current!==key){inspectedBaseline.current=key;void runtime.select(current.selected);}},[current?.selected,current?.current.revision,buffer?.baseline,runtime.editable]);
  const operations=current?sourceBufferOperations(current.buffers):[];
@@ -49,6 +56,7 @@ export function SourceEditorWorkspace({target,onClose,onSaved,onReviewed,workCon
  const sectionFile = !retained && !reviewing && current?.selected &&
    (buffer?.patch || runtime.sectionPath === current.selected) ? current.selected : null;
  const region = buffer?.region;
+ const editedSections = buffer ? sourceBufferSections(buffer) : [];
  const editorMaxBytes = sectionFile ? sourceSectionLimits.textBytes :
    target.sectionEditing && buffer?.expectedDigest && !reviewing ? sourceSectionLimits.fileBytes : undefined;
  useEffect(() => { setSectionLine(String(region?.start_line ?? 1)); }, [sectionFile, region?.start_line]);
@@ -78,6 +86,7 @@ export function SourceEditorWorkspace({target,onClose,onSaved,onReviewed,workCon
       description={runtime.error??runtime.notice??undefined}
       actions={retained ? undefined : <TerasActionRow><TerasActionButton emphasis="secondary" aria-expanded={assistantOpen} onClick={()=>setAssistantOpen(!assistantOpen)}>{assistantOpen?"Hide AI assistant":"Show AI assistant"}</TerasActionButton><TerasActionButton emphasis="secondary" onClick={()=>setShowDetails(!showDetails)}>{showDetails?"Hide saved draft details":"Show saved draft details"}</TerasActionButton></TerasActionRow>} />
      {workContext}
+     {target.savedRuntimeEndpoint && !savedRuntime.overview && savedRuntime.fault ? <TerasEmptyState>{savedRuntime.fault}</TerasEmptyState> : null}
      {runtime.pending?<TerasLoadingState inline={!!current} label={current?"Reading or saving source…":"Loading source workspace…"} skeleton="details"/>:null}
      {runtime.blocked?<TerasActionRow><TerasActionButton emphasis="secondary" disabled={runtime.pending} onClick={()=>void runtime.checkWorkspace()}>Check source workspace</TerasActionButton></TerasActionRow>:null}
      {target.retainedDraftAvailable && current ? <TerasContentTray kicker="Draft recovery" title="Saved work from the previous workspace"
@@ -118,17 +127,25 @@ export function SourceEditorWorkspace({target,onClose,onSaved,onReviewed,workCon
         </TerasActionRow>:null}
        </div>
        {sectionFile ? <TerasContentTray title={region ? `Source lines ${region.start_line}–${region.end_line} of ${region.total_lines}` : "Source section"}
-         description={buffer?.changed ? "Review the before and after text in Review diff. Undo the file change to load another section." : "Load up to 40 lines at a time."}>
+         description="Load up to 40 lines at a time. Edits in other sections stay in this draft.">
          <div className={styles.sectionControls}>
            <TerasTextField label="Starting line" density="compact" inputMode="numeric" value={sectionLine} onValueChange={setSectionLine}
-             disabled={!runtime.editable||!!buffer?.changed} maxLength={6} />
-           <TerasActionButton emphasis="secondary" disabled={!runtime.editable||!!buffer?.changed||!/^[1-9]\d{0,5}$/.test(sectionLine)}
+             disabled={!runtime.editable} maxLength={7} />
+           <TerasActionButton emphasis="secondary" disabled={!runtime.editable||!/^[1-9]\d{0,6}$/.test(sectionLine)}
              onClick={() => void runtime.openSection(sectionFile, Number(sectionLine))}>Load section</TerasActionButton>
          </div>
+         {editedSections.length ? <TerasSelectField label="Changed sections" disabled={!runtime.editable}
+           value={editedSections.some(section => section.offset_utf16 === buffer?.patch?.offset_utf16) ? String(buffer?.patch?.offset_utf16) : ""}
+           options={[{ label: "Select a changed section", value: "" }, ...editedSections.map((section, index) => ({
+             label: `Section ${index + 1}`, value: String(section.offset_utf16),
+           }))]} onValueChange={value => { if (value) runtime.selectEditedSection(Number(value)); }} /> : null}
        </TerasContentTray> : null}
        </TerasFieldStack></TerasContentTray>}
+       {retainedFile && retainedEdit && retainedSections.length > 1 ? <TerasSelectField label="Saved sections" value={String(retainedEdit.offset_utf16)}
+         options={retainedSections.map((section, index) => ({ label: `Section ${index + 1}`, value: String(section.offset_utf16) }))}
+         onValueChange={value => setRetainedSection({ path: retainedFile.path, offset: Number(value) })} /> : null}
        <div className={styles.sourceCanvas} data-layout={retained?"none":previewLayout}><div className={styles.codePane} hidden={previewOnly}>
-       {retainedFile ? <TerasCodeEditor key={`retained:${retainedFile.path}`} path={retainedFile.path} value={retainedFile.content??""} original={retainedFile.patch?.before??""} diff={!!retainedFile.patch} readOnly onValueChange={runtime.edit} /> : editorPath?<TerasCodeEditor key={`${editorPath}:${reviewing?assistant.proposal?.reply.request_id:buffer?.patch?.offset_utf16??"working"}`} path={editorPath} value={reviewing?proposed.content??"":buffer?.deleted?"":buffer?.content??""} original={reviewing?proposedOriginal?.content??"":buffer?.baseline??""} diff={reviewing||mode==="diff"&&buffer?.baseline!==undefined} readOnly={reviewing||!runtime.editable||!!buffer?.deleted||buffer?.baseline===undefined} onValueChange={runtime.edit} maxBytes={editorMaxBytes} startingLine={region?.start_line}/>:runtime.pending?<TerasLoadingState label="Loading source text…" skeleton="details"/>:<TerasEmptyState>{sectionFile?"Choose a starting line to load source text.":"Source text is loaded on selection."}</TerasEmptyState>}
+       {retainedFile ? <TerasCodeEditor key={`retained:${retainedFile.path}:${retainedEdit?.offset_utf16 ?? "full"}`} path={retainedFile.path} value={retainedEdit?.content ?? retainedFile.content ?? ""} original={retainedEdit?.before ?? ""} diff={!!retainedEdit} readOnly onValueChange={runtime.edit} /> : editorPath?<TerasCodeEditor key={`${editorPath}:${reviewing?assistant.proposal?.reply.request_id:buffer?.patch?.offset_utf16??"working"}`} path={editorPath} value={reviewing?proposed.content??"":buffer?.deleted?"":buffer?.content??""} original={reviewing?proposedOriginal?.content??"":buffer?.baseline??""} diff={reviewing||mode==="diff"&&buffer?.baseline!==undefined} readOnly={reviewing||!runtime.editable||!!buffer?.deleted||buffer?.baseline===undefined} onValueChange={runtime.edit} maxBytes={editorMaxBytes} startingLine={region?.start_line}/>:runtime.pending?<TerasLoadingState label="Loading source text…" skeleton="details"/>:<TerasEmptyState>{sectionFile?"Choose a starting line to load source text.":"Source text is loaded on selection."}</TerasEmptyState>}
        </div>{target.preview || sharedRuntimeVisible ? <div className={styles.previewPane} hidden={!previewActive}>
         {target.preview && sharedRuntimeVisible ? <TerasSegmentedControl ariaLabel="Preview source" value={previewKind}
           options={[{value:"studio",label:"Studio preview"},{value:"saved",label:"Saved draft run"}]}
@@ -145,6 +162,7 @@ export function SourceEditorWorkspace({target,onClose,onSaved,onReviewed,workCon
   </TerasModalShell>
   {managementOpen && target.savedRuntimeEndpoint ? <ProjectRuntimeManagement endpoint={target.savedRuntimeEndpoint}
     projectLabel={target.label} draft={current?.draft ?? null} onClose={() => setManagementOpen(false)} onSetupChanged={() => void savedRuntime.refresh()}
+    runtimeRevision={savedRuntime.latest?.observation ? `${savedRuntime.latest.acknowledgement.command_id}:${savedRuntime.latest.observation.observed_at}` : undefined}
     history={<SavedProjectRuntimePanel runtime={savedRuntime} draft={current?.draft ?? null} dirty={runtime.dirty}
       managementEndpoint={target.savedRuntimeEndpoint} />} /> : null}
   <TerasDraftCloseGuardDialog open={guard!==null} kicker="Unsaved source work" title="Discard local edits?" description="Saved source drafts and acknowledged conversations stay in private storage. Unsaved buffers and unreviewed AI proposals will be lost. An AI request may still finish after you stop waiting." leaveLabel={guard==="reload"?"Discard buffers and reload":"Discard buffers and close"} onKeepEditing={()=>setGuard(null)} onLeave={()=>{const action=guard;setGuard(null);assistant.stopWaiting();assistant.reject();if(action==="reload")void runtime.reload();else onClose();}}/>

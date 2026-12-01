@@ -6,6 +6,7 @@ export type SourcePreviewSnapshot = {
   sourceRevision: string;
   sourceDigest: string;
   embeddingOrigins: string[];
+  entryPageMissing?: true;
 };
 export type SourcePreviewAdapter = {
   id: string;
@@ -25,6 +26,7 @@ export function sourcePreviewEndpoint(value: string, consoleOrigin: string): str
 export function assertSourcePreview(value: SourcePreviewSnapshot, subjectId: string, consoleOrigin: string) {
   if (!value || typeof value !== "object" || Array.isArray(value) || value.subjectId !== subjectId || !["running", "stale", "stopped"].includes(value.state) ||
       (typeof value.sourceRevision !== "string" || !/^[a-f0-9]{40}$/.test(value.sourceRevision)) || (typeof value.sourceDigest !== "string" || !/^sha256:[a-f0-9]{64}$/.test(value.sourceDigest)) ||
+      (value.entryPageMissing !== undefined && value.entryPageMissing !== true) ||
       !Array.isArray(value.embeddingOrigins) || value.embeddingOrigins.length > 8 ||
       new Set(value.embeddingOrigins).size !== value.embeddingOrigins.length) throw Error("The preview response does not match this project.");
   for (const origin of value.embeddingOrigins) {

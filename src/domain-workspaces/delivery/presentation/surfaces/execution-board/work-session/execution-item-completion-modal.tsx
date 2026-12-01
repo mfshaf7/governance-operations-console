@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { TerasActionButton, TerasActionRow, TerasDocument, TerasDraftCloseGuardDialog, TerasChoiceGroup, TerasFieldStack, TerasMetadataList, TerasModalShell, TerasNoteField, TerasPanel, TerasPanelHeader, TerasReadoutField, TerasSelectField, TerasSignalItem, TerasList, TerasLoadingState, TerasTextField, TerasTechnicalDetails, TerasEmptyState } from "@/teras";
-import { assertCompletionContext, itemPiReview, type CompletedChildEvidence, type ItemPiReview, type ItemCompletionContext, type ItemCompletionEvidence } from "../../../../live-runtime/delivery-item-completion-contract.ts";
+import { assertCompletionContext, itemPiReview, piPreparationDraft, piPreparationFields, type PiPreparationDraft, type PiPreparationField, type CompletedChildEvidence, type ItemPiReview, type ItemCompletionContext, type ItemCompletionEvidence } from "../../../../live-runtime/delivery-item-completion-contract.ts";
 import { completionEvidenceFromForm, type CompletionResult } from "../../../../work-model/execution/completion-evidence-form.ts";
+import { ExecutionPiPreparationForm } from "./execution-pi-preparation-form.tsx";
 
 const emptyEvidence: ItemCompletionEvidence = { completion_summary: "", changed_surfaces: "", test_result_evidence: "", validation_evidence: "", completion_note: "" };
 const fields: { key: keyof ItemCompletionEvidence; label: string; placeholder: string }[] = [
@@ -37,14 +38,22 @@ export function ExecutionItemCompletionModal({ workItemId, onClose, onOpenSource
   const [reviewOutcome, setReviewOutcome] = useState("");
   const [reviewNote, setReviewNote] = useState("");
   const [piConfirmed, setPiConfirmed] = useState(false);
+  const [preparationDraft, setPreparationDraft] = useState<PiPreparationDraft | null>(null);
+  const [preparationRevision, setPreparationRevision] = useState<string | null>(null);
+  const [preparationCheck, setPreparationCheck] = useState(false);
+  const pendingPreparation = useRef<PiPreparationDraft | null>(null);
   const pendingPiDraft = useRef<string | null>(null);
   const pendingPiReview = useRef<ItemPiReview | null>(null);
   const [closeGuardOpen, setCloseGuardOpen] = useState(false);
   const [leaveToSource, setLeaveToSource] = useState(false);
   const recordedPiDraft = useRef(JSON.stringify(["", "", ""]));
+  const preparation = context?.pi_preparation;
+  const preparationDirty = Boolean(preparationDraft && preparation &&
+    JSON.stringify(preparationDraft) !== JSON.stringify(piPreparationDraft(preparation)));
+  const preparationStale = Boolean(preparationRevision && context && context.revision !== preparationRevision);
   const dirty = context?.status !== "done" && (
     Object.values(evidence).some(value => value.trim()) || testResult || validationResult || justification.trim() ||
-    JSON.stringify([actualValue, reviewOutcome, reviewNote]) !== recordedPiDraft.current
+    JSON.stringify([actualValue, reviewOutcome, reviewNote]) !== recordedPiDraft.current || preparationDirty
   );
   function requestClose() {
     if (pending) return;
@@ -69,6 +78,19 @@ export function ExecutionItemCompletionModal({ workItemId, onClose, onOpenSource
       const next = assertCompletionContext(body.context);
       if (next.work_item_id !== workItemId) throw new Error("The native read returned another work item.");
       setContext(next);
+      if (pendingPreparation.current && next.pi_preparation &&
+          JSON.stringify(piPreparationDraft(next.pi_preparation)) === JSON.stringify(pendingPreparation.current)) {
+        pendingPreparation.current = null;
+        setPreparationDraft(null);
+        setPreparationRevision(null);
+        setOutcome("Objective preparation recovered from the saved record");
+        notifyEffect();
+        setPreparationCheck(false);
+        setUncertain(false);
+        return;
+      }
+      pendingPreparation.current = null;
+      setPreparationCheck(false);
       const expected = pendingPiReview.current;
       if (expected) {
         const recovered = next.pi_review?.actual_business_value === expected.actualBusinessValue && next.pi_review.review_outcome === expected.reviewOutcome;
@@ -136,6 +158,40 @@ export function ExecutionItemCompletionModal({ workItemId, onClose, onOpenSource
     finally { setPending(false); }
   }
 
+  async function savePreparation() {
+    if (!preparationDraft || !preparationRevision || pending || preparationCheck || preparationStale || !preparationDirty) return;
+    setPending(true);
+    setError(null);
+    setConfirmed(false);
+    setPiConfirmed(false);
+    try {
+      pendingPreparation.current = piPreparationDraft(preparationDraft, true);
+      const response = await fetch(endpoint, { method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmed: true, expectedRevision: preparationRevision, draft: preparationDraft }) });
+      const body = await response.json();
+      if (!response.ok) {
+        const unconfirmed = response.status >= 500 || [408, 409, 429].includes(response.status);
+        if (!unconfirmed) pendingPreparation.current = null;
+        setPreparationCheck(unconfirmed);
+        setError(body.error ?? "The objective save could not be confirmed.");
+        return;
+      }
+      const next = assertCompletionContext(body.context);
+      if (next.work_item_id !== workItemId || !next.pi_preparation) throw new Error("Read the original objective to confirm its preparation.");
+      pendingPreparation.current = null;
+      setContext(next);
+      setPreparationDraft(null);
+      setPreparationRevision(null);
+      setOutcome("Objective preparation saved and verified");
+      notifyEffect();
+    } catch (failure) {
+      setPreparationCheck(true);
+      setError(message(failure));
+    } finally {
+      setPending(false);
+    }
+  }
+
   async function submit() {
     if (!context || !confirmed || !context.can_complete || uncertain || childScopeChanged) return;
     setPending(true); setError(null); setConfirmed(false); setEvidenceRejected(false);
@@ -201,8 +257,8 @@ export function ExecutionItemCompletionModal({ workItemId, onClose, onOpenSource
     surfaceId="delivery-item-completion" width="medium" height="content" bodyLayout="scroll" onClose={requestClose}
     footer={<TerasActionRow>
       <TerasActionButton emphasis="secondary" onClick={requestClose} disabled={pending}>Back to Board</TerasActionButton>
-      {error && !evidenceRejected || uncertain || childScopeChanged || context?.pi_review && !context.pi_review.review_outcomes?.length ? <TerasActionButton emphasis="secondary" onClick={() => { setEvidenceRejected(false); void read(); }} disabled={pending || childEvidenceLoading}>Read current target</TerasActionButton> : null}
-      {!complete ? <TerasActionButton onClick={() => void submit()} disabled={pending || uncertain || childScopeChanged || !context?.can_complete || !confirmed || !valid}>Record completion</TerasActionButton> : null}
+      {error && !evidenceRejected || uncertain || childScopeChanged || preparationCheck || context?.pi_review && !context.pi_review.review_outcomes?.length ? <TerasActionButton emphasis="secondary" onClick={() => { setEvidenceRejected(false); void read(); }} disabled={pending || childEvidenceLoading}>Read current target</TerasActionButton> : null}
+      {!complete ? <TerasActionButton onClick={() => void submit()} disabled={pending || uncertain || childScopeChanged || !!preparationDraft || !context?.can_complete || !confirmed || !valid}>Record completion</TerasActionButton> : null}
     </TerasActionRow>}>
     <TerasFieldStack spacing="loose">
       <TerasPanel spacing="normal" frame="padded" fit="content" treatment="neutral">
@@ -227,7 +283,26 @@ export function ExecutionItemCompletionModal({ workItemId, onClose, onOpenSource
           : <TerasEmptyState>The Feature is done. Its saved completion evidence could not be read here.</TerasEmptyState>}
       </TerasPanel> : null}
       {context?.blocking_reasons.length ? <TerasList frame="contained">{context.blocking_reasons.map(reason => <TerasSignalItem key={reason} label="Required before completion" title="Completion unavailable" detail={reason} tone="warn" />)}</TerasList> : null}
-      {context?.pi_review && context.status !== "done" ? <TerasPanel spacing="normal" frame="padded" fit="content" treatment="neutral">
+      {preparation && context ? <TerasPanel spacing="normal" frame="padded" fit="content" treatment="neutral">
+        <TerasPanelHeader kicker="PI Objective" title="Prepare this objective"
+          description="Record who will deliver the objective, what it achieves, and how the result will be judged."
+          actions={!preparationDraft ? <TerasActionButton emphasis="secondary" disabled={pending || uncertain} onClick={() => {
+            setPreparationDraft(piPreparationDraft(preparation));
+            setPreparationRevision(context.revision);
+          }}>Edit preparation</TerasActionButton> : undefined} />
+        {preparationDraft ? <>
+          {preparationStale ? <TerasEmptyState>The objective changed. Review the current details before saving a new draft.</TerasEmptyState> : null}
+          <ExecutionPiPreparationForm preparation={preparation} draft={preparationDraft} disabled={pending || preparationCheck || preparationStale}
+            onChange={(field: PiPreparationField, value: string) => setPreparationDraft(draft => draft ? { ...draft, [field]: value } : draft)} />
+          <TerasActionRow>
+            <TerasActionButton emphasis="secondary" disabled={pending} onClick={() => { setPreparationDraft(null); setPreparationRevision(null); }}>Cancel editing</TerasActionButton>
+            <TerasActionButton disabled={pending || preparationCheck || preparationStale || !preparationDirty || Object.values(preparationDraft).some(value => !value.trim())}
+              onClick={() => void savePreparation()}>Review and save preparation</TerasActionButton>
+          </TerasActionRow>
+        </> : <TerasMetadataList columns={2} items={(Object.keys(piPreparationFields) as PiPreparationField[])
+          .filter(field => !preparation[field].trim()).map(field => ({ label: piPreparationFields[field], value: "Required" }))} />}
+      </TerasPanel> : null}
+      {context?.pi_review && context.status !== "done" && !preparationDraft ? <TerasPanel spacing="normal" frame="padded" fit="content" treatment="neutral">
         <TerasPanelHeader kicker="Earned objective review" title="Record the actual PI outcome" description="Check the evidence and record the value actually delivered. Completing the objective is a separate step." />
         <TerasMetadataList columns={2} items={[
           { label: "Initiative", value: context.pi_review.delivery_id }, { label: "Target PI", value: context.pi_review.target_pi },

@@ -11,6 +11,7 @@ export function prototypeSourcePreviewAdapter(prototypeId: string): SourcePrevie
     const value = JSON.parse(text) as PrototypePreviewOwnerProjection;
     if (value.schema_version !== 1 || value.prototype_id !== `prototype:${slug}` || value.profile_id !== slug || value.maturity_claim !== "prototype-preview-only") throw Error("The preview owner returned a different project.");
     return { subjectId: value.prototype_id, state: value.runtime_state, endpoint: value.endpoint, instanceId: value.instance_id,
-      sourceRevision: value.source_revision, sourceDigest: value.source_digest, embeddingOrigins: value.embedding?.allowed_origins ?? [] };
+      sourceRevision: value.source_revision, sourceDigest: value.source_digest, embeddingOrigins: value.embedding?.allowed_origins ?? [],
+      ...(value.entry_page_missing === true ? { entryPageMissing: true } : {}) };
   } };
 }

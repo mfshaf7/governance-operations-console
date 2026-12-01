@@ -8,6 +8,50 @@ export type ItemCompletionEvidence = {
   completion_note: string;
 };
 
+export const piPreparationFields = {
+  owner_repo: "Repository",
+  delivery_team: "Delivery team",
+  assignee_login: "Assigned to",
+  responsible_login: "Responsible person",
+  outcome: "Intended outcome",
+  why_this_pi: "Why this PI?",
+  success_signal: "How will we know it succeeded?",
+  acceptance_criteria: "Acceptance criteria",
+  definition_of_ready: "Ready when",
+  definition_of_done: "Done when",
+} as const;
+export type PiPreparationField = keyof typeof piPreparationFields;
+export type PiPreparationDraft = Record<PiPreparationField, string>;
+export type PiPreparation = PiPreparationDraft & {
+  updated_at: string;
+  people: { login: string; label: string }[];
+};
+
+export function piPreparationDraft(value: unknown, strict = false): PiPreparationDraft {
+  const draft = completionObject(value);
+  const keys = Object.keys(piPreparationFields) as PiPreparationField[];
+  if (strict && Object.keys(draft).length !== keys.length) throw new Error("Review only the objective preparation fields.");
+  return Object.fromEntries(keys.map(key => {
+    const text = draft[key];
+    if (typeof text !== "string" || (strict && (!text.trim() || text.length > 4000))) {
+      throw new Error(`Review the ${piPreparationFields[key].toLowerCase()} field.`);
+    }
+    return [key, text.trim()];
+  })) as PiPreparationDraft;
+}
+
+export function assertPiPreparation(value: unknown): PiPreparation {
+  const preparation = completionObject(value);
+  if (typeof preparation.updated_at !== "string" || !Number.isFinite(Date.parse(preparation.updated_at)) ||
+      !Array.isArray(preparation.people) || preparation.people.length > 5000 ||
+      preparation.people.some(value => {
+        const person = completionObject(value);
+        return typeof person.login !== "string" || !person.login.trim() || typeof person.label !== "string" || !person.label.trim();
+      })) throw new Error("The objective preparation details could not be verified.");
+  return { ...piPreparationDraft(preparation), updated_at: preparation.updated_at,
+    people: preparation.people as PiPreparation["people"] };
+}
+
 export type ItemCompletionContext = {
   work_item_id: number;
   record_ref: string;
@@ -25,6 +69,7 @@ export type ItemCompletionContext = {
   completion_evidence_valid: boolean;
   can_complete: boolean;
   blocking_reasons: string[];
+  pi_preparation?: PiPreparation;
   pi_review?: {
     delivery_id: string;
     target_pi: string;
@@ -161,6 +206,12 @@ export function assertCompletionContext(value: unknown): ItemCompletionContext {
       !(pi.review_outcome === null || typeof pi.review_outcome === "string") || typeof pi.can_review !== "boolean" ||
       (pi.can_review && (body.source_session_active || ["done", "retired"].includes(String(body.status))))) {
       throw new Error("PI review is not bound to current native objective metadata.");
+    }
+  }
+  if (body.pi_preparation !== undefined) {
+    assertPiPreparation(body.pi_preparation);
+    if (!body.pi_review || body.source_session_active || ["done", "retired"].includes(String(body.status))) {
+      throw new Error("Only an open PI Objective can be prepared here.");
     }
   }
   return value as ItemCompletionContext;

@@ -8,11 +8,15 @@ export type SourceCredentialIntent = {
   subject: SourceCredentialSubject; source_start_digest: string; repository: string; repository_id: number; installation_id: number;
   landing_unit_id: string; branch: string; fetched_base: string; human_reviewer_id: string; expires_at: string; supersedes_intent_digest: string | null;
 };
+type OwnerEntryRef = { id: string; version: number; digest: string };
 export type BootstrapCredentialSubject = {
-  kind: "repository-bootstrap"; owner_repo: string; intake_entry_ref: { id: string; version: number; digest: string };
+  kind: "repository-bootstrap"; owner_repo: string;
   custody_receipt_digest: string; template_digest: string; plan_digest: string; decision_ref: string;
-  workflow_write: boolean; workflow_approval_ref: string | null; allowed_paths: string[];
-};
+  allowed_paths: string[];
+} & (
+  | { operation?: never; intake_entry_ref: OwnerEntryRef; workflow_write: boolean; workflow_approval_ref: string | null }
+  | { operation: "configure-verification"; intake_entry_ref: null; inventory_entry_ref: OwnerEntryRef; workflow_write: false; workflow_approval_ref: null }
+);
 export type SourceOperationIntent = SourceCredentialIntent | (Omit<SourceCredentialIntent, "purpose" | "subject"> & {
   purpose: "trusted-owner-bootstrap"; subject: BootstrapCredentialSubject;
 });
@@ -122,11 +126,15 @@ function assertPreparation(value: unknown, allowBootstrap: boolean): SourceAutho
   return value as SourceAuthorizationPreparation;
 }
 function assertBootstrapSubject(value: unknown) {
-  const subject = closed(value, ["kind", "owner_repo", "intake_entry_ref", "custody_receipt_digest", "template_digest", "plan_digest", "decision_ref", "workflow_write", "workflow_approval_ref", "allowed_paths"]);
-  const entry = closed(subject.intake_entry_ref, ["id", "version", "digest"]);
+  const verification = object(value).operation === "configure-verification";
+  const subject = closed(value, ["kind", "owner_repo", "intake_entry_ref", "custody_receipt_digest", "template_digest", "plan_digest", "decision_ref", "workflow_write", "workflow_approval_ref", "allowed_paths",
+    ...(verification ? ["operation", "inventory_entry_ref"] : [])]);
+  if (verification && subject.intake_entry_ref !== null) invalid();
+  const entry = closed(verification ? subject.inventory_entry_ref : subject.intake_entry_ref, ["id", "version", "digest"]);
   const approval = (value: unknown) => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9:/._#-]{2,255}$/.test(value);
   if (subject.kind !== "repository-bootstrap" || typeof subject.owner_repo !== "string" || !/^[a-z0-9][a-z0-9._-]*$/.test(subject.owner_repo) || entry.id !== `repo:${subject.owner_repo}` || !positive(entry.version) || !digest(entry.digest) || !["custody_receipt_digest", "template_digest", "plan_digest"].every(key => digest(subject[key])) || !approval(subject.decision_ref)) invalid();
-  const allowed = new Set(["AGENTS.md", "README.md", "Makefile", ".gitignore", "scripts/validate_owner.py", "tests/test_owner_bootstrap.py", "contracts/delivery-art-work-session/evidence-profile.json", "contracts/delivery-art-work-session/evidence-profile.schema.json", "contracts/delivery-art-work-session/source-bootstrap.json", ".github/workflows/validate.yaml", ".github/CODEOWNERS", ".github/pull_request_template.md"]);
+  const verificationPaths = ["scripts/validate_owner.py", "contracts/delivery-art-work-session/evidence-profile.json", "contracts/delivery-art-work-session/evidence-profile.schema.json", "contracts/delivery-art-work-session/source-bootstrap.json"];
+  const allowed = new Set(verification ? verificationPaths : [...verificationPaths, "AGENTS.md", "README.md", "Makefile", ".gitignore", "tests/test_owner_bootstrap.py", ".github/workflows/validate.yaml", ".github/CODEOWNERS", ".github/pull_request_template.md"]);
   const paths = subject.allowed_paths;
   if (!Array.isArray(paths) || paths.length === 0 || paths.length > allowed.size || new Set(paths).size !== paths.length || paths.some(value => typeof value !== "string" || !allowed.has(value)) || paths.join("\0") !== [...paths].sort().join("\0")) invalid();
   if (typeof subject.workflow_write !== "boolean" || subject.workflow_write !== paths.includes(".github/workflows/validate.yaml") || (subject.workflow_write ? !approval(subject.workflow_approval_ref) : subject.workflow_approval_ref !== null)) invalid();

@@ -16,6 +16,13 @@ class RuntimeResponseError extends Error {
   constructor(message: string, readonly code: string | undefined, readonly status: number) { super(message); }
 }
 
+function savedRuntimeMessage(failure: unknown, fallback: string) {
+  if (failure instanceof RuntimeResponseError && failure.code === "project_runtime_setup_unavailable") {
+    return "Open Manage project runtime to review setup, then run the saved draft.";
+  }
+  return failure instanceof Error ? failure.message : fallback;
+}
+
 async function callRuntime(endpoint: string, signal: AbortSignal, body?: unknown) {
   const response = await fetch(endpoint, { cache: "no-store", signal, headers: { Accept: "application/json",
     ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
@@ -60,10 +67,11 @@ export function useSavedProjectRuntime(endpoint: string | undefined) {
         return { ...data, records: [...current.records, ...data.records.filter(run => !seen.has(run.acknowledgement.command_id))] };
       });
       if (!earlier && !submitting.current) setLatest(data.records[0] ?? null);
+      if (!earlier && !submitting.current) setFault(null);
     } catch (failure) {
       if (signal.aborted) return;
       setOverview(null);
-      setFault(failure instanceof Error ? failure.message : "The shared runtime could not be read.");
+      setFault(savedRuntimeMessage(failure, "The shared runtime could not be read."));
     } finally {
       if (!signal.aborted) { reading.current = false; setChecking(false); }
     }
@@ -110,7 +118,7 @@ export function useSavedProjectRuntime(endpoint: string | undefined) {
         remember(null);
       }
       if (failure instanceof RuntimeResponseError && action === "read" && failure.status === 404) setShowRetry(true);
-      setFault(failure instanceof Error ? failure.message : "The original run has not been confirmed.");
+      setFault(savedRuntimeMessage(failure, "The original run has not been confirmed."));
     } finally {
       if (!signal.aborted) { submitting.current = false; setBusy(false); }
     }

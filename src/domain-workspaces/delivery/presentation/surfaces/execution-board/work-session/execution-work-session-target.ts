@@ -92,7 +92,7 @@ export function workSessionCommand(code: string | null | undefined) {
   if (["architecture-reconstruction-required", "source-binding-reconstruction-required"].includes(code)) return "reconstruct" as const;
   if (code === "source-merge-approval-required") return "merge" as const;
   if (
-    ["art-closeout-required", "landing-unit-closeout-retry-required", "cleanup-required", "cleanup-retry-required"].includes(
+    ["art-closeout-required", "architecture-reviewed-closeout-required", "landing-unit-closeout-retry-required", "cleanup-required", "cleanup-retry-required"].includes(
       code,
     )
   ) {
@@ -106,6 +106,7 @@ export function workSessionCommandLabel(code: string) {
   if (code === "landing-unit-closeout-retry-required") return "Retry completing the work";
   if (code === "source-merge-approval-required") return "Merge reviewed changes";
   if (code === "art-closeout-required") return "Complete the covered work";
+  if (code === "architecture-reviewed-closeout-required") return "Finish from reviewed result";
   if (code === "cleanup-required") return "Finish Cleanup";
   if (code === "cleanup-retry-required") return "Retry Cleanup";
   return Object.hasOwn(continueCommandLabels, code) ? continueCommandLabels[code] : "Continue";
@@ -129,6 +130,8 @@ const workSessionMoves: Record<string, { title: string; description: string; sta
   "architecture-reconstruction-required": { title: "Rebuild the work session", description: "The plan changed. Review and rebuild the work session before continuing.", status: "Review needed" },
   "source-binding-reconstruction-required": { title: "Review repository setup", description: "The repository setup changed. Review it before continuing this session.", status: "Review needed" },
   "architecture-recovery-required": { title: "Review the previous session", description: "Review the retained work and evidence before archiving this attempt.", status: "Review needed" },
+  "architecture-reviewed-closeout-required": { title: "Finish with the original review", description: "Use the finalized evidence for the original merge and complete its covered work.", status: "Review needed" },
+  "architecture-reviewed-source-refresh-required": { title: "Continue with the reviewed pull request", description: "Keep the reviewed source and run the checks required by the updated plan.", status: "Review needed" },
   "architecture-status-unavailable": { title: "Plan status unavailable", description: "Read the current session to check whether the approved plan is available.", status: "Unavailable" },
   "source-worktree-required": { title: "Set up work files", description: "Set up the branch and workspace for this session before editing." },
   "source-work-required": { title: "Edit the work files", description: "Use Edit or import files to open the editor or bring in your changes. Keep changes on this session’s branch until they are ready for review.", status: "In progress" },
