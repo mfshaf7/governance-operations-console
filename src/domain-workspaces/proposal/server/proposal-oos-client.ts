@@ -380,6 +380,37 @@ export async function commandProposalTargetApplication(
   return result;
 }
 
+export async function readProposalTargetApplication(
+  proposalId: string,
+  {
+    env = process.env,
+    fetchImpl = fetch,
+  }: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch } = {},
+) {
+  const config = resolveProposalOosConfig(env);
+  const id = proposalTargetApplicationId(proposalId);
+  const result = assertProposalTargetApplicationResult(await proposalOosRequest(
+    config,
+    `/v1/proposal-target-applications/${encodeURIComponent(id)}`,
+    { method: "GET" },
+    fetchImpl,
+    {
+      authority: "operator-orchestration-service",
+      recordRef: `oos://proposal-target-applications/${id}`,
+      sourceOwner: "operator-orchestration-service",
+    },
+  ));
+  if (result.application_id !== id || result.proposal_id !== proposalId ||
+      result.prototype_id !== proposalTargetPrototypeId(proposalId)) {
+    throw new ProposalOosError(
+      "The owner returned a different Prototype handoff.",
+      "proposal_target_projection_invalid",
+      502,
+    );
+  }
+  return result;
+}
+
 export async function readProposalProjection(
   config: ProposalOosConfig,
   proposalId: string,

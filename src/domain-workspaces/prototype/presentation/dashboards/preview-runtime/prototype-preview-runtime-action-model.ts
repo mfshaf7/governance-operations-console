@@ -45,13 +45,13 @@ export function prototypePreviewRuntimeActions(
 
   return [
     {
-      detail: profileReady
+      detail: startDisabledReason ?? (profileReady
         ? "Start the prototype-local preview from the confirmed profile."
-        : "Profile confirmation is required before runtime can start.",
+        : "Profile confirmation is required before runtime can start."),
       disabled: Boolean(startDisabledReason),
       id: "start-preview",
-      label: profileReady ? "Start Preview" : "Configure Profile First",
-      tone: profileReady ? "ok" : "warn",
+      label: record.preview.startBlocker === "missing-entry-page" ? "Add an entry page first" : profileReady ? "Start Preview" : "Configure Profile First",
+      tone: startDisabledReason ? "warn" : "ok",
     },
     {
       detail:

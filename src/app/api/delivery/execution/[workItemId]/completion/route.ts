@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { completionTargetId } from "../../../../../../domain-workspaces/delivery/live-runtime/delivery-item-completion-contract.ts";
-import { readItemCompletionContext, submitItemCompletion } from "../../../../../../domain-workspaces/delivery/server/delivery-item-completion-client.ts";
+import { readItemCompletionContext, submitItemCompletion, submitPiPreparation } from "../../../../../../domain-workspaces/delivery/server/delivery-item-completion-client.ts";
 import { deliveryOosConfigured, DeliveryOosError } from "../../../../../../domain-workspaces/delivery/server/delivery-oos-client.ts";
 import { authorizeConsoleMutation } from "../../../../../../console-integration/identity/server/console-session-authorization.ts";
 
@@ -25,6 +25,16 @@ export async function POST(request: NextRequest, { params }: Context) {
     const result = await submitItemCompletion(completionTargetId((await params).workItemId), await request.json(), { includeRecordedCompletion: true });
     return NextResponse.json({ mode: "live", ...result }, { headers });
   } catch (error) { return failure(error); }
+  });
+}
+
+export async function PATCH(request: NextRequest, { params }: Context) {
+  return authorizeConsoleMutation(request, async () => {
+    try {
+      if (!deliveryOosConfigured()) throw new Error("Objective preparation requires its live broker.");
+      const context = await submitPiPreparation(completionTargetId((await params).workItemId), await request.json());
+      return NextResponse.json({ mode: "live", context }, { headers });
+    } catch (error) { return failure(error); }
   });
 }
 

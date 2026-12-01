@@ -20,12 +20,15 @@ import type { PrototypeLandingResult } from "../../../live-runtime/prototype-lan
 export function prototypeLandingLiveRunChecklistRows(
   result: PrototypeLandingResult,
 ): PrototypeLandingChecklistRow[] {
-  const readiness = result.readiness as { outcome?: unknown } | null;
+  const readiness = result.readiness?.readiness;
+  const evaluatedOutcome = readiness && typeof readiness === "object" && "outcome" in readiness
+    ? readiness.outcome : result.readiness?.outcome;
+  const readinessOutcome = result.history.at(-1)?.details?.readiness_outcome ?? evaluatedOutcome;
   const readinessState =
-    readiness?.outcome === "ready"
+    readinessOutcome === "ready"
       ? "ready"
-      : readiness?.outcome === "blocked" || readiness?.outcome === "stale"
-        ? String(readiness.outcome)
+      : readinessOutcome === "blocked" || readinessOutcome === "stale"
+        ? readinessOutcome
         : "pending";
   const reviewReady = Boolean(result.review);
   const merged = result.review?.merged === true;

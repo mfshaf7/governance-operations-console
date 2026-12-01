@@ -95,6 +95,12 @@ export async function commandPrototypePreviewOwner(
   const intent = assertPrototypePreviewCommandIntent(value);
   const context = ownerContext(prototypeId, options);
   const before = await runProjection(context, "status");
+  if (before.entry_page_missing && intent.action !== "stop") {
+    throw new PrototypePreviewOwnerError(
+      "Add and review an index.html page in Source Authoring before starting the static preview.",
+      "prototype_preview_entry_page_missing", 409,
+    );
+  }
   if (!samePrototypePreviewState(before, intent.expected)) {
     throw new PrototypePreviewOwnerError(
       "Studio Preview Runtime changed after review. Refresh before retrying.",

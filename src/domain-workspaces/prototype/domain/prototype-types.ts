@@ -188,6 +188,7 @@ export type PrototypePreviewProfile = {
   lastCheckedAt: string | null;
   lastProofRef: string | null;
   launchAdapter: PrototypePreviewLaunchAdapter;
+  startBlocker?: "missing-entry-page" | null;
   port: string;
   profileRef: string;
   profileSource: string;

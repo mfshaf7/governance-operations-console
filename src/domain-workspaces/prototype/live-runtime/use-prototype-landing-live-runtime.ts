@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { browserOperationTabStorage } from "../../operation-runtime/browser-draft-store.ts";
 import { prototypeOwnerProgressIsNewer } from "./prototype-workspace-live-projection.ts";
 
 import type {
@@ -31,14 +32,27 @@ type RequestIdentity = Readonly<{
   requestId: string;
 }>;
 
+function retainedLandingIdentity(key: string): (RequestIdentity & { draftFingerprint: string }) | undefined {
+  try {
+    const data = JSON.parse(browserOperationTabStorage()?.getItem(key) ?? "null");
+    if (/^[a-f0-9]{64}$/.test(data?.draftFingerprint ?? "") &&
+        /^prototype-landing-request:[a-z0-9._:-]{3,200}$/.test(data?.requestId ?? "") &&
+        Number.isFinite(Date.parse(data.acceptedAt ?? ""))) {
+      return { requestId: data.requestId, acceptedAt: data.acceptedAt, draftFingerprint: data.draftFingerprint };
+    }
+  } catch { /* The current tab can still use the retained owner projection. */ }
+}
+
 export class PrototypeLandingClientError extends Error {
   readonly code: string;
   readonly retryable: boolean;
+  readonly status: number;
 
-  constructor(value: PrototypeLandingLiveApiError) {
+  constructor(value: PrototypeLandingLiveApiError, status = 0) {
     super(value.error);
     this.code = value.code;
     this.retryable = value.retryable;
+    this.status = status;
   }
 }
 
@@ -72,7 +86,7 @@ export function usePrototypeLandingLiveRuntime(sourceProjections = emptySourcePr
       input: PrototypeLandingRunInput,
       result: ReturnType<typeof assertPrototypeLandingResult>,
     ): PrototypeLandingLiveRunResult => {
-      setProjectionsByRecordId((current) => ({
+      setProjectionsByRecordId((current) => !prototypeOwnerProgressIsNewer(result, current[input.record.id]?.result) ? current : ({
         ...current,
         [input.record.id]: {
           draft: input.draft,
@@ -90,9 +104,13 @@ export function usePrototypeLandingLiveRuntime(sourceProjections = emptySourcePr
     async (input: PrototypeLandingRunInput) => {
       const current = projectionsByRecordId[input.record.id];
       const identityKey = `${input.record.id}\n${input.draftKey}`;
+      const storageKey = `console:prototype-landing-original:${input.record.id}`;
       if (current && !terminal(current.result.status) && current.draftKey !== input.draftKey) throw new Error("The current Landing request is immutable. Continue it or cancel before changing setup input.");
       if (current && current.draftKey === input.draftKey) {
-        if (["cancelled", "rejected", "requires-action"].includes(current.result.status)) identities.current.delete(identityKey);
+        if (["cancelled", "rejected", "requires-action"].includes(current.result.status)) {
+          identities.current.delete(identityKey);
+          try { browserOperationTabStorage()?.removeItem(storageKey); } catch { /* A confirmed owner disposition permits another review. */ }
+        }
         else if (terminal(current.result.status)) {
           return retain(input, current.result);
         } else return retain(
@@ -101,7 +119,21 @@ export function usePrototypeLandingLiveRuntime(sourceProjections = emptySourcePr
         );
       }
 
-      let identity = identities.current.get(identityKey);
+      const fingerprintBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input.draftKey));
+      const draftFingerprint = Array.from(new Uint8Array(fingerprintBytes), byte => byte.toString(16).padStart(2, "0")).join("");
+      const retained = retainedLandingIdentity(storageKey);
+      if (retained && retained.draftFingerprint !== draftFingerprint) {
+        throw new Error("The original Landing request has different setup details. Review its saved outcome before changing the setup.");
+      }
+      let identity = identities.current.get(identityKey) ?? retained;
+      if (identity) {
+        try {
+          const original = await readRequest(identity.requestId);
+          return retain(input, original);
+        } catch (failure) {
+          if (!(failure instanceof PrototypeLandingClientError) || failure.status !== 404) throw failure;
+        }
+      }
       if (!identity) {
         sequence.current += 1;
         const acceptedAt = new Date().toISOString();
@@ -110,6 +142,8 @@ export function usePrototypeLandingLiveRuntime(sourceProjections = emptySourcePr
           requestId: `prototype-landing-request:${prototypeSlug(input.record)}:${Date.now()}${sequence.current}`,
         };
         identities.current.set(identityKey, identity);
+        try { browserOperationTabStorage()?.setItem(storageKey, JSON.stringify({ ...identity, draftFingerprint })); }
+        catch { /* The exact original remains in this tab until the owner records it. */ }
       }
       const prototypeId = `prototype:${prototypeSlug(input.record)}`;
       const preparation = await prepare(prototypeId);
@@ -254,13 +288,13 @@ async function prepare(prototypeId: string) {
 }
 
 async function submit(intent: PrototypeLandingSubmissionIntent) {
-  return assertPrototypeLandingResult(
+  return recoverLandingMutation(intent.request_id, async () => assertPrototypeLandingResult(
     await api("/api/prototypes/landings/requests", {
       body: JSON.stringify(intent),
       method: "POST",
     }),
     intent.request_id,
-  );
+  ));
 }
 
 async function readRequest(requestId: string) {
@@ -274,13 +308,30 @@ async function readRequest(requestId: string) {
 }
 
 async function commandRequest(requestId: string, action: "cancel" | "continue") {
-  return assertPrototypeLandingResult(
+  return recoverLandingMutation(requestId, async () => assertPrototypeLandingResult(
     await api(
       `/api/prototypes/landings/requests/${encodeURIComponent(requestId)}/${action}`,
       { body: "{}", method: "POST" },
     ),
     requestId,
-  );
+  ), action === "cancel");
+}
+
+async function recoverLandingMutation(
+  requestId: string,
+  mutate: () => ReturnType<typeof readRequest>,
+  cancelling = false,
+) {
+  try {
+    return await mutate();
+  } catch (failure) {
+    if (failure instanceof PrototypeLandingClientError &&
+        failure.status >= 400 && failure.status < 500 &&
+        ![408, 409, 429].includes(failure.status)) throw failure;
+    const original = await readRequest(requestId).catch(() => null);
+    if (original && (!cancelling || ["cancelled", "cancelling", "succeeded"].includes(original.status))) return original;
+    throw failure;
+  }
 }
 
 async function api(path: string, init: RequestInit) {
@@ -289,11 +340,11 @@ async function api(path: string, init: RequestInit) {
     headers: { "Content-Type": "application/json" },
   });
   const body: unknown = await response.json().catch(() => null);
-  if (!response.ok) throw clientError(body);
+  if (!response.ok) throw clientError(body, response.status);
   return body;
 }
 
-function clientError(value: unknown) {
+function clientError(value: unknown, status: number) {
   if (
     typeof value === "object" &&
     value !== null &&
@@ -303,12 +354,12 @@ function clientError(value: unknown) {
     typeof (value as Record<string, unknown>).retryable === "boolean"
   ) {
     return new PrototypeLandingClientError(
-      value as PrototypeLandingLiveApiError,
+      value as PrototypeLandingLiveApiError, status,
     );
   }
   return new PrototypeLandingClientError({
     code: "prototype_landing_adapter_failed",
     error: "Prototype Landing adapter failed.",
     retryable: false,
-  });
+  }, status);
 }

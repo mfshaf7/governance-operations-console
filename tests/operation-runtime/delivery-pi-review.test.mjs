@@ -1,13 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readItemCompletionContext, submitItemPiReview } from "../../src/domain-workspaces/delivery/server/delivery-item-completion-client.ts";
+import { readItemCompletionContext, submitItemPiReview, submitPiPreparation } from "../../src/domain-workspaces/delivery/server/delivery-item-completion-client.ts";
 import { assertCompletionContext, itemPiReview } from "../../src/domain-workspaces/delivery/live-runtime/delivery-item-completion-contract.ts";
 import { canonicalSourceResponse } from "../support/console-source-projection.mjs";
 
 const env = { OOS_BASE_URL: "http://127.0.0.1:8080", OOS_CALLER_ID: "governance-operations-console", OOS_CALLER_SECRET: "test-only", GOVERNANCE_CONSOLE_OPERATOR_ID: "operator:test-owner" };
 const review = { actualBusinessValue: 8, reviewOutcome: "Met", reviewNote: "Actual accepted product and original owner receipts were independently verified." };
-function owner({ activeSource = false, wrongMetadata = false, wrongResult = false, lostResponse = false, reject = false, already = false, choices = ["Met", "Not met"] } = {}) {
+const preparationDraft = {
+  owner_repo: "example-app", delivery_team: "Product delivery", assignee_login: "pilot", responsible_login: "pilot",
+  outcome: "Make the due date visible.", why_this_pi: "Prepare the first release.", success_signal: "The date is visible in the register.",
+  acceptance_criteria: "A customer can read the due date.", definition_of_ready: "The source and scope are available.",
+  definition_of_done: "The release evidence is reviewed.",
+};
+function owner({ activeSource = false, wrongMetadata = false, wrongResult = false, lostResponse = false, reject = false, already = false, choices = ["Met", "Not met"], preparation = false } = {}) {
   const calls = [];
+  let details = { ...preparationDraft, delivery_team: "" };
   let actual = already ? 8 : null, outcome = already ? "Met" : null, updated = "2026-01-01T00:00:00.000Z";
   function node() { return { id: wrongMetadata ? 43 : 42, record_ref: "openproject://work_packages/42", type: "PI Objective", subject: "Deliver an actual product", status: "new", updated_at: updated,
     target_pi: "PI-A", planned_business_value: 8, actual_business_value: actual, pi_objective_review_outcome: outcome, children: [] }; }
@@ -17,11 +24,20 @@ function owner({ activeSource = false, wrongMetadata = false, wrongResult = fals
       work_item_id: "work-item-42", work_item_record_ref: "openproject://work_packages/42", source_session_present: activeSource,
       continuation_context: { target_item: { ...node(), id: 42, pi_objective_review_outcome_options: choices, blocked: false, dependency_blocked: false, ready_contract_satisfied: actual !== null,
         completion_narrative_contract_satisfied: true, completion_status_transition_available: true, completion_evidence_present: false, completion_evidence_formatting_valid: false },
-      summary: { open_descendant_count: 0, open_child_count: 0, completed_related_count: 1 } } });
+      summary: { open_descendant_count: 0, open_child_count: 0, completed_related_count: 1 },
+      ...(preparation ? { pi_objective_preparation: { ...details, updated_at: updated, people: [{ login: "pilot", label: "Pilot" }] } } : {}) } });
     if (path.endsWith("/change-control")) return canonicalSourceResponse({ schema_version: 1, delivery_id: "delivery-40", record_ref: "openproject://work_packages/40",
       source_revision: "delivery-package:sha256:" + "a".repeat(64), projection_state: "current", projected_at: updated, last_event_ref: null,
       package: { execution_tree: { id: 40, record_ref: "openproject://work_packages/40", type: "Epic", subject: "Product", status: "in-progress", children: [node()] }, dependency_relations: [] } },
     { recordRef: "openproject://work_packages/40", sourceOwner: "workspace-delivery-art" });
+    if (preparation && path === "/v1/delivery-work-items/42/update") {
+      const { pi_preparation: intent, ...metadata } = JSON.parse(init.body).input;
+      assert.equal(intent.expected_updated_at, updated);
+      details = { ...metadata, outcome: intent.outcome, why_this_pi: intent.why_this_pi, success_signal: intent.success_signal };
+      updated = "2026-01-01T00:01:00.000Z";
+      if (lostResponse) throw new Error("Response lost after native write");
+      return Response.json({ workflow_id: "delivery-work-item-update" });
+    }
     assert.equal(path, "/v1/delivery-initiatives/delivery-40/pi-review");
     assert.equal(init.method, "POST");
     if (reject) return Response.json({ code: "native_outcome_invalid", message: "Use an allowed native review outcome." }, { status: 422 });
@@ -95,4 +111,18 @@ test("lost native response recovers earned fields by cold read without repeating
   assert.equal(recovered.pi_review.actual_business_value, 8); assert.equal(recovered.pi_review.review_outcome, "Met"); assert.equal(recovered.status, "new");
   const result = await submitItemPiReview(42, request(recovered), runtime.options);
   assert.equal(result.outcome, "already-recorded"); assert.equal(runtime.calls.filter(x => x.method === "POST").length, 1);
+});
+
+test("preparation recovers the exact objective save without earning value or repeating its write", async () => {
+  const runtime = owner({ preparation: true, lostResponse: true });
+  const context = await readItemCompletionContext(42, runtime.options);
+  const request = { confirmed: true, expectedRevision: context.revision, draft: preparationDraft };
+  await assert.rejects(submitPiPreparation(42, { ...request, draft: { ...request.draft, assignee_login: "unknown" } }, runtime.options),
+    /available person/);
+  const result = await submitPiPreparation(42, request, runtime.options);
+  assert.equal(result.pi_preparation.delivery_team, "Product delivery");
+  assert.equal(result.pi_review.actual_business_value, null);
+  assert.equal(result.status, "new");
+  assert.equal(runtime.calls.filter(call => call.method === "POST").length, 1);
+  await assert.rejects(submitPiPreparation(42, request, runtime.options), /objective has changed/);
 });

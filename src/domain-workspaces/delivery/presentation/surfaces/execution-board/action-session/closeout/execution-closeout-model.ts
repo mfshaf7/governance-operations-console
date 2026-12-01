@@ -236,7 +236,8 @@ export function executionCloseoutOperation({
       ? { completion_note: draft.completionNote.trim() }
       : {}),
     ...(present(draft.residualFollowUp)
-      ? { residual_follow_up: draft.residualFollowUp.trim() }
+      ? { residual_follow_up: draft.residualFollowUp.split("\n").map(line => line.trim()).filter(Boolean)
+        .map(line => `- ${line.replace(/^[-*]\s+/, "")}`).join("\n") }
       : {}),
   };
   return {

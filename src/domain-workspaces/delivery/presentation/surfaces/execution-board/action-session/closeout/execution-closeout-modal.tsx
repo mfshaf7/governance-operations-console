@@ -69,6 +69,10 @@ export function ExecutionCloseoutModal({
   const [intakeDialogOpen, setIntakeDialogOpen] = useState(false);
   const projection = runtime.projection;
   const result = runtime.lastResult;
+  const resultError = result?.event.effect.error;
+  const resultMessage = resultError && typeof resultError === "object" &&
+    "message" in resultError && typeof resultError.message === "string"
+    ? resultError.message : undefined;
   const evidenceChecks = executionCloseoutEvidenceChecks(draft);
   const evidenceComplete = !evidenceChecks.primaryIssue && evidenceChecks.missingSupporting.length === 0;
   const impactIssues = executionCloseoutImpactIssues(draft);
@@ -400,6 +404,12 @@ export function ExecutionCloseoutModal({
             kicker="Closeout Result"
             title={result ? "Recorded Outcome" : "Outcome History"}
           >
+            {resultMessage ? (
+              <TerasList frame="contained">
+                <TerasSignalItem label="Closeout result" title={resultMessage}
+                  tone={result?.status === "rejected" ? "danger" : "warn"} textOverflow="wrap" />
+              </TerasList>
+            ) : null}
             {result ? (
               <TerasMetadataList
                 items={[

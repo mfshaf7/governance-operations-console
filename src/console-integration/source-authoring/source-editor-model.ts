@@ -1,4 +1,4 @@
-import { assertSourceOperations, byteLength, sourceEditorLimits, sourceSectionLimits, wellFormed, type SourceDraft, type SourceEditorState, type SourceFileRegion, type SourceOperation, type SourcePatch } from "./source-editor-contract.ts";
+import { assertSourceOperations, byteLength, sourceEditorLimits, sourceSectionLimits, wellFormed, type SourceDraft, type SourceEditorState, type SourceFileRegion, type SourceOperation, type SourcePatch, type SourcePatchSection } from "./source-editor-contract.ts";
 
 export type SourceBuffer = { path: string; content: string; expectedDigest: string | null; baseline?: string | null; changed: boolean; deleted: boolean;
   patch?: SourcePatch; region?: SourceFileRegion };
@@ -10,9 +10,25 @@ export function draftBuffers(draft: SourceDraft | null): SourceBuffer[] {
     changed: true, deleted: row.action === "delete" })) ?? [];
 }
 export function sourceBufferOperations(buffers: SourceBuffer[]): SourceOperation[] {
-  return buffers.filter(buffer => buffer.changed).map<SourceOperation>(buffer => ({ action: buffer.expectedDigest === null ? "create" : buffer.deleted ? "delete" : buffer.patch ? "patch" : "replace",
-    path: buffer.path, content: buffer.deleted ? null : buffer.content, expected_digest: buffer.expectedDigest,
-    ...(buffer.patch ? { patch: buffer.patch } : {}) })).sort((a, b) => a.path.localeCompare(b.path));
+  return buffers.filter(buffer => buffer.changed).flatMap<SourceOperation>(buffer => {
+    const identity = { path: buffer.path, expected_digest: buffer.expectedDigest };
+    if (buffer.patch) {
+      const [head, ...additional] = sourceBufferSections(buffer);
+      if (!head) return [];
+      const { content, ...section } = head;
+      return [{ ...identity, action: "patch", content, patch: { ...section, ...(additional.length ? { additional } : {}) } }];
+    }
+    return [{ ...identity, action: buffer.expectedDigest === null ? "create" : buffer.deleted ? "delete" : "replace",
+      content: buffer.deleted ? null : buffer.content }];
+  }).sort((a, b) => a.path.localeCompare(b.path));
+}
+
+export function sourceBufferSections(buffer: SourceBuffer): SourcePatchSection[] {
+  const patch = buffer.patch;
+  if (!patch) return [];
+  const { offset_utf16, before, additional = [] } = patch;
+  const active = before === buffer.content ? [] : [{ offset_utf16, before, content: buffer.content }];
+  return [...active, ...additional].sort((a, b) => a.offset_utf16 - b.offset_utf16);
 }
 export function sourceDraftFingerprint(buffers: SourceBuffer[], message: string, objective: string) {
   return JSON.stringify({ operations: sourceBufferOperations(buffers), message, objective });

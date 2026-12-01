@@ -12,6 +12,7 @@ import {
   applyProposalDeliveryHandoff,
   captureProposal,
   commandProposalTargetApplication,
+  readProposalTargetApplication,
   listProposalRegister,
   readProposalLiveRecord,
   readProposalHistoryPage,
@@ -169,6 +170,9 @@ export async function proposalTargetApplicationRoute(
   proposalId: string,
 ) {
   try {
+    if (request.method === "GET") {
+      return NextResponse.json(await readProposalTargetApplication(proposalId), { headers: noStoreHeaders });
+    }
     if (request.method === "DELETE") {
       return NextResponse.json(
         await commandProposalTargetApplication(proposalId, "cancel"),

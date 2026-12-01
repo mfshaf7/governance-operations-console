@@ -51,6 +51,7 @@ export function projectPrototypePreviewOwnerRecord(
       lastCheckedAt: currentProof ? new Date().toISOString() : null,
       lastProofRef: proofRef,
       launchAdapter: "static-server",
+      startBlocker: projection.entry_page_missing ? "missing-entry-page" : null,
       port: projection.endpoint ? new URL(projection.endpoint).port : "owner-managed",
       profileRef: `preview-runtime://profiles/${projection.profile_id}@${projection.profile_digest}`,
       profileSource: `Workspace Prototype Studio ${projection.source_revision}`,

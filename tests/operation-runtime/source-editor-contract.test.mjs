@@ -118,6 +118,21 @@ test("Delivery compacts an edit that grows a bounded file and keeps its byte-exa
   assert.deepEqual(draftBuffers(saved).map(buffer => buffer.patch), [patch]);
 });
 
+test("Delivery saves separated edits to the original file regardless of the open section", () => {
+  const patch = { offset_utf16: 12, before: "second", additional: [{ offset_utf16: 1, before: "first", content: "First" }] };
+  const buffer = { path: "src/large.txt", content: "Second", baseline: "second", expectedDigest: textDigest("original"), changed: true, deleted: false, patch };
+  const command = sourceSaveCommand(state, objective, "Edit two separate sections", [buffer], "manual", "sections", at, true);
+  assert.deepEqual(command.operations[0].patch, {
+    offset_utf16: 1, before: "first",
+    additional: [{ offset_utf16: 12, before: "second", content: "Second" }],
+  });
+  const saved = assertSourceDraft(draft(command), "delivery-art-source-draft");
+  assert.deepEqual(sourceBufferOperations(draftBuffers(saved)), command.operations);
+  const overlap = structuredClone(command);
+  overlap.operations[0].patch.additional[0].offset_utf16 = 4;
+  assert.throws(() => assertOperatorDraftCommand(overlap, true), /bounded/);
+});
+
 test("case:1326-editor-state-negative: applying, uncertain apply and source-created cannot create a new save", () => {
   for (const status of ["accepted", "applying", "apply-unknown", "source-created"]) {
     assert.equal(sourceEditable(status), false);

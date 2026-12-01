@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { assertCompletedChildEvidence, completionObject, completionEvidence, completionTargetId, itemPiReview, type ItemCompletionContext } from "../live-runtime/delivery-item-completion-contract.ts";
+import { assertCompletedChildEvidence, assertPiPreparation, completionObject, completionEvidence, completionTargetId, itemPiReview, piPreparationDraft, type ItemCompletionContext } from "../live-runtime/delivery-item-completion-contract.ts";
 import { deliveryOosRequest, resolveDeliveryOosConfig, DeliveryOosError } from "./delivery-oos-client.ts";
 import { readDeliveryChangeProjection } from "./delivery-change-oos-client.ts";
+import { prepareCatalogRepositoryReadiness } from "./refinement-catalog-oos-client.ts";
 
 type Options = { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; includeCompletedChildEvidence?: boolean; includeRecordedCompletion?: boolean };
 // Reuse the governed work-session ART budget for readiness, native forms and
@@ -64,6 +65,9 @@ export async function readItemCompletionContext(target: number, options: Options
   if (item.completion_status_transition_available !== true) reasons.push("The native completion transition is unavailable.");
   const piReview = item.type === "PI Objective" ? await readPiReviewMetadata(id, envelope.delivery_id, item, options) : undefined;
   const pi = piReview ? { ...piReview, can_review: piReview.review_outcomes.length > 0 && !sourceSessionPresent && !["done", "retired"].includes(item.status) } : undefined;
+  const preparation = pi && !sourceSessionPresent && !["done", "retired"].includes(item.status) &&
+    context.pi_objective_preparation !== undefined ? assertPiPreparation(context.pi_objective_preparation) : undefined;
+  if (preparation && preparation.updated_at !== item.updated_at) throw new Error("The preparation details are for a different objective revision.");
   const revision = `sha256:${createHash("sha256").update(JSON.stringify({
     item, open_descendant_count: summary.open_descendant_count, source_session_present: sourceSessionPresent, pi_review: pi,
     ...(item.type === "Feature" ? { completed_children: [...completedChildIds].sort((a, b) => a - b) } : {}),
@@ -82,7 +86,48 @@ export async function readItemCompletionContext(target: number, options: Options
     can_complete: item.status !== "done" && reasons.length === 0,
     blocking_reasons: reasons,
     ...(pi ? { pi_review: pi } : {}),
+    ...(preparation ? { pi_preparation: preparation } : {}),
   };
+}
+
+export async function submitPiPreparation(target: number, value: unknown, options: Options = {}) {
+  const body = completionObject(value);
+  if (Object.keys(body).length !== 3 || body.confirmed !== true || typeof body.expectedRevision !== "string") {
+    throw new DeliveryOosError("Review and confirm this objective preparation.", "delivery_pi_preparation_invalid", 400);
+  }
+  const draft = piPreparationDraft(body.draft, true);
+  const current = await readItemCompletionContext(target, { ...options, includeRecordedCompletion: true });
+  const preparation = current.pi_preparation;
+  if (!preparation || current.revision !== body.expectedRevision) {
+    throw new DeliveryOosError("The objective has changed. Read its current preparation details.", "delivery_pi_preparation_stale", 409);
+  }
+  if (JSON.stringify(piPreparationDraft(preparation)) === JSON.stringify(draft)) return current;
+  for (const field of ["assignee_login", "responsible_login"] as const) {
+    if (draft[field] !== preparation[field] && !preparation.people.some(person => person.login === draft[field])) {
+      throw new DeliveryOosError("Select an available person for this objective.", "delivery_pi_preparation_choice_invalid", 422);
+    }
+  }
+  if (draft.owner_repo !== preparation.owner_repo) await prepareCatalogRepositoryReadiness(draft.owner_repo, options);
+  const { outcome, why_this_pi, success_signal, ...metadata } = draft;
+  const config = resolveDeliveryOosConfig(options.env);
+  try {
+    await deliveryOosRequest(config, `/v1/delivery-work-items/${target}/update`, {
+      method: "POST", headers: { "x-oos-operator-id": config.operatorId },
+      body: JSON.stringify({ input: { ...metadata, pi_preparation: {
+        expected_updated_at: preparation.updated_at, outcome, why_this_pi, success_signal,
+      } } }),
+    }, options.fetchImpl, completionOosTimeoutMs);
+  } catch (error) {
+    if (error instanceof DeliveryOosError && error.status < 500 && ![408, 409, 429].includes(error.status)) throw error;
+    const observed = await readItemCompletionContext(target, { ...options, includeRecordedCompletion: true }).catch(() => null);
+    if (observed?.pi_preparation && JSON.stringify(piPreparationDraft(observed.pi_preparation)) === JSON.stringify(draft)) return observed;
+    throw error;
+  }
+  const observed = await readItemCompletionContext(target, { ...options, includeRecordedCompletion: true });
+  if (!observed.pi_preparation || JSON.stringify(piPreparationDraft(observed.pi_preparation)) !== JSON.stringify(draft)) {
+    throw new DeliveryOosError("Saving was acknowledged but the objective details could not be confirmed. Read the original objective.", "delivery_pi_preparation_unconfirmed", 502);
+  }
+  return observed;
 }
 
 async function readPiReviewMetadata(id: number, deliveryId: unknown, item: Record<string, unknown>, options: Options) {

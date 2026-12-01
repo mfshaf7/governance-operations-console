@@ -1,7 +1,8 @@
 import type { SourcePreviewAdapter } from "./source-preview-contract.ts";
 export const sourceEditorLimits = { fileBytes: 65536, readBytes: 262144, readFiles: 48, treePaths: 5000, operations: 64, changedBytes: 524288, wireBytes: 1048576 } as const;
-export const sourceSectionLimits = { textBytes: 16384, fileBytes: 4194304 } as const;
-export type SourcePatch = { offset_utf16: number; before: string };
+export const sourceSectionLimits = { textBytes: 16384, fileBytes: 4194304, sections: 16 } as const;
+export type SourcePatchSection = { offset_utf16: number; before: string; content: string };
+export type SourcePatch = Omit<SourcePatchSection, "content"> & { additional?: SourcePatchSection[] };
 export type SourceOperation = { action: "create" | "replace" | "delete" | "patch"; path: string; content: string | null; expected_digest: string | null; patch?: SourcePatch };
 export type OperatorDraftCommand = {
   schema_version: 1; command_id: string; execution_id: string; expected_revision: string;
@@ -88,24 +89,49 @@ function boundedInteger(value: unknown, min: number, max: number) {
 }
 export function assertSourceOperations(value: unknown, allowPatch = false): SourceOperation[] {
   if (!Array.isArray(value) || !value.length || value.length > sourceEditorLimits.operations) invalid();
+  let changedBytes = 0;
   const result = value.map(entry => {
     const row = sourceObject(entry);
     const hasPatch = Object.hasOwn(row, "patch");
     sourceExact(row, ["action", "path", "content", "expected_digest", ...(hasPatch ? ["patch"] : [])]);
     if (!["create", "replace", "delete", "patch"].includes(String(row.action)) || hasPatch !== (row.action === "patch")) invalid();
     const content = row.content === null ? null : sourceText(row.content), expected = row.expected_digest === null ? null : sourceDigest(row.expected_digest);
+    changedBytes += byteLength(content ?? "");
     if (row.action === "create" ? content === null || expected !== null : row.action === "delete" ? content !== null || expected === null : content === null || expected === null) invalid();
     let patch: SourcePatch | undefined;
     if (hasPatch) {
       if (!allowPatch || content === null) invalid();
-      const section = sourceObject(row.patch); sourceExact(section, ["offset_utf16", "before"]);
-      const before = sourceText(section.before);
-      if (before === content || byteLength(before) > sourceSectionLimits.textBytes || byteLength(content) > sourceSectionLimits.textBytes) invalid();
-      patch = { offset_utf16: boundedInteger(section.offset_utf16, 0, sourceSectionLimits.fileBytes), before };
+      const section = sourceObject(row.patch);
+      const hasAdditional = Object.hasOwn(section, "additional");
+      sourceExact(section, ["offset_utf16", "before", ...(hasAdditional ? ["additional"] : [])]);
+      let previous = -1;
+      let end = 0;
+      const readSection = (offset: unknown, original: unknown, replacement: string) => {
+        const before = sourceText(original);
+        const offset_utf16 = boundedInteger(offset, 0, sourceSectionLimits.fileBytes);
+        if (offset_utf16 < end || offset_utf16 <= previous || before === replacement ||
+            byteLength(before) > sourceSectionLimits.textBytes || byteLength(replacement) > sourceSectionLimits.textBytes) invalid();
+        changedBytes += byteLength(before);
+        end = offset_utf16 + before.length;
+        previous = offset_utf16;
+        return { offset_utf16, before };
+      };
+      patch = readSection(section.offset_utf16, section.before, content);
+      if (hasAdditional) {
+        if (!Array.isArray(section.additional) || !section.additional.length ||
+            section.additional.length >= sourceSectionLimits.sections) invalid();
+        patch.additional = section.additional.map(entry => {
+          const part = sourceObject(entry);
+          sourceExact(part, ["offset_utf16", "before", "content"]);
+          const content = sourceText(part.content);
+          changedBytes += byteLength(content);
+          return { ...readSection(part.offset_utf16, part.before, content), content };
+        });
+      }
     }
     return { action: row.action as SourceOperation["action"], path: sourcePath(row.path), content, expected_digest: expected, ...(patch ? { patch } : {}) };
   });
-  if (new Set(result.map(row => row.path)).size !== result.length || result.reduce((n, row) => n + byteLength(row.content ?? "") + byteLength(row.patch?.before ?? ""), 0) > sourceEditorLimits.changedBytes) invalid();
+  if (new Set(result.map(row => row.path)).size !== result.length || changedBytes > sourceEditorLimits.changedBytes) invalid();
   return result;
 }
 export function assertOperatorDraftCommand(value: unknown, allowPatch = false): OperatorDraftCommand {

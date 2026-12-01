@@ -228,4 +228,5 @@ export type DeliveryWorkSessionRecovery = {
   session_revision: string;
   reason: string;
 } & ({ mode: "archive-unmerged"; pull_request: null; source: { local_branch_head: string; worktree_head: string } } |
-  { mode?: "archive-merged-evidence"; pull_request: { url: string; head_commit: string; merge_commit: string } });
+  { mode?: "archive-merged-evidence"; pull_request: { url: string; head_commit: string; merge_commit: string } } |
+  { mode: "resume-reviewed-source"; pull_request: { url: string; head_commit: string; merge_commit: null } });
