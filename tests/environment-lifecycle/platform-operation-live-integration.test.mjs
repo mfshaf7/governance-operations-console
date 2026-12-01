@@ -323,6 +323,39 @@ test("the bootstrap authorization adapter sends only real owner/request selector
   await assert.rejects(prepareSourceAuthorization({ ...input, decision: { work_item_ref: "work-item-42" } }, { config }), /actual proposed owner/);
 });
 
+test("verification setup binds the active Inventory entry and only permits verification files", () => {
+  const preparation = bootstrapPreparation();
+  const subject = preparation.source_intent.subject;
+  subject.operation = "configure-verification";
+  subject.inventory_entry_ref = subject.intake_entry_ref;
+  subject.intake_entry_ref = null;
+  subject.allowed_paths = ["contracts/delivery-art-work-session/evidence-profile.json", "scripts/validate_owner.py"];
+  preparation.source_intent_digest = hash(preparation.source_intent);
+
+  const command = sourceCommand();
+  command.input.source_intent = preparation.source_intent;
+  const raw = sourceReceipt(command);
+  delete raw.receipt_digest;
+  raw.purpose = "trusted-owner-bootstrap";
+  const receipt = { ...raw, receipt_digest: hash(raw) };
+  assert.deepEqual(assertSourceOperationIntent(preparation.source_intent).subject, subject);
+  assert.deepEqual(assertSourceOperationReceipt(receipt).subject, subject);
+  assert.throws(() => assertSourceCredentialIntent(preparation.source_intent), /unauthorized/);
+
+  for (const changed of [
+    { intake_entry_ref: subject.inventory_entry_ref },
+    { inventory_entry_ref: { ...subject.inventory_entry_ref, id: "repo:other" } },
+    { operation: "bootstrap" },
+    { allowed_paths: ["README.md"] },
+    { allowed_paths: [".github/workflows/validate.yaml"], workflow_write: true, workflow_approval_ref: "operator:approval" },
+  ]) {
+    assert.throws(
+      () => assertSourceOperationIntent({ ...preparation.source_intent, subject: { ...subject, ...changed } }),
+      /unauthorized/,
+    );
+  }
+});
+
 test("Platform operation readback verifies marked bootstrap receipts and rejects relabeled ordinary scope", async () => {
   const bound = sourceCommand(); bound.input.source_intent = bootstrapPreparation(true).source_intent;
   const { intent_digest, approval, ...body } = bound;
