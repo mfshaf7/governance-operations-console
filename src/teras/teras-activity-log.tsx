@@ -32,6 +32,8 @@ export type TerasActivityLogFullView = {
 
 export type TerasActivityLogDialogProps = {
   actions?: ReactNode;
+  height?: "content" | "fill";
+  width?: "standard" | "large";
   closeLabel?: string;
   description?: ReactNode;
   facts?: TerasMetadataItem[];
@@ -87,22 +89,24 @@ function TerasActivityLogEntryView({
   );
 }
 
-function TerasActivityLogViewer({
+export function TerasActivityLogViewer({
   facts,
+  height,
   rows,
 }: {
   facts?: TerasMetadataItem[];
+  height: "content" | "fill";
   rows: TerasActivityLogEntry[];
 }) {
   return (
-    <div className={styles.activityLogDialogContent}>
+    <div className={styles.activityLogDialogContent} data-height={height}>
       {facts?.length ? (
         <TerasMetadataList
           className={styles.activityLogDialogFacts}
           items={facts}
         />
       ) : null}
-      <div
+      {rows.length ? <div
         className={cx(
           styles.activityLogBody,
           styles.activityLogBodyReadable,
@@ -116,7 +120,7 @@ function TerasActivityLogViewer({
             key={`${entry.marker}-${entry.timestamp}-${index}`}
           />
         ))}
-      </div>
+      </div> : <TerasEmptyState>No events to display.</TerasEmptyState>}
     </div>
   );
 }
@@ -126,16 +130,18 @@ export function TerasActivityLogDialog({
   closeLabel = "Close full log",
   description,
   facts,
+  height = "fill",
   kicker,
   onClose,
   open,
   rows,
   title,
+  width = "large",
 }: TerasActivityLogDialogProps) {
   return (
     <TerasDialog
-      contentOverflow="hidden"
-      height="fill"
+      contentOverflow={height === "fill" ? "hidden" : "auto"}
+      height={height}
       actions={actions}
       closeLabel={closeLabel}
       description={description}
@@ -143,9 +149,9 @@ export function TerasActivityLogDialog({
       onClose={onClose}
       open={open}
       title={title}
-      width="large"
+      width={width}
     >
-      <TerasActivityLogViewer facts={facts} rows={rows} />
+      <TerasActivityLogViewer facts={facts} height={height} rows={rows} />
     </TerasDialog>
   );
 }

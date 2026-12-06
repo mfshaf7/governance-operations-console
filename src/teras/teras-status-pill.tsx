@@ -34,7 +34,7 @@ export function TerasStatusPill({
   accentRgb?: string;
   children: ReactNode;
   className?: string;
-  size?: "compact" | "default";
+  size?: "compact" | "count" | "default";
   style?: CSSProperties;
   tone?: TerasTone;
   wrap?: "nowrap";

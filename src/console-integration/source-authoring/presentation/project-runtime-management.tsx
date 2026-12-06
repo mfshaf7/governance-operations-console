@@ -31,7 +31,14 @@ export function ProjectRuntimeManagement({ endpoint, projectLabel, draft, histor
     title="Manage project runtime" description="Review the setup, what is running and the results for your saved source."
     onClose={onClose}>
     <TerasFieldStack spacing="normal">
-      <TerasSegmentedControl ariaLabel="Project runtime view" options={tabs} value={tab} onValueChange={setTab} />
+      <TerasSegmentedControl
+        ariaLabel="Project runtime view"
+        layout="fill"
+        size="large"
+        options={tabs}
+        value={tab}
+        onValueChange={setTab}
+      />
       {runtime.original || runtime.actionError || runtime.notice ? <OriginalAction runtime={runtime} /> : null}
       {tab === "overview" ? <RuntimeOverview runtime={runtime} endpoint={endpoint} projectLabel={projectLabel} draft={draft} /> : null}
       {tab === "instances" ? <ProjectRuntimeInstances endpoint={endpoint} /> : null}

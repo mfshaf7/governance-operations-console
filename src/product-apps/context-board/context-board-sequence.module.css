@@ -22,12 +22,13 @@
 .sequenceToolbar {
   container: sequence-toolbar / inline-size;
 }
-.sequenceIconAction[data-size="table-compact"] { min-inline-size: 2rem; padding-inline: .4rem; font-size: .85rem; }
 .sequenceLegend { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .85rem; margin: 0; padding: 0; list-style: none; }
 .sequenceLegend li { display: flex; align-items: center; gap: .35rem; }
 @container sequence-toolbar (width < 27rem) {
-  .sequenceToolbar > [aria-label="Diagram controls"] { gap: .28rem; }
-  .sequenceIconAction[data-size="table-compact"] { min-inline-size: 1.85rem; }
+  .sequenceToolbar > [aria-label="Diagram controls"] {
+    --teras-compact-icon-min-inline-size: 1.85rem;
+    gap: .28rem;
+  }
   .sequenceViewerSuffix { display: none; }
 }
 .sequenceArrow { stroke-width: 1.5; fill: none; }
@@ -36,5 +37,6 @@
 .sequenceNode[data-dim="true"]:is(:hover, :focus-visible) { opacity: 1; }
 .sequenceDivider { stroke: #8996a5; stroke-dasharray: 5 5; }
 .sequenceDividerLabel { fill: #dddfe2; font-size: 11px; font-weight: 700; }
-.workspace[data-fit="embedded"] .sequenceCanvas { max-height: clamp(12.5rem, 32vh, 19rem); }
+.workspace[data-fit="embedded"] { grid-auto-rows: minmax(0, 1fr); align-content: stretch; }
+.workspace[data-fit="embedded"] .sequenceCanvas { max-height: none; }
 .workspace[data-fit="embedded"] .sequenceCanvas svg { margin-inline: auto; }

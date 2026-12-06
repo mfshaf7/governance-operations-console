@@ -16,10 +16,11 @@ import { TerasPanel } from "./teras-panel";
 import { TerasStatusPill } from "./teras-status-pill";
 import type { TerasTone } from "./teras-types";
 import { cx } from "./teras-utils";
-import { TerasActionButton, TerasActionRow } from "./teras-action";
+import { TerasActionButton } from "./teras-action";
 import { TerasTechnicalDetails } from "./teras-technical-details";
 import { TerasNewConversationButton } from "./teras-new-conversation-button";
 import { TerasAdvisorStatusBar, type TerasAdvisorConnection } from "./teras-advisor-status-bar";
+import { TerasConversationRecovery, type TerasConversationHistoryActions } from "./teras-conversation-recovery";
 
 type TerasAdvisorPromptConfig = {
   ariaLabel: string;
@@ -40,9 +41,11 @@ export function TerasAdvisorPanel({
   fill = false,
   fit,
   footer,
+  headerActions,
   onToggleCollapsed,
   prompt,
   profileLabel,
+  statusActions,
   statusLabel,
   statusTitle,
   statusTone = "ok",
@@ -59,16 +62,19 @@ export function TerasAdvisorPanel({
     cancelLabel?: string;
     notice: string | null; evidenceLabel: string | null;
     supportingContext?: { label: string; choices: Array<{ id: string; label: string; selected: boolean }>; onToggle: (id: string) => void };
-    history?: { transcript: Array<{ id: string; role: "operator" | "advisor"; text: string }>; status: string;
-      hasEarlier: boolean; onShowEarlier: () => void; onNew: () => void | boolean | Promise<void | boolean>; onRetrySave: () => void;
-      saveError: boolean; conflict: boolean; onUseServer: () => void; onKeepLocal: () => void;
-      ready: boolean; draftPrompt: string; onDraftPromptChange: (value: string) => void; onUseCurrentContext: () => void };
+    history?: TerasConversationHistoryActions & {
+      transcript: Array<{ id: string; role: "operator" | "advisor"; text: string }>;
+      status: string; onNew: () => void | boolean | Promise<void | boolean>;
+      draftPrompt: string; onDraftPromptChange: (value: string) => void;
+    };
   };
   fill?: boolean;
   footer?: ReactNode;
+  headerActions?: ReactNode;
   onToggleCollapsed?: () => void;
   prompt?: TerasAdvisorPromptConfig;
   profileLabel: string;
+  statusActions?: ReactNode;
   statusLabel: string;
   statusTitle?: string;
   statusTone?: TerasTone;
@@ -78,12 +84,10 @@ export function TerasAdvisorPanel({
     text: string;
   }>;
 }) {
-  const visibleTranscript = draftControls?.history?.transcript ?? transcript;
-  const hasHistoryActions = Boolean(draftControls?.history && (
-    draftControls.history.hasEarlier || draftControls.history.saveError || draftControls.history.conflict
-  ));
+  const history = draftControls?.history;
+  const visibleTranscript = history?.transcript ?? transcript;
   const hasFooterSupport = Boolean(draftControls && (
-    draftControls.notice || draftControls.evidenceLabel || draftControls.canUndo || hasHistoryActions
+    draftControls.notice || draftControls.evidenceLabel || draftControls.canUndo
   ));
   useEffect(() => {
     if (draftControls?.history?.ready && draftControls.history.draftPrompt && prompt && !prompt.value && !prompt.disabled && !prompt.readOnly)
@@ -125,6 +129,7 @@ export function TerasAdvisorPanel({
           <span title={statusTitle}>
             <TerasStatusPill tone={statusTone}>{statusLabel}</TerasStatusPill>
           </span>
+          {headerActions}
           {onToggleCollapsed ? (
             <button
               aria-expanded={!collapsed}
@@ -149,11 +154,16 @@ export function TerasAdvisorPanel({
           data-has-prompt={prompt ? "true" : "false"}
         >
           <TerasAdvisorStatusBar connection={draftControls?.connection}
-            actions={draftControls?.history ? <TerasNewConversationButton
-              disabled={draftControls.busy || !draftControls.history.ready}
-              onClick={async () => { if (await draftControls.history!.onNew() !== false) prompt?.onChange(""); }} /> : undefined}
-            conversationStatus={draftControls?.history?.status ?? "Conversation not selected"} />
-          <div aria-live="polite" className={styles.advisorTerminalTranscript}>
+            actions={history || statusActions ? <>
+              {statusActions}
+              {history ? <>
+                <TerasConversationRecovery history={history} disabled={draftControls?.busy} />
+                <TerasNewConversationButton disabled={draftControls?.busy || !history.ready}
+                  onClick={async () => { if (await history.onNew() !== false) prompt?.onChange(""); }} />
+              </> : null}
+            </> : undefined}
+            conversationStatus={history?.status ?? "Conversation not selected"} />
+          <div role="log" aria-label="Advisor messages" tabIndex={0} className={styles.advisorTerminalTranscript}>
             {draftControls?.supportingContext?.choices.length ? <TerasTechnicalDetails summary={`${draftControls.supportingContext.label} · ${draftControls.supportingContext.choices.filter(choice => choice.selected).length} included`}
               items={draftControls.supportingContext.choices.map(choice => ({ label: choice.label, value: <label><input type="checkbox" aria-label={`Use ${choice.label} as read-only context`} checked={choice.selected} disabled={draftControls.busy} onChange={() => draftControls.supportingContext!.onToggle(choice.id)} /> Read only</label> }))} /> : null}
             {visibleTranscript.map((line) => (
@@ -230,14 +240,6 @@ export function TerasAdvisorPanel({
             {draftControls.canUndo ? <TerasActionButton size="table-compact" disabled={draftControls.busy} onClick={draftControls.onUndo} emphasis="secondary">Undo advisor edit</TerasActionButton> : null}
           </div> : null}
           {draftControls.evidenceLabel ? <small>{draftControls.evidenceLabel}</small> : null}
-          {hasHistoryActions ? <TerasActionRow spacing="compact">
-            {draftControls.history ? <>
-              {draftControls.history.hasEarlier ? <TerasActionButton emphasis="secondary" onClick={draftControls.history.onShowEarlier}>Earlier messages</TerasActionButton> : null}
-              {draftControls.history.saveError && !draftControls.history.conflict ? <TerasActionButton disabled={draftControls.busy} emphasis="secondary" onClick={draftControls.history.onRetrySave}>Retry conversation save</TerasActionButton> : null}
-              {!draftControls.history.ready && draftControls.history.saveError ? <TerasActionButton emphasis="secondary" onClick={draftControls.history.onUseCurrentContext}>Use current context only</TerasActionButton> : null}
-              {draftControls.history.conflict ? <><TerasActionButton disabled={draftControls.busy} emphasis="secondary" onClick={draftControls.history.onUseServer}>Use server conversation</TerasActionButton><TerasActionButton disabled={draftControls.busy} emphasis="secondary" onClick={draftControls.history.onKeepLocal}>Keep browser conversation</TerasActionButton></> : null}
-            </> : null}
-          </TerasActionRow> : null}
         </div>
       )}
     </TerasPanel>

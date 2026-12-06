@@ -6,9 +6,12 @@ const base = process.env.CONSOLE_TEST_BASE_URL ?? "http://127.0.0.1:3320";
 test.setTimeout(120_000);
 test.use({ actionTimeout: 15_000, navigationTimeout: 60_000, viewport: { width: 1600, height: 1050 } });
 test.beforeEach(async ({ page }) => {
+ await page.route("**/api/saved-work/advisor-conversation/**", route =>
+  route.fulfill({ json: { mode: "disconnected-preview" } }));
  for (const [source, path] of Object.entries(agentContextSources)) {
   const exactPathWithQuery = new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:\\?.*)?$');
-  await page.route(exactPathWithQuery, route => route.fulfill({ json: source === "repositories" ? { ...bodies[source], schema_version: 1, next_cursor: null }
+  await page.route(exactPathWithQuery, route => route.fulfill({ json: source === "lifecycle" ? { ...bodies.lifecycle, status: "current", error: null, observedAt: new Date().toISOString() }
+    : source === "repositories" ? { ...bodies[source], schema_version: 1, next_cursor: null }
     : source === "proposals" ? {mode:"live",status:"current",observedAt:new Date().toISOString(),records:[{...proposalCompletionRecord({status:"captured",body:"PRIVATE BODY MUST NOT ENTER MODEL"}),summaryOnly:true}],
       page:{source_total:1,selector:{query:"",status:"all",ingress:"all"},next_cursor:null}}
     : bodies[source] }));
@@ -30,7 +33,7 @@ test.beforeEach(async ({ page }) => {
  await page.keyboard.press("Escape");
  // A real state transition proves interaction before navigation.
  await page.getByRole("button", { name: "Inspect context", exact: true }).first().click();
- await expect(page.getByRole("dialog", { name: "Context Candidate", exact: true })).toBeVisible();
+ await expect(page.getByRole("dialog", { name: "Inspect context", exact: true })).toBeVisible();
  await page.keyboard.press("Escape");
 });
 const dockFor = page => page.locator('[data-agent-console-dock][aria-label="Docking Agent"]');
@@ -88,6 +91,145 @@ for (const [title, id] of [["Dev Integration", "dev-integration"], ["Governed Re
   await expect(dock.getByRole("button", { name: "Floating agent context mode", exact: true })).toContainText("Workspace");
  });
 }
+
+test("Docking Agent keeps history recovery out of the transcript and retains unsent input", async ({ page }) => {
+ let recovered = false;
+ await page.route("**/api/saved-work/advisor-conversation/**", route => recovered
+  ? route.fulfill({ json: { mode: "disconnected-preview" } })
+  : route.fulfill({ status: 503, json: { error: "Conversation history unavailable." } }));
+ await navigate(page, "Dev Integration");
+ const dock = dockFor(page);
+ await dock.getByRole("button", { name: "Expand agent interaction console", exact: true }).click();
+ await page.setViewportSize({ width: 1280, height: 720 });
+ const contextCheck = dock.getByRole("img", { name: "Context check", exact: true });
+ const checkTip = dock.getByRole("tooltip");
+ await expect(checkTip).toBeHidden();
+ await contextCheck.hover();
+ await expect(checkTip).toHaveText("Context is checked for sensitive content and size before sending.");
+ await page.mouse.move(0, 0);
+ await expect(checkTip).toBeHidden();
+ await dock.getByRole("button", { name: "Compact agent interaction console", exact: true }).focus();
+ await page.keyboard.press("Tab");
+ await expect(contextCheck).toBeFocused();
+ await expect(checkTip).toBeVisible();
+ const prompt = dock.getByRole("textbox", { name: "Agent terminal command input", exact: true });
+ await prompt.fill("Keep my unsent follow-up");
+ const recovery = dock.getByRole("button", { name: "Conversation recovery options" });
+ const dialog = page.getByRole("dialog", { name: "Conversation history unavailable", exact: true });
+ const retry = dialog.getByRole("button", { name: "Retry loading history", exact: true });
+ const newConversation = dock.getByRole("button", { name: "New conversation", exact: true });
+ await expect(recovery).toHaveAttribute("aria-haspopup", "dialog");
+ await expect(dialog).toBeHidden();
+ const recoveryBox = await recovery.boundingBox();
+ const newConversationBox = await newConversation.boundingBox();
+ expect(recoveryBox.x + recoveryBox.width).toBeLessThan(newConversationBox.x);
+ const transcript = dock.getByRole("log", { name: "Agent messages" });
+ const messageHeight = await transcript.evaluate(region => region.clientHeight);
+ await recovery.press("Enter");
+ await expect(dialog).toBeVisible();
+ await expect(retry).toBeInViewport({ ratio: 1 });
+ await page.keyboard.press("Escape");
+ await expect(dialog).toBeHidden();
+ await expect(recovery).toBeFocused();
+ expect(await transcript.evaluate(region => region.clientHeight)).toBe(messageHeight);
+ await expect(prompt).toBeInViewport({ ratio: 1 });
+ await recovery.click();
+ recovered = true;
+ await retry.click();
+ await expect(dialog).toBeHidden();
+ await expect(recovery).toBeHidden();
+ await expect(prompt).toHaveValue("Keep my unsent follow-up");
+});
+
+test("Docking Agent prioritizes replies and lets the operator reopen context on short desktops", async ({ page }) => {
+ const reply = [
+  "The current runtime is ready. Start by opening the project profile and checking that it points to the revision you want to test.",
+  "Then run the application and open its preview. Check that the main screen loads and try the action you changed.",
+  "If a check fails, open the runtime logs and use the failing step to guide the next change.",
+ ].join("\n\n");
+ await page.route("**/api/agent-interaction*", route => {
+  if (route.request().method() !== "POST") return route.fallback();
+  return route.fulfill({ body: reply, headers: {
+   "Content-Type": "text/plain", "X-Agent-Context-Admitted": "true", "X-Agent-Context-Artifact": "sha256:" + "a".repeat(64),
+   "X-Agent-CGG-Receipt": "synthetic:cgg-receipt", "X-Agent-Invocation": "synthetic:invocation", "X-Agent-Receipt": "synthetic:receipt",
+   "X-Agent-Receipt-Digest": "sha256:" + "b".repeat(64), "X-Agent-Session": "synthetic:session",
+  } });
+ });
+ await navigate(page, "Dev Integration");
+ const dock = dockFor(page);
+ await dock.getByRole("button", { name: "Expand agent interaction console", exact: true }).click();
+ const prompt = dock.getByRole("textbox", { name: "Agent terminal command input", exact: true });
+ const transcript = dock.getByRole("log", { name: "Agent messages" });
+ const run = dock.getByRole("button", { name: "Run agent command" });
+ const contextDetails = dock.getByRole("button", { name: "Context details", exact: true });
+ const summary = dock.locator(".model-dock-context-summary");
+ await expect(contextDetails).toBeHidden();
+ await expect(summary).toBeVisible();
+
+ await page.setViewportSize({ width: 1280, height: 720 });
+ await prompt.fill("What should I check in my local project?");
+ await run.click();
+ await expect(transcript).toContainText("use the failing step to guide the next change");
+ const draft = "Show me where to find those logs.";
+ await prompt.fill(draft);
+ for (const viewport of [{ width: 1280, height: 720 }, { width: 1200, height: 600 }]) {
+  await page.setViewportSize(viewport);
+  await expect(dock.locator(".model-dock-context-title")).toHaveText("Dev Integration");
+  await expect(contextDetails).toHaveAttribute("aria-expanded", "false");
+  await expect(summary).toBeHidden();
+  await expect(prompt).toBeInViewport({ ratio: 1 });
+  await expect(run).toBeInViewport({ ratio: 1 });
+  const compactHeight = await transcript.evaluate(log => log.clientHeight);
+  expect(compactHeight).toBeGreaterThanOrEqual(185);
+  const response = transcript.locator(".terminal-entry-agent pre").last();
+  expect((await response.boundingBox()).width).toBeGreaterThan((await transcript.boundingBox()).width * 0.9);
+  await transcript.press("Home");
+  await expect.poll(() => transcript.evaluate(log => log.scrollTop)).toBe(0);
+  await transcript.press("End");
+  await expect.poll(() => transcript.evaluate(log => log.scrollTop)).toBeGreaterThan(0);
+  await contextDetails.press("Enter");
+  await expect(summary).toBeVisible();
+  await expect(contextDetails).toHaveAttribute("aria-expanded", "true");
+  expect(await transcript.evaluate(log => log.clientHeight)).toBeLessThan(compactHeight);
+  await contextDetails.press("Enter");
+  await expect(summary).toBeHidden();
+  await expect(prompt).toHaveValue(draft);
+  await expect(transcript).toContainText("The current runtime is ready.");
+ }
+});
+
+test("expanded Agent Console can continue temporarily without restoring or overwriting history", async ({ page }) => {
+ let conversationWrites = 0;
+ let modelRequests = 0;
+ await page.route("**/api/saved-work/advisor-conversation/**", route => {
+  if (route.request().method() !== "GET") conversationWrites++;
+  return route.fulfill({ status: 503, json: { error: "Conversation history unavailable." } });
+ });
+ await page.route("**/api/agent-interaction*", route => {
+  if (route.request().method() === "POST") modelRequests++;
+  return route.fallback();
+ });
+ await page.reload();
+ const agent = page.locator('[data-agent-console-dock][aria-label="Agent Console"]');
+ await agent.getByRole("button", { name: "Expand agent interaction console", exact: true }).click();
+ const expanded = page.getByRole("dialog", { name: "Agent Console", exact: true });
+ await expect(expanded).toBeVisible();
+ const prompt = agent.getByRole("textbox", { name: "Agent terminal command input", exact: true });
+ await prompt.fill("Keep my current draft");
+ const run = agent.getByRole("button", { name: "Run agent command" });
+ await expect(run).toBeDisabled();
+ await agent.getByRole("button", { name: "Conversation recovery options" }).click();
+ const dialog = page.getByRole("dialog", { name: "Conversation history unavailable", exact: true });
+ await expect(dialog).toContainText("Temporary messages aren’t saved to the server.");
+ await dialog.getByRole("button", { name: "Continue without history", exact: true }).click();
+ await expect(dialog).toBeHidden();
+ await expect(expanded).toBeVisible();
+ await expect(run).toBeEnabled();
+ await expect(prompt).toHaveValue("Keep my current draft");
+ await expect(agent.getByRole("status", { name: "Conversation save status" })).toContainText("conversation is not server-saved");
+ expect(conversationWrites).toBe(0);
+ expect(modelRequests).toBe(0);
+});
 
 test("a nested profile dialog hides the Agent and preserves prompt and native focus", async ({ page }) => {
  await page.route(/\/api\/environment-operations(?:\?.*)?$/, route => route.fulfill({ json: { mode: "disconnected-preview", status: "current", catalog: null, operations: [], observedAt: new Date().toISOString(), error: null } }));
@@ -152,3 +294,38 @@ test("open-and-run commits the new mode and nonce before submitting its matching
  expect(request.context.mode).toBe("workspace"); expect(request.context.candidate.scope).toBe("workspace");
  expect(request.session.nonce).not.toBe(closed.session.nonce);
 });
+
+for (const label of ["Agent Console", "Docking Agent"]) {
+ test(`${label} protects an unsent message when starting a new conversation`, async ({ page }) => {
+  let resetCalls = 0;
+  let rejectReset = true;
+  await page.route("**/api/agent-interaction", route => {
+   if (route.request().method() !== "DELETE") return route.fallback();
+   resetCalls++;
+   return route.fulfill({
+    status: rejectReset ? 503 : 200,
+    json: rejectReset ? { error: "Test session could not be closed" } : { closed: true },
+   });
+  });
+  const agent = page.getByRole("region", { name: label, exact: true });
+  const start = agent.getByRole("button", { name: "New conversation", exact: true });
+  const input = agent.getByRole("textbox", { name: "Agent terminal command input", exact: true });
+  const guard = page.getByRole("alertdialog", { name: "Start a new conversation?", exact: true });
+  await expect(start).toBeEnabled();
+  await input.fill("Unsent message");
+  await start.click();
+  await guard.getByRole("button", { name: "Keep editing", exact: true }).click();
+  await expect(input).toHaveValue("Unsent message");
+  expect(resetCalls).toBe(0);
+  await start.click();
+  await guard.getByRole("button", { name: "Start new", exact: true }).click();
+  await expect(guard).toBeHidden();
+  await expect(input).toHaveValue("Unsent message");
+  await expect(agent).toContainText("Test session could not be closed");
+  rejectReset = false;
+  await start.click();
+  await guard.getByRole("button", { name: "Start new", exact: true }).click();
+  await expect(input).toHaveValue("");
+  expect(resetCalls).toBe(2);
+ });
+}

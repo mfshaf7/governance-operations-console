@@ -52,38 +52,6 @@
   transition: opacity 160ms ease;
 }
 
-.buildTreeTreeToggleAll {
-  min-width: 4.15rem;
-  border: 1px solid rgba(245, 239, 226, 0.12);
-  border-radius: 0.52rem;
-  padding: 0.24rem 0.42rem;
-  color: rgba(245, 239, 226, 0.48);
-  background:
-    linear-gradient(180deg, rgba(255, 247, 231, 0.018), rgba(255, 255, 255, 0.006)),
-    rgba(0, 0, 0, 0.18);
-  font-size: 0.5rem;
-  font-weight: 900;
-  letter-spacing: 0.1em;
-  line-height: 1;
-  text-transform: uppercase;
-  transition:
-    border-color 160ms ease,
-    background 160ms ease,
-    color 160ms ease,
-    box-shadow 160ms ease;
-}
-
-.buildTreeTreeToggleAll:hover,
-.buildTreeTreeToggleAll:focus-visible {
-  border-color: rgba(255, 193, 90, 0.26);
-  color: rgba(255, 218, 148, 0.76);
-  background:
-    linear-gradient(180deg, rgba(255, 193, 90, 0.055), rgba(255, 193, 90, 0.018)),
-    rgba(0, 0, 0, 0.24);
-  box-shadow: 0 0 10px rgba(255, 193, 90, 0.055);
-  outline: none;
-}
-
 .buildTreeStructuredTreeBranch {
   position: relative;
   display: grid;

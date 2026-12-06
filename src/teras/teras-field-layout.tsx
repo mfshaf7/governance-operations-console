@@ -18,6 +18,7 @@ export type TerasFieldGridProps = HTMLAttributes<HTMLDivElement> & {
 export type TerasFieldStackProps = HTMLAttributes<HTMLDivElement> & {
   children: ReactNode;
   fill?: TerasFieldStackFill;
+  minimumHeight?: "editor";
   overflow?: "auto";
   spacing?: TerasLayoutSpacing;
 };
@@ -48,6 +49,7 @@ export function TerasFieldStack({
   children,
   className,
   fill,
+  minimumHeight,
   overflow,
   spacing = "normal",
   ...props
@@ -57,6 +59,7 @@ export function TerasFieldStack({
       {...props}
       className={cx(styles.terasFieldStack, className)}
       data-fill={fill ?? "none"}
+      data-minimum-height={minimumHeight}
       data-overflow={overflow}
       data-spacing={spacing}
       data-teras-field-stack="true"

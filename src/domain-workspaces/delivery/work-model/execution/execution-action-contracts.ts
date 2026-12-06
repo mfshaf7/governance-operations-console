@@ -40,6 +40,7 @@ export type ExecutionActionReceipt = {
   actionType: DeliveryAvailableAction["action_type"];
   appliedIntent: DeliveryApplyIntent;
   authority: string;
+  blockerClearedTo?: "ready" | "in-progress";
   category: string;
   commandName: `delivery.execution.${DeliveryAvailableAction["action_type"]}`;
   packageId: string;

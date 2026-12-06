@@ -1,11 +1,11 @@
 "use client";
 
 import { LogOut, ShieldCheck, UserRound } from "lucide-react";
+import { TerasMetadataList } from "@/teras";
 
 import {
   ConsoleSurfaceButton,
   ConsoleSurfaceChecklist,
-  ConsoleSurfaceMetadataList,
   ConsoleSurfacePanel,
   ConsoleSurfaceTwoZone,
 } from "../../console-surface-controls";
@@ -71,7 +71,7 @@ export function OperatorAccountSecurityView({
       }
       support={
         <ConsoleSurfacePanel
-          description="Session commands require source-issued session authority."
+          description="Shows the session currently recognized by this installation."
           footer={
             <>
               <ConsoleSurfaceButton
@@ -94,15 +94,11 @@ export function OperatorAccountSecurityView({
           kicker="Session"
           title="Current session"
         >
-          <ConsoleSurfaceMetadataList
+          <TerasMetadataList columns={1} wrap
             items={[
               {
                 label: "Mode",
                 value: identity.sessionModeLabel,
-              },
-              {
-                label: "Session reference",
-                value: account.identity.session.reference || "Not issued",
               },
               {
                 label: "Authenticated at",
@@ -111,6 +107,10 @@ export function OperatorAccountSecurityView({
               {
                 label: "Expires at",
                 value: identity.expiresAtLabel,
+              },
+              {
+                label: "Session reference",
+                value: account.identity.session.reference || "Not issued",
               },
             ]}
           />

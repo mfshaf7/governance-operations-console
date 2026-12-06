@@ -163,6 +163,14 @@
   letter-spacing: 0.07em;
 }
 
+.statusPill[data-size="count"] {
+  min-width: 4.1rem;
+  min-height: 1.02rem;
+  padding: 0.12rem 0.36rem;
+  font-size: 0.42rem;
+  letter-spacing: 0.06em;
+}
+
 .toneInfo {
   border-color: rgba(139, 181, 255, 0.34);
   background: rgba(139, 181, 255, 0.12);
@@ -354,12 +362,17 @@
     transform 160ms ease;
 }
 
-.actionButton[data-size="table-compact"] {
+.actionButton[data-size="table-compact"],
+.actionButton[data-size="icon-compact"] {
   flex: 0 0 auto;
   min-height: 2rem;
   padding: 0.44rem 0.62rem;
   font-size: 0.56rem;
   letter-spacing: 0.08em;
+}
+
+.actionButton[data-size="icon-compact"] {
+  min-inline-size: var(--teras-compact-icon-min-inline-size, 2rem);
 }
 
 .actionButton:hover:not(:disabled),
@@ -600,6 +613,15 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
 }
 
+.terasSubjectCard[data-treatment="accent"] {
+  border-color: rgba(255, 193, 90, 0.18);
+  border-radius: 0.96rem;
+  padding: 0.72rem 0.82rem;
+  background:
+    linear-gradient(180deg, rgba(255, 193, 90, 0.055), rgba(255, 255, 255, 0.012)),
+    rgba(0, 0, 0, 0.2);
+}
+
 .terasSubjectCard > span,
 .terasSubjectCard > strong,
 .terasSubjectCard > p {
@@ -652,6 +674,19 @@
   color: rgba(245, 239, 226, 0.58);
   font-size: 0.64rem;
   line-height: 1.38;
+}
+
+.terasSubjectCard[data-treatment="accent"] > span {
+  font-size: 0.56rem;
+}
+
+.terasSubjectCard[data-treatment="accent"] > strong {
+  font-size: 0.86rem;
+  line-height: 1.24;
+}
+
+.terasSubjectCard[data-treatment="accent"] > p {
+  font-size: 0.68rem;
 }
 
 .terasSubjectCard > div {
@@ -1542,14 +1577,13 @@
 
 .advisorStatusLine[data-has-actions="true"] { min-height: 23px; }
 .advisorStatusActions {
-  position: relative;
-  flex: 0 0 32px;
-  align-self: stretch;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.35rem;
 }
-.advisorStatusActions > button[data-size="table-compact"] {
-  position: absolute;
-  top: -2px;
-  right: 0;
+.advisorStatusActions:has(> [data-teras-new-conversation]:only-child) { height: 23px; }
+.advisorStatusActions > [data-teras-new-conversation] {
   width: 32px;
   height: 28px;
   min-height: 28px;
@@ -2174,6 +2208,60 @@
   border-radius: 0.82rem;
 }
 
+.terasDialogMetadataCompact {
+  border-radius: 0.8rem;
+  padding-inline: 0.62rem;
+}
+
+.terasDialogMetadataCompact[data-surface="soft"] {
+  border-color: rgba(245, 239, 226, 0.1);
+  background: rgba(245, 239, 226, 0.028);
+}
+
+.terasDialogMetadataCompact table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.terasDialogMetadataCompact :is(th, td) {
+  padding-block: 0.42rem;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.terasDialogMetadataCompact tr + tr > * {
+  border-top: 1px solid rgba(245, 239, 226, 0.08);
+}
+
+.terasDialogMetadataCompact th {
+  width: 33%;
+  padding-inline-end: 0.68rem;
+  color: var(--teras-inner-title-muted, rgba(255, 218, 148, 0.74));
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.42;
+  text-align: start;
+  text-transform: uppercase;
+}
+
+.terasDialogMetadataCompact .recordCellTitle {
+  font-size: 0.72rem;
+  font-weight: 540;
+  line-height: 1.42;
+}
+
+.terasDialogMetadataCompact[data-surface="soft"] .recordCellTitle {
+  color: rgba(245, 239, 226, 0.8);
+}
+
+.terasWorkReference {
+  color: var(--teras-readout-accent, var(--amber));
+  white-space: nowrap;
+}
+
 .recordTableShell[data-profile="inventory"] .recordTable {
   min-width: 64rem;
 }
@@ -2495,14 +2583,35 @@
   grid-template-rows: auto minmax(0, 1fr);
 }
 
+.terasNoteField[data-fill="true"][data-label-visibility="hidden"]:not(:has(> .terasNoteFieldHeading)) {
+  grid-template-rows: minmax(0, 1fr);
+}
+
 .terasNoteField[data-density="compact"] {
   gap: 0.28rem;
 }
 
 .terasNoteField[data-density="compact"] > span,
-.terasNoteField[data-density="compact"] > label {
+.terasNoteField[data-density="compact"] > label,
+.terasNoteField[data-density="compact"] .terasNoteFieldHeading > :first-child {
   font-size: 0.52rem;
   letter-spacing: 0.11em;
+}
+
+.terasNoteFieldHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.terasNoteFieldHeading > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.terasNoteFieldHeading > :last-child {
+  flex-shrink: 0;
 }
 
 .terasNoteFieldInputFrame {
@@ -2725,6 +2834,12 @@
 
 .terasReadoutFieldBox > :last-child {
   margin-bottom: 0;
+}
+
+.terasReadoutFieldLiteral {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .terasMediaSnapshot {
@@ -3584,8 +3699,12 @@
     opacity 160ms ease;
 }
 
-.terasSelectableRow[data-has-status="false"] {
+.terasSelectableRow[data-has-status="false"]:not([data-has-chevron]) {
   grid-template-columns: minmax(0, 1fr);
+}
+
+.terasSelectableRow[data-has-chevron][data-has-status="true"] {
+  grid-template-columns: minmax(0, 1fr) auto auto;
 }
 
 .terasSelectableRow::before {
@@ -3703,6 +3822,18 @@
   text-overflow: ellipsis;
   text-transform: uppercase;
   white-space: nowrap;
+}
+
+.terasSelectableRowChevron {
+  justify-self: end;
+  margin-inline: 0.25rem;
+  color: rgba(var(--teras-selectable-row-rgb), 0.88);
+  filter: drop-shadow(0 0 3px rgba(var(--teras-selectable-row-rgb), 0.65));
+}
+
+.terasSelectableRow:is(:hover, :focus-visible) .terasSelectableRowChevron {
+  color: rgb(var(--teras-selectable-row-rgb));
+  filter: drop-shadow(0 0 4px rgba(var(--teras-selectable-row-rgb), 0.9));
 }
 
 .terasSurfaceSummaryHeader {
@@ -4903,6 +5034,10 @@
   min-height: 17rem;
 }
 
+.terasPanelStack[data-scroll="true"] > .advisorPanelFill .advisorTerminalTranscript {
+  contain: size;
+}
+
 .terasPanelStack[data-bounded="first"] > :first-child,
 .terasPanelStack[data-bounded="middle"] > :nth-child(2),
 .terasPanelStack[data-bounded="last"] > :last-child {
@@ -5472,6 +5607,10 @@
   gap: 0.58rem;
 }
 
+.terasFieldStack[data-minimum-height="editor"] {
+  min-height: clamp(24rem, 48vh, 34rem);
+}
+
 .terasFieldStack[data-overflow="auto"] {
   overflow: auto;
   grid-auto-rows: max-content;
@@ -5654,12 +5793,19 @@
 }
 
 @media (max-width: 1180px) {
-  .terasZoneLayout,
+  .terasZoneLayout[data-variant="main-aside"],
   .terasDetailGrid {
     grid-template-columns: 1fr;
     overflow: auto;
   }
 
+  .terasZoneLayout[data-variant="main-aside"] {
+    grid-auto-rows: max-content;
+  }
+
+  .terasZoneLayout[data-variant="main-aside"] > .terasZone {
+    height: auto;
+  }
 }
 
 @media (max-width: 1120px) {
@@ -6017,8 +6163,9 @@
   --teras-action-choice-min-height: 0;
 }
 
-.terasNoteField span,
+.terasNoteField > span:not(.terasNoteFieldHeading),
 .terasNoteField > label,
+.terasNoteFieldHeading > :first-child,
 .terasReadoutField > span,
 .terasSelectField > span,
 .terasTextField > span {
@@ -6215,7 +6362,8 @@
   gap: 0;
 }
 
-.terasTextField[data-label-visibility="hidden"] > span {
+.terasTextField[data-label-visibility="hidden"] > span,
+.terasNoteField[data-label-visibility="hidden"] .terasNoteFieldLabel {
   position: absolute;
   overflow: hidden;
   width: 1px;
@@ -6793,6 +6941,12 @@
     0 8px 18px rgba(0, 0, 0, 0.12);
 }
 
+.terasSegmentedControl[data-layout="fit"] {
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  justify-self: start;
+}
+
 .terasSegmentedControl[data-layout="fill"] {
   display: grid;
   width: 100%;
@@ -6840,10 +6994,13 @@
   font-size: 0.78rem;
 }
 
-.terasSegmentedControlButton:hover,
+.terasSegmentedControlButton:not(.terasSegmentedControlButtonActive, :disabled):is(:hover, :focus-visible) {
+  color: rgba(255, 226, 176, 0.84);
+}
+
 .terasSegmentedControlButton:focus-visible {
-  color: rgba(255, 247, 231, 0.94);
-  outline: none;
+  outline: 1px solid currentColor;
+  outline-offset: -3px;
 }
 
 .terasSegmentedControlButton:disabled {
@@ -7281,6 +7438,20 @@
   padding: 0 0 0.48rem;
 }
 
+.activityLogDialogContent[data-height="content"] .activityLogEntryFull {
+  grid-template-columns: 4.3rem minmax(10.5rem, 0.45fr) minmax(0, 1fr);
+}
+
+@media (max-width: 540px) {
+  .activityLogDialogContent[data-height="content"] .activityLogEntryFull {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .activityLogDialogContent[data-height="content"] .activityLogEntryFull p {
+    grid-column: 1 / -1;
+  }
+}
+
 .activityLogEntryFull:last-child {
   border-bottom: 0;
   padding-bottom: 0;
@@ -7442,6 +7613,12 @@
   scrollbar-color: rgba(255, 193, 90, 0.44) rgba(20, 14, 9, 0.62);
   scrollbar-width: thin;
 }
+
+.terasTechnicalDetailsBody:has(> .recordTableShell:only-child) {
+  max-height: none;
+  overflow: visible;
+}
+
 .terasLoadingState {
   display: flex;
   flex-direction: column;

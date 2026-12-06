@@ -81,7 +81,7 @@ export function PrototypeBaselinePromotionSupportPanels({
     });
 
     return (
-      <TerasPanelStack fill="last">
+      <TerasPanelStack bounded="first" fill="last" minimumFillHeight="medium" scroll>
         <TerasWizardPanel
           actions={
             <TerasStatusPill tone={baselineReadyTone(packetReady)}>

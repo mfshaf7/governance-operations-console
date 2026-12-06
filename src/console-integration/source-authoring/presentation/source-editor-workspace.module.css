@@ -37,14 +37,11 @@
 .editorToolbar { padding:.55rem .65rem; }
 .editorToolRow { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem; min-width:0; }
 .sectionControls { display:flex; flex-wrap:wrap; align-items:flex-end; gap:.6rem; }
-.assistantBody { display:grid; min-width:0; min-height:0; grid-template-rows:minmax(0,auto) minmax(0,1fr); gap:.65rem; overflow:hidden; }
-.assistantContext { max-height:8rem; }
+.assistantBody { display:grid; min-width:0; min-height:0; grid-template-rows:max-content minmax(0,1fr); gap:.65rem; overflow:hidden; container-type:size; }
+.assistantFiles[data-scroll="true"] { max-block-size:clamp(3.5rem, calc(50cqh - 3.5rem), 11rem); }
 .assistantBody .conversationFrame[data-fit="fill"] { grid-template-rows:auto minmax(0,1fr); overflow:hidden; padding:.65rem; background:rgba(0,0,0,.18); }
-.conversationLayout { display:grid; grid-template-rows:minmax(0,1fr); min-height:0; height:100%; }
-.conversationMessages { min-height:0; }
-.assistantIntent { display:flex; justify-content:flex-start; min-width:0; }
+.conversationFrame[data-fit="fill"] > :last-child { grid-template-rows:minmax(0,1fr); align-content:stretch; }
 .assistantHeader [data-agent-status-bar] { margin-bottom:0; }
-.assistantFooter { min-width:0; }
 .assistantHeader { display:grid; min-width:0; gap:.65rem; }
 .composer { padding:.7rem; }
 @media(max-width:1100px) { .columns { grid-template-rows:minmax(32rem,1fr) minmax(30rem,1fr); } .withoutAssistant { grid-template-rows:minmax(32rem,1fr); } }

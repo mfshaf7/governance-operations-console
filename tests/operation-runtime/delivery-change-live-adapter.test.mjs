@@ -21,7 +21,8 @@ import {
   executionTreeChildKinds,
   executionTreePlanningInputIssues,
 } from "../../src/domain-workspaces/delivery/work-model/execution/execution-tree-change-plan.ts";
-import { deliveryChangeOperationForExecutionAction } from "../../src/domain-workspaces/delivery/work-model/execution/execution-change-operation.ts";
+import { deliveryChangeOperationForExecutionAction, executionActionReceiptFromDeliveryChange } from "../../src/domain-workspaces/delivery/work-model/execution/execution-change-operation.ts";
+import { executionActionContracts } from "../../src/domain-workspaces/delivery/work-model/execution/execution-action-contracts.ts";
 import {withExecutionTreeDependencies,executionDependencyIssues} from "../../src/domain-workspaces/delivery/work-model/execution/execution-tree-dependencies.ts";
 import {
   assertCanonicalSourceRequest,
@@ -358,6 +359,30 @@ test("case:delivery-change-action-routing maps blocker and parking actions to OO
   });
   assert.equal(park.type, "manage_parking");
   assert.equal(park.payload.action, "park");
+});
+
+test("blocker result confirms the cleared fields and the selected status for the reviewed item", () => {
+  const submission = actionSubmission("clear-blocker", { resume_status: "in-progress" });
+  submission.action.scope = "execution_target";
+  const applied = result({ commandId: "sample-clear", operationType: "manage_blocker", status: "applied" });
+  const effect = {
+    action_applied: "clear",
+    work_item_id: "work-item-1029",
+    blocker: { statement: null, impact: null },
+    work_item: { status: "In Progress" },
+  };
+  const receipt = (ownerEffect, status = "applied") => executionActionReceiptFromDeliveryChange({
+    ...submission,
+    actionContract: executionActionContracts["clear-blocker"],
+    packageId: "delivery-886",
+    result: { ...applied, status, event: { ...applied.event, effect: ownerEffect } },
+  });
+  assert.equal(receipt(effect).blockerClearedTo, "in-progress");
+  assert.equal(receipt(effect, "routed").blockerClearedTo, undefined);
+  assert.equal(receipt({}).blockerClearedTo, undefined);
+  assert.equal(receipt({ ...effect, work_item_id: "work-item-1030" }).blockerClearedTo, undefined);
+  assert.equal(receipt({ ...effect, work_item: { status: "Ready" } }).blockerClearedTo, undefined);
+  assert.equal(receipt({ ...effect, blocker: { statement: null, impact: "Still waiting" } }).blockerClearedTo, undefined);
 });
 
 test("case:delivery-change-browser-boundary never holds OOS or OpenProject authority", () => {

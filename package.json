@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "NEXT_TELEMETRY_DISABLED=1 node node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port 3317",
-    "build": "NEXT_TELEMETRY_DISABLED=1 node node_modules/next/dist/bin/next build",
+    "build": "node scripts/build.mjs",
     "typecheck": "node node_modules/typescript/bin/tsc --noEmit",
     "architecture": "node scripts/guards/run-guards.mjs --all",
     "architecture:shared": "node scripts/guards/run-guards.mjs --shared",

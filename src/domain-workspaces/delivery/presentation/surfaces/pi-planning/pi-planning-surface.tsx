@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import {
   TerasActionButton, TerasActionRow, TerasContentTray, TerasDialog, TerasEmptyState, TerasFieldGrid, TerasFieldStack, TerasMetadataList,
   TerasInspectionSection, TerasList, TerasLoadingState, TerasModalShell, TerasNoteField, TerasPanel, TerasPanelHeader, TerasRecordCellText, TerasRecordMetaText,
@@ -249,6 +249,20 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
   const hasCalendar = datedPI && iterations.some(item => datedIterations.has(item.value_key));
   const targetPiCatalog = model.catalog.items.find(item => item.catalog_item_id === targetPiCatalogId);
   const canSaveCalendar = local || Boolean(targetPiCatalog?.supports_iteration_generation);
+  const calendarSetupTrigger = useRef<HTMLButtonElement>(null);
+
+  function openCalendarSetup(event: MouseEvent<HTMLButtonElement>) {
+    calendarSetupTrigger.current = event.currentTarget;
+    setCalendarDialog("setup");
+  }
+
+  function closeCalendarSetup() {
+    setCalendarDialog(null);
+    window.requestAnimationFrame(() => {
+      calendarSetupTrigger.current?.focus({ preventScroll: true });
+    });
+  }
+
   const iterationKeys = iterations.map(item => item.value_key);
   const recordedIterations = [...new Set(nodes.filter(item => item.currentPI === pi && item.currentIteration
     && !iterationKeys.includes(item.currentIteration)).flatMap(item => item.currentIteration ? [item.currentIteration] : []))];
@@ -690,7 +704,7 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
           </TerasActionButton>
           <TerasActionButton size="table-compact" disabled={!canReview || checkingResult} onClick={() => void openPlanReview()}>Review plan</TerasActionButton>
       </TerasActionRow> : view !== "overview" && !hasCalendar && canSaveCalendar && !refreshing &&
-        <TerasActionButton emphasis="primary" size="table-compact" onClick={() => setCalendarDialog("setup")}>
+        <TerasActionButton emphasis="primary" size="table-compact" onClick={openCalendarSetup}>
           Set up calendar
         </TerasActionButton>}>
       {hint && <div role="status"><TerasRecordMetaText>{hint}</TerasRecordMetaText></div>}
@@ -810,7 +824,7 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
         </TerasActionButton>
         {canSaveCalendar &&
           <TerasActionButton size="table-compact" emphasis="primary" disabled={draftDirty}
-            onClick={() => setCalendarDialog("setup")}>Set up calendar</TerasActionButton>}
+            onClick={openCalendarSetup}>Set up calendar</TerasActionButton>}
       </TerasActionRow>}
       attention={overviewIssues.length ? <TerasList ariaLabel="Planning issues" scrollHeight="short">
         {overviewIssues.map(({ epic, reason, item, conflict }) => {
@@ -922,7 +936,7 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
         })} />
     </TerasModalShell>}
     {calendarDialog === "setup" && <PIPlanningCalendarDialog model={model}
-      onClose={() => setCalendarDialog(null)} onSaved={savedPi => {
+      onClose={closeCalendarSetup} onSaved={savedPi => {
         changePlanningIncrement(savedPi, true);
         setCalendarDialog(null);
         setMessage(`Planning calendar saved for ${savedPi}.`);

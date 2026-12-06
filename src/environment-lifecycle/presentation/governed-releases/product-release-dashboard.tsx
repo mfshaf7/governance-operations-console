@@ -211,6 +211,7 @@ export function ProductReleaseDashboard({
             <TerasSegmentedControl
               ariaLabel="Select Product Dashboard section"
               layout="fill"
+              size="large"
               onValueChange={setActiveTab}
               options={productDashboardTabs}
               value={activeTab}

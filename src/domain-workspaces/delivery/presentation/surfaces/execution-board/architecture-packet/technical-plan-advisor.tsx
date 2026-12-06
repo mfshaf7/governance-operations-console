@@ -1,7 +1,8 @@
 "use client";
 import { useState, type FormEvent } from "react";
+import { PanelRightClose, PanelRightOpen } from "lucide-react";
 import { advisorWorkContext, useDraftAdvisor } from "@/agent-console";
-import { TerasPlanning, TerasActionRow, TerasAdvisorPanel, TerasSelectField, TerasTechnicalDetails, TerasFieldStack } from "@/teras";
+import { TerasPlanning, TerasActionButton, TerasAdvisorPanel, TerasContentTray, TerasDialog, TerasSelectField, TerasFieldStack } from "@/teras";
 import { contextBoardArchitectureContext, contextBoardDiagrams } from "../../../../../../product-apps/context-board/context-board-diagrams.ts";
 import type { DeliveryChangeNode } from "../../../../live-runtime/delivery-change-live-types.ts";
 import { technicalPlanAdvisorEdit, technicalPlanSection, technicalPlanSectionContract, technicalPlanSectionValue, technicalPlanSetSection, technicalPlanWorkItems, type TechnicalPlanDraft } from "../../../../work-model/execution/technical-plan-model.ts";
@@ -19,6 +20,7 @@ export function TechnicalPlanAdvisor({ editor, section, view, model, brief, cont
 }) {
   const [prompt,setPrompt]=useState(""),[turns,setTurns]=useState<Array<{id:string;role:"operator"|"advisor";text:string}>>([]),[diagramId,setDiagramId]=useState("");
   const [contextMode,setContextMode]=useState("related");
+  const [contextOpen, setContextOpen] = useState(false);
   const diagrams=brief?contextBoardArchitectureContext(brief.snapshot):[];
   const diagram=diagrams.find(view=>view.id===diagramId)??diagrams[0];
   const item=model.packages.find(item=>item.delivery_package_id===editor.deliveryId||`delivery-${item.legacy_epic_id}`===editor.deliveryId);
@@ -79,7 +81,7 @@ export function TechnicalPlanAdvisor({ editor, section, view, model, brief, cont
             availableDiagrams:diagrams.map(view=>({id:view.id,name:view.name,description:view.description})),coverage:"Only the selected diagram's contents and supplied core nodes are loaded. Other diagram names are references, not loaded architecture."}:null,
           workDesignAvailability:contextState,currentPlanRef,sourceRevision:model.projection_state.source_revision,
           supportingPlan:withRelatedContext?Object.fromEntries(["landing_units","source_landing_graph","work_item_execution_plan","required_human_gates"].filter(key=>section!==`architecture:${key}`).map(key=>[key,JSON.parse(editor.architectureJson)[key]??null])):null,
-          planCoverage:withRelatedContext?"Selected section plus supplied change groups, dependencies and human gates. Other sections are not loaded.":"Selected section only; cross-section consistency has not been checked.",
+          planCoverage:withRelatedContext?"Selected section plus supplied change groups, dependencies and human gates. Other sections are not loaded.":"The selected section and supplied work, source and Work Design context are available. Related plan sections are excluded.",
           sourceObservations:JSON.parse(editor.repoRevisionsJson),boundary:!canDraft ? "Explain the supplied plan and source facts. This view is read-only for the advisor."
             : "Only sectionJson is editable. Scope, approval, source revisions and canonical writes are outside this advisor."},
           {provided:["Current selected local section and its actual schema", "Supplied work records and source observations", ...(brief?["Finalized Work Design narrative and selected diagram contents"]:[])],
@@ -118,21 +120,41 @@ export function TechnicalPlanAdvisor({ editor, section, view, model, brief, cont
       : `Ask me about ${viewText}.${canDraft && summaryView ? " You can also ask me to draft or rewrite the plan summary." : ""}`};
   const history = advisor.panelControls.history;
   const controls = {...advisor.panelControls,...(history ? {history:{...history,transcript:history.transcript.length ? history.transcript : [opening]}} : {})};
-  const contextControl = <TerasTechnicalDetails summary="Advisor context" items={[]}><TerasFieldStack spacing="compact">
-    {!summaryView ? <TerasSelectField label="Advisor plan section" disabled={advisor.busy} value={section} onValueChange={onSectionChange}
-      options={technicalPlanGroups.flatMap(group => group.sections.map(value => ({ value, label: technicalPlanSection(value)[1] })))} /> : null}
-    <TerasSelectField label="Plan context" disabled={advisor.busy} value={contextMode} onValueChange={setContextMode}
-      options={[{value:"related",label:summaryView ? "Summary and work context" : "Selected section and related dependencies"},
-        {value:"selected",label:summaryView ? "Summary only" : "Selected section only"}]}/>
-    {!summaryView && diagrams.length>1?<TerasSelectField label="Diagram context" disabled={advisor.busy} value={diagram?.id??""} onValueChange={setDiagramId} options={diagrams.map(view=>({value:view.id,label:view.name}))}/>:null}
-  </TerasFieldStack></TerasTechnicalDetails>;
+  const widthLabel = widthControl?.wide ? "Restore advisor width" : "Widen advisor";
+  const contextControl = <>
+    <TerasActionButton aria-haspopup="dialog" title="Choose what the advisor can use"
+      emphasis="secondary" size="table-compact" onClick={() => setContextOpen(true)}>Context</TerasActionButton>
+    <TerasDialog open={contextOpen} onClose={() => setContextOpen(false)} width="compact" height="content"
+      contentOverflow="auto" kicker="Technical Plan" title="Advisor context"
+      description="Choose the information to include with your next message.">
+      <TerasFieldStack spacing="compact">
+        {summaryView || view === "edit" ? <TerasContentTray kicker="Current focus" title={label} />
+          : <TerasSelectField label="Plan section to discuss" disabled={advisor.busy} value={section} onValueChange={onSectionChange}
+              options={technicalPlanGroups.flatMap(group => group.sections.map(value => ({ value, label: technicalPlanSection(value)[1] })))} />}
+        <TerasSelectField label={summaryView ? "Work details" : "Related plan sections"}
+          helper={summaryView
+            ? "Include the work in scope and the finalized Work Design note when available."
+            : diagram ? "Available work records, source facts and the selected Work Design diagram stay in context."
+              : "Available work records and source facts stay in context."}
+          disabled={advisor.busy} value={contextMode} onValueChange={setContextMode}
+          options={[
+            { value: "related", label: summaryView ? "Include work details" : "Include related plan sections" },
+            { value: "selected", label: summaryView ? "Use the summary" : "Exclude related plan sections" },
+          ]} />
+        {!summaryView && diagrams.length > 1 ? <TerasSelectField label="Work Design diagram"
+          disabled={advisor.busy} value={diagram?.id ?? ""} onValueChange={setDiagramId}
+          options={diagrams.map(view => ({ value: view.id, label: view.name }))} /> : null}
+      </TerasFieldStack>
+    </TerasDialog>
+  </>;
   return <TerasAdvisorPanel fill density="compact" profileLabel="Technical Plan Advisor" draftControls={controls}
     statusLabel={canDraft?"Draft assistance":"Read-only advice"} statusTone="info"
     statusTitle={canDraft ? summaryView ? "Ask to explain or draft the plan summary." : "Ask to explain or draft the selected section." : "Ask about the plan in this view."}
     transcript={[opening,...turns]}
     prompt={{ariaLabel:"Technical plan advisor prompt",value:prompt,onChange:setPrompt,onSubmit:submit,placeholder:canDraft && (view === "edit" || summaryView)?`Ask about or request a draft of ${label.toLowerCase()}…`:`Ask about ${viewText}…`,rows:2}}
-    footer={widthControl ? <TerasActionRow layout="split" spacing="tight" end={
-      <TerasPlanning.AdvisorWidthAction emphasis="secondary" size="table-compact"
-        onClick={widthControl.onToggle}>{widthControl.wide ? "Narrow advisor" : "Widen advisor"}</TerasPlanning.AdvisorWidthAction>
-    }>{contextControl}</TerasActionRow> : contextControl}/>;
+    statusActions={contextControl}
+    headerActions={widthControl ? <TerasPlanning.AdvisorWidthAction emphasis="secondary" size="table-compact"
+      aria-label={widthLabel} title={widthLabel} aria-pressed={widthControl.wide} onClick={widthControl.onToggle}>
+      {widthControl.wide ? <PanelRightClose aria-hidden="true" size={14} /> : <PanelRightOpen aria-hidden="true" size={14} />}
+    </TerasPlanning.AdvisorWidthAction> : undefined}/>;
 }

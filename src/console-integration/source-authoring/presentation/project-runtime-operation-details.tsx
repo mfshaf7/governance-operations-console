@@ -83,7 +83,7 @@ export function RuntimeOperationDetails({ endpoint, command, operation, project 
       {readingLogs ? <TerasLoadingState inline label="Reading logs for this action…" /> : null}
       {logFault ? <TerasEmptyState>{logFault}</TerasEmptyState> : null}
       {logs?.logs?.text ? <TerasReadoutField label={stream === "api" ? "API logs" : "App logs"}
-        surface="field" scrollHeight="medium" value={<pre style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{logs.logs.text}</pre>} /> : null}
+        format="literal" surface="field" scrollHeight="medium" value={logs.logs.text} /> : null}
       {logs && !logs.logs?.text ? <TerasEmptyState>No logs are available for that action and stream.</TerasEmptyState> : null}
       {logs?.logs?.truncated ? <p role="status">Showing only the most recent lines within the log limit.</p> : null}
     </TerasFieldStack>

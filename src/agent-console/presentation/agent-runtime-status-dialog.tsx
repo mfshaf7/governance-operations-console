@@ -3,8 +3,10 @@
 import type { ReactNode } from "react";
 
 import {
+  TerasContentTray,
   TerasDialog,
   TerasMetadataList,
+  TerasTechnicalDetails,
 } from "@/teras";
 
 import {
@@ -50,14 +52,14 @@ export function AgentRuntimeStatusDialog({
   const readiness = deriveAgentProviderReadinessState(providerStatus);
   const statusLabel =
     readiness === "online"
-      ? "OOS reachable"
+      ? "Connection available"
       : readiness === "offline"
-        ? "OOS unreachable"
+        ? "Connection unavailable"
         : providerStatus
           ? providerStatus.observedAt
-            ? "Stale"
+            ? "Last observation is stale"
             : "Unavailable"
-          : "Probing";
+          : "Checking connection";
   const statusTone =
     readiness === "online"
       ? "ok"
@@ -73,44 +75,30 @@ export function AgentRuntimeStatusDialog({
       busyLabel="Checking assistant connection…"
       contentOverflow="auto"
       height="content"
-      description="Connection checks and open agent panels in this browser. An OOS connection does not prove that the configured model can generate a response. Model Operations owns profile approval."
+      description="Check the assistant connection and the agent panels open in this browser."
       kicker="Agent Runtime"
       onClose={onClose}
       open={open}
       width="standard"
       title="Agent Runtime Status"
     >
-      <TerasMetadataList
-        wrap
-        items={[
-          { label: "Status", tone: statusTone, value: statusLabel },
-          { label: "Provider Path", value: "Governed AI Gateway" },
-          { label: "Configured profile", value: providerStatus?.model ?? "not resolved" },
-          { label: "Probe coverage", value: "OOS reachability only; provider, profile entitlement and model generation are not probed" },
-          { label: "Open agent panels", value: String(activeRuntimeCount) },
-          {
-            label: "Request Boundary",
-            value:
-              providerStatus?.safetyMode === agentProviderSafetyMode
-                ? "OOS session / CGG model-safe context / manual requests"
-                : providerStatus?.safetyMode ?? "Probing",
-          },
-          {
-            detail: providerStatus?.freshness ?? "No observation",
-            label: "Observed",
-            value: formatProviderTimestamp(providerStatus?.observedAt),
-          },
-          {
-            label: "Last Check",
-            value: formatProviderTimestamp(providerStatus?.checkedAt),
-          },
-          {
-            label: "Profile Linkage",
-            tone: "info",
-            value: providerStatus?.model ?? "Not resolved",
-          },
-        ]}
+      <TerasContentTray
+        title={statusLabel}
+        description={readiness === "online"
+          ? "The workflow service responded. This check covers the connection. Model responses are checked separately."
+          : providerStatus?.error ?? "A current connection check is pending or unavailable."}
       />
+      <TerasMetadataList wrap items={[
+        { label: "Last check", tone: statusTone, value: formatProviderTimestamp(providerStatus?.checkedAt) },
+        { label: "Open agent panels", value: String(activeRuntimeCount) },
+      ]} />
+      <TerasTechnicalDetails summary="Connection and model details" items={[
+        { label: "Provider path", value: "Governed AI Gateway" },
+        { label: "Configured profile", value: providerStatus?.model ?? "Not resolved" },
+        { label: "Request boundary", value: providerStatus?.safetyMode === agentProviderSafetyMode
+          ? "OOS session / CGG model-safe context / manual requests" : providerStatus?.safetyMode ?? "Pending" },
+        { label: "Last observation", value: formatProviderTimestamp(providerStatus?.observedAt), detail: providerStatus?.freshness },
+      ]} />
       {children}
     </TerasDialog>
   );

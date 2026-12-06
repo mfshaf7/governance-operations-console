@@ -3,10 +3,11 @@ import type { Dispatch, FormEvent, SetStateAction } from "react";
 import styles from "@/product-apps/context-board/context-board-workbench.module.css";
 import {
   TerasAdvisorPanel,
-  TerasPanel,
+  TerasCompactSummaryPanel,
   TerasContentTray,
+  TerasDecisionGroup,
+  TerasPanel,
   TerasPanelHeader,
-  TerasStatusPill,
   type TerasTone,
 } from "@/teras";
 import type { ContextBoardDisposition } from "@/product-apps/context-board";
@@ -70,79 +71,44 @@ export function WorkDesignContextBoardRail({
   submitContextAdvisorPrompt,
   updateContextDecision,
 }: WorkDesignContextBoardRailProps) {
+  const sessionKicker = contextBriefState === "stale" ? "Brief Stale"
+    : contextBriefState === "loaded" ? "Loaded Session"
+    : contextBriefState === "finalized" ? "Brief Finalized"
+    : "Session State";
+
   return (
     <aside
       className={styles.contextBoardRail}
       aria-label="Work design agent and decision rail"
     >
-      <TerasPanel
-        className={styles.contextBoardContextBriefPanel}
-        frame="padded"
-        treatment="rail"
-        tone={contextBriefPanelTone}
-      >
-        <TerasPanelHeader
-          actions={
-            <div className={styles.contextBoardBriefHeaderActions}>
-              <TerasStatusPill tone={contextBriefStatusTone}>
-                {contextBriefState}
-              </TerasStatusPill>
-            </div>
-          }
+      <TerasCompactSummaryPanel
+        header={<TerasPanelHeader
+          actionsLayout="overlay"
           kicker="Context Brief"
           title="Session Handoff"
           description="Explain the system being designed. Finalize the reviewed note and diagram for Build Tree."
-        />
-        <div className={styles.contextBoardContextBriefBody}>
-          <div className={styles.contextBoardBriefReadiness}>
-            <div className={styles.contextBoardBriefIdentity}>
-              <span>
-                {contextBriefState === "stale"
-                  ? "Brief Stale"
-                  : contextBriefState === "loaded"
-                    ? "Loaded Session"
-                    : contextBriefState === "finalized"
-                      ? "Brief Finalized"
-                      : "Session State"}
-              </span>
-              <strong>{contextBriefDisplayTitle}</strong>
-              <dl className={styles.contextBoardBriefFactList}>
-                {contextBriefFacts.map((fact) => (
-                  <div key={fact.label}>
-                    <dt>{fact.label}</dt>
-                    <dd>{fact.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-            <button
-              className={styles.contextBoardCheckpointEntryButton}
-              onClick={() => setContextSavedSessionsModalOpen(true)}
-              type="button"
-            >
-              View Saved Sessions
-            </button>
-          </div>
-          <div className={styles.contextBoardContextBriefActions}>
-            <button
-              disabled={contextBriefReadOnly}
-              onClick={saveContextSession}
-              type="button"
-            >
-              <span>Save Session</span>
-            </button>
-            <button
-              className={styles.contextBoardContextBriefPrimaryAction}
-              disabled={!contextBriefReadOnly && contextOperatorNote.length > WORK_DESIGN_CONTEXT_NOTE_MAX_LENGTH}
-              onClick={() => setContextFinalizeDialogOpen(true)}
-              type="button"
-            >
-              <span>
-                {contextBriefReadOnly || contextBriefReady ? "View Finalized Brief" : "Finalize Brief"}
-              </span>
-            </button>
-          </div>
-        </div>
+          statusLabel={contextBriefState}
+          statusTone={contextBriefStatusTone}
+        />}
+        kicker={sessionKicker}
+        title={contextBriefDisplayTitle}
+        facts={contextBriefFacts}
+        summaryAction={{
+          label: "View Saved Sessions",
+          onClick: () => setContextSavedSessionsModalOpen(true),
+        }}
+        secondaryAction={{
+          label: "Save Session",
+          disabled: contextBriefReadOnly,
+          onClick: saveContextSession,
+        }}
+        primaryAction={{
+          label: contextBriefReadOnly || contextBriefReady ? "View Finalized Brief" : "Finalize Brief",
+          disabled: !contextBriefReadOnly && contextOperatorNote.length > WORK_DESIGN_CONTEXT_NOTE_MAX_LENGTH,
+          onClick: () => setContextFinalizeDialogOpen(true),
+        }}
+        tone={contextBriefPanelTone}
+      >
         <WorkDesignContextNoteEditor
           onChange={updateContextOperatorNote}
           readOnly={contextBriefReadOnly}
@@ -153,11 +119,11 @@ export function WorkDesignContextBoardRail({
             Keep the note within {WORK_DESIGN_CONTEXT_NOTE_MAX_LENGTH} characters before finalizing. Your current text is retained for editing.
           </TerasContentTray>
         ) : null}
-      </TerasPanel>
+      </TerasCompactSummaryPanel>
 
       <TerasPanel
-        className={styles.contextBoardDecisionPanel}
         frame="padded"
+        overflow="auto"
         treatment="rail"
         tone={contextBriefAccepted ? contextDecisionCopy.tone : "warn"}
       >
@@ -166,31 +132,17 @@ export function WorkDesignContextBoardRail({
           title={contextDecisionCopy.title}
           description={contextDecisionCopy.description}
         />
-        <div className={styles.contextBoardDecisionList}>
-          {contextDecisionOptions.map((option) => (
-            <button
-              aria-pressed={contextDecision === option.id}
-              className={`${styles.contextBoardDecisionOption} ${
-                contextDecision === option.id
-                  ? styles.contextBoardDecisionOptionSelected
-                  : ""
-              }`}
-              data-tone={option.tone}
-              disabled={contextBriefReadOnly}
-              key={option.id}
-              onClick={() => updateContextDecision(option.id)}
-              type="button"
-            >
-              <span>{option.label}</span>
-              <small>{option.description}</small>
-            </button>
-          ))}
-        </div>
+        <TerasDecisionGroup
+          ariaLabel="Context Decision"
+          options={contextDecisionOptions}
+          selectedId={contextDecision}
+          readOnly={contextBriefReadOnly}
+          onSelect={updateContextDecision}
+        />
       </TerasPanel>
 
       <TerasAdvisorPanel
         draftControls={contextAdvisorControls}
-        className={styles.contextBoardAdvisorPanel}
         density="compact"
         fill
         profileLabel="Work Design Context Advisor"

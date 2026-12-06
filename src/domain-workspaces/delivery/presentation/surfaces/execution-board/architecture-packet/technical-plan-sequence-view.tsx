@@ -151,7 +151,7 @@ export function TechnicalPlanSequenceView({ architecture, titles, sourceLabel }:
           onClick={() => setFull(true)}>Open full map</TerasPlanning.MapAction>
       </TerasPlanning.MapHeader>
       <TerasPlanning.ReferenceRegion  fill scroll role="region" aria-label="Sequence content" tabIndex={0}>
-        <TerasFieldStack spacing="normal">
+        <TerasFieldStack spacing="normal" fill="last">
           {layout.cyclic ? <TerasEmptyState>This plan has a circular dependency. Review the linked items before approval.</TerasEmptyState> : null}
           {plan.issues.length ? <TerasTechnicalDetails summary={`${plan.issues.length} sequence issues`}
             items={plan.issues.map((value, index) => ({ label: `Issue ${index + 1}`, value }))} /> : null}

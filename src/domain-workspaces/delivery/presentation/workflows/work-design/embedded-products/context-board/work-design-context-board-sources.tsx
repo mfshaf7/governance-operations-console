@@ -32,7 +32,7 @@ export function WorkDesignContextBoardSources({
       >
         <span>Context Sources</span>
         <TerasStatusPill
-          className={`${styles.contextBoardMiniPill} ${styles.contextBoardSourceCountPill}`}
+          size="count"
           tone="info"
         >
           {sources.length} sources

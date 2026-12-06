@@ -64,7 +64,7 @@ export function ControlBoardPlanningOverview({
       </div>
       <TerasRegisterPanel aria-label="Epic register" kicker="Register" title="Epics in this PI" density="compact-control"
         description="Review PI objectives and Feature delivery targets across Epics."
-        filterBar={<TerasFilterBar className={styles.epicFilters}
+        filterBar={<TerasFilterBar
           filters={[{ label: "Filter status", value: epicStatus, options: epicPlanningStatuses,
             onValueChange: onEpicStatusChange }]}
           search={{ ariaLabel: "Find Epic", placeholder: "Search by Epic name or number…",

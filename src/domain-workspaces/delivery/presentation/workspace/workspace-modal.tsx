@@ -404,6 +404,7 @@ export function DeliveryWorkspaceModal({
               ? entryIntent.subjectRef
               : null
           }
+          inspectTechnicalPlan={entryIntent?.requiredMoveRef === "delivery.execution-board.inspect-technical-plan"}
           executionFocusPackageId={
             workspaceExecutionFocus ?? (entryIntent?.requiredMoveRef.startsWith("delivery.execution-board.")
               ? entryIntent.subjectRef
@@ -472,6 +473,7 @@ function DeliveryWorkspaceSurfaceContent({
   catalogDeliveryLinkTarget,
   catalogRepositoryFocusId,
   executionFocusPackageId,
+  inspectTechnicalPlan,
   model,
   onActiveSurfaceChange,
   onClearIntakeFocus,
@@ -491,6 +493,7 @@ function DeliveryWorkspaceSurfaceContent({
   catalogDeliveryLinkTarget: CatalogDeliveryLinkTarget | null;
   catalogRepositoryFocusId: string | null;
   executionFocusPackageId: string | null;
+  inspectTechnicalPlan: boolean;
   model: DeliveryReadModel;
   onActiveSurfaceChange: (surfaceId: DeliveryWorkspaceSurfaceId) => void;
   onClearIntakeFocus: () => void;
@@ -551,6 +554,7 @@ function DeliveryWorkspaceSurfaceContent({
       <DeliveryExecutionBoard
         onCanonicalChanged={onExecutionChanged}
         focusPackageId={executionFocusPackageId}
+        inspectFocusedTechnicalPlan={inspectTechnicalPlan}
         model={model}
         onOpenCatalog={onOpenCatalogForDelivery}
         onTreeEditStateChange={onExecutionTreeEditStateChange}

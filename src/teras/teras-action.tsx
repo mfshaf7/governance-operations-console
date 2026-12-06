@@ -14,7 +14,7 @@ export type TerasActionTone = "accent" | TerasTone;
 type TerasActionButtonBaseProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   busy?: boolean;
   accentRgb?: string;
-  size?: "default" | "table-compact";
+  size?: "default" | "table-compact" | "icon-compact";
 };
 
 type TerasSolidActionButtonProps = {

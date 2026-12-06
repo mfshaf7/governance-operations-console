@@ -99,8 +99,12 @@ test("Preview cards retain their contents and actions at compact height", async 
   await h.control.getByRole("button", { name: "Open Dashboard", exact: true }).click();
   await page.getByRole("dialog").last().getByRole("button", { name: "Open Preview Runtime", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Preview Runtime", exact: true });
-  for (const [width, height] of [[1700, 1000], [1280, 720]]) {
+  const layout = dialog.locator('[data-teras-zone-layout][data-variant="main-aside"]');
+  for (const [width, height, columns] of [[1700, 1000, 2], [1280, 720, 2], [1100, 600, 1]]) {
     await page.setViewportSize({ width, height });
+    await expect(layout).toHaveCSS("overflow-y", columns === 1 ? "auto" : "hidden");
+    expect(await layout.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(" ").length))
+      .toBe(columns);
     for (const tab of ["Runtime", "Profile", "Evidence"]) {
       await dialog.getByRole("radio", { name: tab, exact: true }).click();
       await noClippedPanels(dialog);
@@ -112,5 +116,37 @@ test("Preview cards retain their contents and actions at compact height", async 
       await dialog.screenshot({ path: info.outputPath(`${width}-${tab}.png`) });
     }
   }
+  expect(h.writes).toEqual([]);
+});
+
+for (const [record, title] of [
+  ["Candidate Promotion Fixture", "Candidate Promotion"],
+  ["Workspace Governance Operations Console", "Baseline Promotion"],
+]) test(`${title}: a long advisor reply keeps the prompt visible`, async ({ page }) => {
+  const h = await examples(page);
+  await page.route("**/api/saved-work/advisor-conversation/**", route =>
+    route.fulfill({ json: { mode: "disconnected-preview" } }));
+  const message = "Check the saved preview result and the scope of the evidence. ".repeat(16);
+  await page.route("**/api/advisor-interaction", route => route.fulfill({ json: {
+    intent: "answer", message, edits: [],
+    evidence: { profileId: "agent-console-assistant-v1", auditRef: "audit:sample", contextRef: "context:sample" },
+  } }));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await h.control.locator("tbody tr").filter({ hasText: record }).click();
+  await h.control.getByRole("button", { name: `Open ${title}`, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: title, exact: true });
+  const messages = dialog.getByRole("log", { name: "Advisor messages" });
+  const prompt = dialog.getByRole("textbox", { name: `${title} advisor prompt`, exact: true });
+  const idleHeight = await messages.evaluate(region => region.clientHeight);
+  expect(idleHeight).toBeGreaterThanOrEqual(75);
+  await prompt.fill("What evidence should I review before promoting this prototype?");
+  await dialog.getByRole("button", { name: "run", exact: true }).click();
+  await expect(messages).toContainText(message.trim());
+  expect(await messages.evaluate(region => region.scrollHeight)).toBeGreaterThan(idleHeight);
+  await expect(prompt).toBeInViewport({ ratio: 1 });
+  await messages.focus();
+  await page.keyboard.press("End");
+  await expect.poll(() => messages.evaluate(region => region.scrollTop)).toBeGreaterThan(0);
+  await expect(prompt).toBeInViewport({ ratio: 1 });
   expect(h.writes).toEqual([]);
 });

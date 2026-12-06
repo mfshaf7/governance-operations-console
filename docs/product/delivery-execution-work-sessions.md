@@ -267,15 +267,24 @@ diagrams and finalized brief as a reference while planning. Bring focus or the
 pointer into the preview to switch diagrams. Open the snapshot to zoom.
 
 In **Review & record**, select **View covered work** to search the included
-items by name or number. Read open decisions and recovery from their panels.
+items by name or number. **Show decision details** opens unresolved decisions.
+Select **Approvals & Decisions** in **Review area** to read every recorded
+decision, including its resolution. Both entry points use **Decision details**
+with the complete decision text in a **Decision summary** readout.
+In **Sequence & Handoffs**, open an
+evidence handoff to see who sends it, who needs it, and what it must contain.
 Choose a review area and open its section to inspect records in the reader.
-**Back to entries** restores the list and search after opening a record.
-Verification uses the same case summaries, **Check coverage**, and
-**Connection and Git checks** as the plan editor. Open a case to read its
-covered work, verification areas, and expected outcome. Runtime actions
-show readable names and their exact IDs. Access and execution keeps the
-authorization link and its digest together. Source revision rows show the
-recorded branch and short commit. Open a row to read the full revision.
+Review dialogs fit the visible content up to the viewport limit. Long lists
+scroll inside the dialog while the search field stays visible. **Back to
+entries** restores the search, scroll position, and focus on the inspected
+row. Entry metadata is shown as Field and Value rows.
+Verification shows the cases, **Check coverage**, and **Connection and Git checks**
+from the plan editor. Open a case to read its covered work, verification areas,
+and full expected outcome. The review title uses a short outcome summary, and
+the **Case ID** is visible in the case fields. Runtime actions show readable
+names and their exact IDs. Access and execution keeps the authorization link and
+its digest together. Source revision rows show the recorded branch and short
+commit. Open a row to read the full revision.
 **Review next issue** and **Open section** return to the relevant form when
 preparation is incomplete. Owner validation findings remain available until
 the plan changes or another validation runs.
@@ -332,8 +341,13 @@ Saved architecture, Implementation sequence, and Review & record offer read-only
 advice. Context contains the selected draft field and its schema
 when applicable, supplied covered-work records and available canonical ancestor narratives,
 the saved finalized brief and selected diagram's contents, including supplied core
-nodes. The advisor's Context controls identify related plan sections and the
-selected diagram. Unselected diagrams and linked evidence are references rather
+nodes. In the plan editor the current section supplies the advisor's focus.
+Open **Context** in the advisor's status line to choose whether to include related
+plan sections and which Work Design diagram to use when multiple diagrams are
+available. The related-sections setting controls extra plan sections. Available
+work records and source facts still accompany the selected section. In the
+two-column layout, the advisor header's **Widen advisor** control gives longer
+replies more room. Unselected diagrams and linked evidence are references rather
 than loaded knowledge. Oversized context fails visibly and can be narrowed; no
 source content is silently cut. Late replies cannot overwrite a changed scope or
 changed local draft. The advisor can propose plan data that produces a sequence,

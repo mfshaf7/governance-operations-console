@@ -202,7 +202,8 @@ existing layouts. This presentation change awaits preview review.
 Context Handoff starts expanded in Structured Tree. Its explicit collapse choice
 is independent of opening the draft editor/advisor and survives view switching
 within the session. Draft Notes receive a generous viewport-aware minimum in the
-selected-item editor and Inline Tree; the support rail/tree own overflow in short
+selected-item editor and Inline Tree. The Structured Tree editor uses the shared
+Teras field stack editor minimum. The support rail and tree own overflow in short
 windows. Execution uses the same enlarged description height in inspection and editing.
 Use card-colored type labels and amber recorded numbers. Numbered drafts keep
 their draft sequence until a recorded work-item number is available.
@@ -1017,9 +1018,13 @@ advisors keep the same glyph and button styling at a slightly smaller 28px heigh
 in their existing status line, separate from Run. No empty footer or dedicated row
 is created for this action; recovery and undo controls remain conditional. The
 editor retains its 32px action-row button.
-Left-align the content-sized Ask/Propose control so its pill has no unused
-trailing space. Empty conversation guidance begins at the top; longer replies scroll
-inside the message region. Both editor consumers use this same presentation.
+Stretch the Ask/Propose control across the composer with two equal, centered
+options. The message field keeps an accessible label and shows only the
+mode-specific placeholder. Empty conversation guidance begins at the top;
+longer replies scroll inside the message region. Both editor consumers use this
+same presentation.
+Keep the Included files frame and disclosure visible. A long list scrolls within
+the file permissions area while Conversation scrolls independently below it.
 
 On short desktop viewports, the source columns retain a readable minimum height
 and scroll inside the fixed modal body; messages are not squeezed to zero height.
@@ -1034,6 +1039,22 @@ their existing status line. Reuse the controller’s reset path: successful sess
 closure clears working input and conversation, preserving mode and source records.
 A failed close retains the unsent input and conversation. Disable the icon during
 a request, mode change or initial history read. No additional row is introduced.
+Console agents use the terminal layout. Workflow advisors use the Teras
+advisor panel. Source assistants use the source editor's conversation,
+file-permission and change-review layout. All three share the conversation
+status line and the compact Recovery dialog. Show earlier messages from the
+status line when available. Distinguish loading history, retrying a save, and
+choosing a conversation copy. Explain temporary conversation storage before
+the operator continues without history.
+
+On short desktops, the floating Docking Agent keeps the active context visible
+and collapses the summary and item selector by default. Context details reopens
+both where applicable. The dock uses a single-row header and gives the
+transcript more height inside a workspace. The model label sits above each reply
+to leave the full line width for reading. The transcript scrolls independently
+of the input and Run.
+An available context shows a compact shield with a hover and keyboard explanation
+of the check before sending. Unavailable and detached context retain text labels.
 
 
 ### Execution workflow navigation

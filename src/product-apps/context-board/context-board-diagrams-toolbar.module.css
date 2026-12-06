@@ -9,4 +9,3 @@
   flex: 0 0 auto;
 }
 .selector { min-width: 15rem; max-width: 38rem; flex: 1 1 22rem; }
-.fields { display: grid; gap: 1.1rem; min-width: 0; }

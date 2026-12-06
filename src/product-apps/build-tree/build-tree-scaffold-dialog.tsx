@@ -1,6 +1,16 @@
 "use client";
 
-import { TerasActionButton, TerasDialog, TerasStatusPill } from "@/teras";
+import {
+  TerasActionButton,
+  TerasContentTray,
+  TerasDialog,
+  TerasDialogMetadata,
+  TerasFieldStack,
+  TerasNoteField,
+  TerasStatusPill,
+  TerasSubjectCard,
+  TerasTrayStack,
+} from "@/teras";
 
 import type { BuildTreeScaffoldSection } from "./build-tree-model";
 import {
@@ -8,7 +18,6 @@ import {
   buildTreeScaffoldStateLabel,
 } from "./build-tree-scaffold";
 import { buildTreeEditorFieldProps } from "./build-tree-view-contract";
-import styles from "./build-tree-scaffold-dialog.module.css";
 
 export type BuildTreeScaffoldDialogSubject = {
   description?: string;
@@ -38,24 +47,30 @@ export type BuildTreeScaffoldDialogProps = {
   operatorSections: BuildTreeScaffoldSection[];
   subject: BuildTreeScaffoldDialogSubject | null;
   traceSections: BuildTreeScaffoldSection[];
-  traceSummary?: string;
 };
 
 const defaultScaffoldDialogCopy: Required<
   Omit<BuildTreeScaffoldDialogCopy, "titleForSubject">
 > = {
-  applyLabel: "Apply Scaffold",
+  applyLabel: "Apply to Draft Notes",
   cancelLabel: "Cancel",
-  closeLabel: "Close scaffold editor",
-  description:
-    "Capture narrative seeds from the accepted source. Later workflow stages can materialize execution metadata.",
-  emptyTitle: "Contract Frame",
-  kicker: "Draft Scaffold",
-  operatorGroupLabel: "Editable Narrative Seeds",
-  operatorGroupMeta: "operator-owned",
-  statusLabel: "draft",
-  systemGroupLabel: "Trace",
+  closeLabel: "Close draft description",
+  description: "Start from the finalized brief. Applying replaces this item's Draft Notes with the sections below.",
+  emptyTitle: "Draft description",
+  kicker: "Build Tree",
+  operatorGroupLabel: "Description sections",
+  operatorGroupMeta: "Review the suggested text and edit the sections that need changes.",
+  statusLabel: "Draft",
+  systemGroupLabel: "Source references",
 };
+
+const scaffoldStateTones = {
+  auto: "info",
+  edited: "ok",
+  inherited: "muted",
+  optional: "muted",
+  review: "warn",
+} as const;
 
 export function BuildTreeScaffoldDialog({
   copy,
@@ -65,7 +80,6 @@ export function BuildTreeScaffoldDialog({
   operatorSections,
   subject,
   traceSections,
-  traceSummary = "trace",
 }: BuildTreeScaffoldDialogProps) {
   const resolvedCopy = {
     ...defaultScaffoldDialogCopy,
@@ -82,7 +96,7 @@ export function BuildTreeScaffoldDialog({
           <TerasActionButton onClick={onClose} emphasis="secondary">
             {resolvedCopy.cancelLabel}
           </TerasActionButton>
-          <TerasActionButton onClick={onApply} >
+          <TerasActionButton onClick={onApply}>
             {resolvedCopy.applyLabel}
           </TerasActionButton>
         </>
@@ -92,80 +106,48 @@ export function BuildTreeScaffoldDialog({
       kicker={resolvedCopy.kicker}
       onClose={onClose}
       open={Boolean(subject)}
-      title={
-        subject
-          ? resolvedCopy.titleForSubject
-            ? resolvedCopy.titleForSubject(subject)
-            : `${subject.kindLabel} Contract Frame`
-          : resolvedCopy.emptyTitle
-      }
+      title={(subject && resolvedCopy.titleForSubject?.(subject)) || resolvedCopy.emptyTitle}
     >
       {subject ? (
-        <>
-          <div className={styles.buildTreeScaffoldSummary}>
-            <div>
-              <span>{subject.kindLabel}</span>
-              <strong>{subject.title}</strong>
-              {subject.description ? <small>{subject.description}</small> : null}
-            </div>
-            <TerasStatusPill
-              className={styles.buildTreeScaffoldSummaryPill}
-              tone="warn"
-            >
-              {resolvedCopy.statusLabel}
-            </TerasStatusPill>
-          </div>
-          <div className={styles.buildTreeScaffoldSectionList}>
-            <div className={styles.buildTreeScaffoldGroup}>
-              <div className={styles.buildTreeScaffoldGroupHeader}>
-                <span>{resolvedCopy.operatorGroupLabel}</span>
-                <small>{resolvedCopy.operatorGroupMeta}</small>
-              </div>
-              {operatorSections.map((section) => (
-                <label className={styles.buildTreeScaffoldSection} key={section.id}>
-                  <span className={styles.buildTreeScaffoldSectionHead}>
-                    <span>{section.heading}</span>
-                    <small data-state={section.state}>
-                      {buildTreeScaffoldStateLabel(section.state)}
-                    </small>
-                  </span>
-                  <textarea
+        <TerasFieldStack spacing="wide">
+          <TerasSubjectCard
+            kicker="Selected work item"
+            title={subject.title}
+            description={subject.description}
+            treatment="accent"
+            actions={<TerasStatusPill size="compact" tone="warn">{resolvedCopy.statusLabel}</TerasStatusPill>}
+          />
+          <TerasTrayStack topOffset="section">
+            <TerasContentTray title={resolvedCopy.operatorGroupLabel} description={resolvedCopy.operatorGroupMeta}>
+              <TerasFieldStack spacing="comfortable">
+                {operatorSections.map((section) => (
+                  <TerasNoteField
                     {...buildTreeEditorFieldProps}
-                    className={styles.buildTreeScaffoldSectionInput}
-                    onChange={(event) =>
-                      onSectionValueChange(section.id, event.target.value)
-                    }
-                    placeholder={section.placeholder}
+                    key={section.id}
+                    label={section.heading}
+                    status={(
+                      <TerasStatusPill size="compact" tone={scaffoldStateTones[section.state]}>
+                        {buildTreeScaffoldStateLabel(section.state)}
+                      </TerasStatusPill>
+                    )}
+                    helper={section.placeholder}
+                    minimumHeight="medium"
+                    onValueChange={(value) => onSectionValueChange(section.id, value)}
                     value={section.value}
                   />
-                </label>
-              ))}
-            </div>
+                ))}
+              </TerasFieldStack>
+            </TerasContentTray>
             {traceSections.length > 0 ? (
-              <div
-                className={`${styles.buildTreeScaffoldGroup} ${styles.buildTreeScaffoldSystemGroup}`}
-              >
-                <div className={styles.buildTreeScaffoldGroupHeader}>
-                  <span>{resolvedCopy.systemGroupLabel}</span>
-                  <small>{traceSummary}</small>
-                </div>
-                <div className={styles.buildTreeScaffoldTraceTray}>
-                  <div className={styles.buildTreeScaffoldTraceList}>
-                    {traceSections.map((section) => (
-                      <div
-                        className={styles.buildTreeScaffoldTraceItem}
-                        key={section.id}
-                      >
-                        <span>{section.heading}</span>
-                        <p>{buildTreeScaffoldCompactValue(section.value)}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
+              <TerasContentTray title={resolvedCopy.systemGroupLabel} description="Read-only references for this draft.">
+                <TerasDialogMetadata ariaLabel={resolvedCopy.systemGroupLabel} items={traceSections.map((section) => ({
+                  label: section.heading,
+                  value: buildTreeScaffoldCompactValue(section.value),
+                }))} />
+              </TerasContentTray>
             ) : null}
-          </div>
-        </>
+          </TerasTrayStack>
+        </TerasFieldStack>
       ) : null}
     </TerasDialog>
   );

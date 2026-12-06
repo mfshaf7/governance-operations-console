@@ -6,6 +6,7 @@ import styles from "./teras-patterns.module.css";
 import { TerasMetadataList, type TerasMetadataItem } from "./teras-metadata";
 import type { TerasSubjectSummary } from "./teras-types";
 import { cx } from "./teras-utils";
+import { renderTerasWorkReferences } from "./teras-work-reference";
 
 type TerasSubjectCardFact = {
   label: ReactNode;
@@ -56,6 +57,7 @@ export function TerasSubjectCard({
   facts,
   kicker,
   title,
+  treatment = "neutral",
 }: {
   actions?: ReactNode;
   className?: string;
@@ -63,15 +65,17 @@ export function TerasSubjectCard({
   facts?: TerasSubjectCardFact[];
   kicker: ReactNode;
   title: ReactNode;
+  treatment?: "accent" | "neutral";
 }) {
   return (
     <div
       className={cx(styles.terasSubjectCard, className)}
       data-has-actions={actions ? "true" : undefined}
       data-teras-subject-card="true"
+      data-treatment={treatment}
     >
       <span>{kicker}</span>
-      <strong>{title}</strong>
+      <strong>{renderTerasWorkReferences(title)}</strong>
       {description ? <p>{description}</p> : null}
       {actions ? (
         <div className={styles.terasSubjectCardActions}>{actions}</div>

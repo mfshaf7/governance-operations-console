@@ -292,26 +292,6 @@ export function workDesignScaffoldIsTraceSection(
   return ["Finalized Brief", "Source Evidence"].includes(section.heading);
 }
 
-export function workDesignScaffoldTraceSummary(
-  sections: WorkDesignScaffoldSection[],
-) {
-  const headings = new Set(sections.map((section) => section.heading));
-
-  if (headings.has("Finalized Brief") && headings.has("Source Evidence")) {
-    return "source + accepted brief";
-  }
-
-  if (headings.has("Finalized Brief")) {
-    return "accepted brief";
-  }
-
-  if (headings.has("Source Evidence")) {
-    return "source evidence";
-  }
-
-  return "trace";
-}
-
 export function workDesignScaffoldCompactValue(value: string) {
   return buildTreeScaffoldCompactValue(value);
 }

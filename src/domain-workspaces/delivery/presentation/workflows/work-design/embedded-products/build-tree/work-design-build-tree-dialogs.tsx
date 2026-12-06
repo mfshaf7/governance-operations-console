@@ -5,7 +5,6 @@ import { TerasActionButton, TerasDialog } from "@/teras";
 import {
   workDesignNodeDisplayTitle,
   workDesignNodeKindLabel,
-  workDesignScaffoldTraceSummary,
 } from "../../../../../product-adapters/build-tree/index.ts";
 import type { WorkDesignScaffoldSection } from "../../../../../product-adapters/build-tree/index.ts";
 import type { WorkDesignNode } from "../../model/work-design-model.ts";
@@ -29,10 +28,6 @@ export function WorkDesignScaffoldDialog({
 }: WorkDesignScaffoldDialogProps) {
   return (
     <BuildTreeScaffoldDialog
-      copy={{
-        description:
-          "Capture contract-aware narrative seeds from the finalized context brief. Refinement materializes execution metadata and backend-safe fields later.",
-      }}
       onApply={applyScaffold}
       onClose={closeScaffold}
       onSectionValueChange={updateScaffoldSection}
@@ -47,7 +42,6 @@ export function WorkDesignScaffoldDialog({
           : null
       }
       traceSections={traceScaffoldSections}
-      traceSummary={workDesignScaffoldTraceSummary(traceScaffoldSections)}
     />
   );
 }

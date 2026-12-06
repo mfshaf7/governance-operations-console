@@ -1,12 +1,13 @@
 "use client";
 
+import { TerasMetadataList } from "@/teras";
+
 import { BadgeInfo, KeyRound } from "lucide-react";
 
 import {
   ConsoleSurfaceButton,
   ConsoleSurfaceChecklist,
   ConsoleSurfaceContentGroup,
-  ConsoleSurfaceMetadataList,
   ConsoleSurfacePanel,
   ConsoleSurfaceStack,
   ConsoleSurfaceTagList,
@@ -33,7 +34,7 @@ export function OperatorAccountAccessView({
           title="Current access context"
         >
           <ConsoleSurfaceStack>
-            <ConsoleSurfaceMetadataList
+            <TerasMetadataList wrap
               items={[
                 {
                   label: "Environment",

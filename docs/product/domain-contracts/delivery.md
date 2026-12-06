@@ -399,7 +399,6 @@ src/product-apps/
     build-tree-editor-tree.tsx
     build-tree-editor.tsx
     build-tree-model.ts
-    build-tree-scaffold-dialog.module.css
     build-tree-scaffold-dialog.tsx
     build-tree-scaffold.ts
     build-tree-target-selector.tsx
@@ -498,6 +497,11 @@ Source ownership facts:
   Build Tree owns its editor frame, editor tree renderer, read-only viewer,
   target selector, controller helpers, scaffold helpers, scaffold dialog
   surface, and neutral structured tree presentation.
+- The Draft description dialog uses shared Teras note fields for the editable
+  sections and a compact metadata table for read-only source references. The
+  selected item uses the shared accent subject card. Apply to Draft Notes
+  replaces the selected item's local draft notes with the edited sections.
+  Cancel discards the dialog edits.
 - Work Design hosts Build Tree in the same viewport-width, filled-height shell
   as Context Session, with a single-region body and no workflow progress strip.
   The tree and discussion rail keep their native panels and internal scrolling;

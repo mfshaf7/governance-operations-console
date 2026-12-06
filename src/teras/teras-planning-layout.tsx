@@ -14,6 +14,7 @@ import { TerasProgressStepList } from "./teras-progress-steps";
 import { TerasSegmentedControl, type TerasSegmentedControlProps } from "./teras-segmented-control";
 import { TerasStatGroup } from "./teras-stats";
 import { TerasTextField } from "./teras-text-field";
+import { TerasWorkReference } from "./teras-work-reference";
 import { TerasZoneLayout } from "./teras-zone-layout";
 import { cx } from "./teras-utils";
 import styles from "./teras-planning-layout.module.css";
@@ -126,7 +127,7 @@ export const TerasPlanning = {
   SearchRow: element("div", styles.searchRow),
   FilterAction,
   AccessibleText: element("span", styles.spokenOnly),
-  WorkReference: element("span", styles.scopeWorkReference),
+  WorkReference: TerasWorkReference,
   ItemTitle: element("span", styles.readableRowTitle),
   ItemDetail: element("span", styles.readableRowDetail),
   FieldHint: element("p", styles.readableRowDetail),
@@ -136,7 +137,6 @@ export const TerasPlanning = {
   EntryPanel: layout(TerasPanel, styles.planEntry),
   EntryDetails: element("section", styles.planEntry),
   FormDialog: layout(TerasDialog, styles.technicalPlanFormDialog),
-  ReviewDialog: layout(TerasDialog, styles.technicalPlanReviewDialog),
   ReaderEntry: element("div", styles.planReaderEntry),
   ReaderList,
   RecordDetails: element("div", styles.sequenceRecordDetails),

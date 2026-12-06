@@ -6,6 +6,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import { ChevronRight } from "lucide-react";
 
 import styles from "./teras-patterns.module.css";
 import { TerasContentTray } from "./teras-content-tray";
@@ -30,6 +31,7 @@ export type TerasSelectableRowProps = Omit<
   label: ReactNode;
   onSelect: () => void;
   selected?: boolean;
+  showChevron?: boolean;
   status?: ReactNode;
   tone?: TerasTone;
 };
@@ -42,16 +44,19 @@ export function TerasSelectableRow({
   label,
   onSelect,
   selected = false,
+  showChevron = false,
   status,
   tone = "warn",
   ...props
 }: TerasSelectableRowProps) {
+  const hasChevron = showChevron && !disabled;
   return (
     <button
       aria-label={ariaLabel}
       aria-pressed={selected}
       className={cx(styles.terasSelectableRow, className)}
       data-current={selected}
+      data-has-chevron={hasChevron || undefined}
       data-has-detail={detail ? "true" : "false"}
       data-has-status={status ? "true" : "false"}
       data-tone={tone}
@@ -67,6 +72,7 @@ export function TerasSelectableRow({
       {status ? (
         <span className={styles.terasSelectableRowStatus}>{status}</span>
       ) : null}
+      {hasChevron ? <ChevronRight aria-hidden="true" className={styles.terasSelectableRowChevron} size={15} /> : null}
     </button>
   );
 }

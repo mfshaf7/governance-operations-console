@@ -110,15 +110,15 @@ export function ContextBoardSequenceView({
             })}
           </ul>
           <TerasActionRow spacing="none" role="group" aria-label="Diagram controls">
-            <TerasActionButton className={styles.sequenceIconAction} emphasis="secondary" size="table-compact"
+            <TerasActionButton emphasis="secondary" size="icon-compact"
               aria-label="Back to previous focus" title="Back to previous focus"
               disabled={onSelectNode ? !onBack : !localFocus.history.length} onClick={onSelectNode ? onBack : goBack}>
               <ArrowLeft size={14} aria-hidden="true" />
             </TerasActionButton>
             {current && !onSelectNode ? <TerasActionButton emphasis="secondary" size="table-compact" onClick={() => select("")}>Show all paths</TerasActionButton> : null}
-            <TerasActionButton className={styles.sequenceIconAction} emphasis="secondary" size="table-compact"
+            <TerasActionButton emphasis="secondary" size="icon-compact"
               aria-label="Zoom out" title="Zoom out" disabled={zoom <= .05} onClick={() => setScale(Math.max(.05, zoom / 1.35))}>−</TerasActionButton>
-            <TerasActionButton className={styles.sequenceIconAction} emphasis="secondary" size="table-compact"
+            <TerasActionButton emphasis="secondary" size="icon-compact"
               aria-label="Zoom in" title="Zoom in" disabled={zoom >= 2} onClick={() => setScale(Math.min(2, Math.max(.15, zoom * 1.35)))}>+</TerasActionButton>
             <TerasActionButton emphasis="secondary" size="table-compact" aria-label="Fit diagram" title="Fit diagram"
               onClick={() => { setScale(null); diagram.current?.parentElement?.scrollTo({ top: 0, left: 0 }); }}>Fit</TerasActionButton>
@@ -127,7 +127,7 @@ export function ContextBoardSequenceView({
           </TerasActionRow>
         </div>
         <TerasContentRegion scroll className={styles.sequenceCanvas} aria-label="Implementation sequence canvas" tabIndex={0}
-          data-teras-diagram-canvas style={{ height: compact ? layout.height + 18 : undefined }}>
+          data-teras-diagram-canvas>
           <svg ref={diagram} width={layout.width * zoom} height={layout.height * zoom}
             viewBox={`0 0 ${layout.width} ${layout.height}`} role="group" aria-label="Select a change or work item">
             <defs>

@@ -17,6 +17,7 @@ export function TerasAdvisorStatusBar({ actions, connection, conversationStatus 
     state: "checking", label: "Checking",
     description: "Assistant connection has not been checked. The selected model is checked when you send a request.",
   };
+  const conversationLabel = conversationStatus === "Conversation not selected" ? "Not selected" : conversationStatus;
   return <div className={styles.advisorStatusBar} data-agent-status-bar>
     <div className={styles.advisorStatusLine} data-has-actions={actions ? "true" : undefined}>
       <span className={styles.advisorConnection} data-state={status.state}
@@ -27,7 +28,7 @@ export function TerasAdvisorStatusBar({ actions, connection, conversationStatus 
       </span>
       <span className={styles.advisorConversationStatus} role="status"
         aria-label="Conversation save status" title={conversationStatus}>
-        Conversation · {conversationStatus}
+        Conversation · {conversationLabel}
       </span>
       {actions ? <div className={styles.advisorStatusActions}>{actions}</div> : null}
     </div>

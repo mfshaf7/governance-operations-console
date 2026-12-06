@@ -451,7 +451,6 @@ presentation/workflows/work-design/embedded-products/build-tree/index.ts
 presentation/workflows/work-design/embedded-products/build-tree/use-work-design-build-tree.ts
 presentation/workflows/work-design/embedded-products/build-tree/work-design-build-tree-dialogs.tsx
 presentation/workflows/work-design/embedded-products/build-tree/work-design-build-tree-view-model.ts
-presentation/workflows/work-design/embedded-products/build-tree/work-design-build-tree-view.module.css
 presentation/workflows/work-design/embedded-products/build-tree/work-design-build-tree-view.tsx
 presentation/workflows/work-design/embedded-products/context-board/index.ts
 presentation/workflows/work-design/embedded-products/context-board/use-work-design-context-board.ts

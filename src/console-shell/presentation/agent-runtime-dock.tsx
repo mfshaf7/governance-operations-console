@@ -32,8 +32,10 @@ const presenceTone: Record<AgentRuntimeActivityState, ConsoleTone> = {
 export function AgentRuntimeDock({
   providerStatus,
   onOpenActivityItem,
+  relatedWorkspaceOpen,
 }: {
   onOpenActivityItem?: (item: RecentAiActivity) => void;
+  relatedWorkspaceOpen: boolean;
   providerStatus: AgentProviderStatus | null;
 }) {
   const [runtimeStatusOpen, setRuntimeStatusOpen] = useState(false);
@@ -134,7 +136,7 @@ export function AgentRuntimeDock({
           </p>
         </button>
 
-        <RecentAiActivityPanel onOpenItem={onOpenActivityItem} />
+        <RecentAiActivityPanel onOpenItem={onOpenActivityItem} relatedWorkspaceOpen={relatedWorkspaceOpen} />
       </aside>
 
       <AgentRuntimeStatusDialog
@@ -163,7 +165,7 @@ export function AgentRuntimeDock({
                     aria-label={`Inspect ${runtime.displayName}`}
                     className={styles.runtimeRow}
                     key={runtime.runtimeId}
-                    onClick={() => { setRuntimeStatusOpen(false); setSelectedRuntimeId(runtime.runtimeId); }}
+                    onClick={() => setSelectedRuntimeId(runtime.runtimeId)}
                     type="button"
                   >
                     <span className={styles.runtimeRowHeader}>

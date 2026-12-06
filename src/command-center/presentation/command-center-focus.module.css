@@ -457,11 +457,6 @@
   line-height: 0.92rem;
 }
 
-.dialogContent {
-  display: grid;
-  gap: 1rem;
-}
-
 @media (max-width: 760px) {
   .header {
     align-items: flex-start;

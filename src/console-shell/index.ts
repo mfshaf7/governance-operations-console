@@ -2,10 +2,6 @@ import type { ConsoleBoundary } from "../console-architecture";
 
 export { ConsoleShellFrame } from "./console-shell-frame";
 export {
-  ConsoleConnectedRegister,
-  ConsoleConnectedSurface,
-} from "./console-connected-surface";
-export {
   ConsoleSurfaceActionGroup,
   ConsoleSurfaceButton,
   ConsoleSurfaceCheckboxGroup,
@@ -67,12 +63,6 @@ export type {
   AgentContextSourceMode,
 } from "./context/agent-context-candidate";
 export type { ConsoleShellFrameProps } from "./console-shell-frame";
-export type {
-  ConsoleConnectedRegisterCell,
-  ConsoleConnectedRegisterRow,
-  ConsoleConnectedSurfaceAccent,
-  ConsoleConnectedSurfaceEntry,
-} from "./console-connected-surface";
 export type {
   ConsoleSurfaceButtonVariant,
   ConsoleSurfaceCheckItem,

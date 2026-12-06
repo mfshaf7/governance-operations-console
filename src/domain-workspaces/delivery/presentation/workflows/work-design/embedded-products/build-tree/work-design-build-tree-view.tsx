@@ -46,7 +46,6 @@ import type {
   WorkDesignNode,
   WorkDesignNodeKind,
 } from "../../model/work-design-model.ts";
-import styles from "@/domain-workspaces/delivery/presentation/workflows/work-design/embedded-products/build-tree/work-design-build-tree-view.module.css";
 
 type WorkDesignAdvisorTranscriptLine = {
   id: string;
@@ -274,7 +273,7 @@ export function WorkDesignBuildTreeView({
         />
         {selectedDraftEditorOpen ? (
           <>
-            <TerasFieldStack className={styles.draftEditorFields} fill="middle" spacing="comfortable">
+            <TerasFieldStack fill="middle" minimumHeight="editor" spacing="comfortable">
               <TerasTextField
                 disabled={readOnly}
                 {...buildTreeEditorFieldProps}

@@ -252,9 +252,21 @@ test("package entry and advisor are scoped, manual and undoable without canonica
  await step(modal,"Plan the changes").click();
  await expect(modal.getByRole("tab",{name:/^Work responsibilities/})).toHaveCount(0);
  await modal.getByRole("tab",{name:/^Source revisions/}).click();
+ const contextButton=modal.getByRole("button",{name:"Context",exact:true});
+ await contextButton.click();
+ const context=page.getByRole("dialog",{name:"Advisor context",exact:true});
+ await expect(context.getByRole("heading",{name:"Source revisions",exact:true})).toBeVisible();
+ await expect(context.getByRole("button",{name:"Plan section to discuss",exact:true})).toHaveCount(0);
+ await context.getByRole("button",{name:"Related plan sections",exact:true}).click();
+ await page.getByRole("option",{name:"Exclude related plan sections",exact:true}).click();
+ await context.getByRole("button",{name:"Close dialog",exact:true}).click();
+ await expect(contextButton).toBeFocused();
  await prompt.fill("Explain this section");
  await run.click();
  await expect.poll(()=>state.advisor.length).toBe(2);expect(state.advisor[1].scope).toMatchObject({role:"execution-architecture",readOnly:true});expect(state.requests).toEqual([]);
+ expect(JSON.parse(state.advisor[1].scope.context).observations).toMatchObject({
+  planView:"edit", supportingPlan:null, coveredWork:expect.any(Array), sourceObservations:expect.anything(),
+ });
  await prompt.fill("Draft revisions from recorded facts");
  await run.click();
  await expect.poll(()=>state.advisor.length).toBe(3);await expect(modal).toContainText("read-only; no edits are allowed");expect(state.requests).toEqual([]);
@@ -523,6 +535,11 @@ test("the three-step flow stays navigable and the package entry opens the Work B
  await widen.click();
  await expect.poll(async()=>(await advisor.boundingBox()).width).toBeGreaterThan(initialWidth);
  await expect(prompt).toHaveValue("Explain the execution check");
+ await expect(advisor.getByRole("button",{name:"Restore advisor width",exact:true})).toBeVisible();
+ await page.setViewportSize({width:1100,height:720});
+ await expect(advisor.getByRole("button",{name:"Restore advisor width",exact:true})).toBeHidden();
+ await expect(prompt).toHaveValue("Explain the execution check");
+ await page.setViewportSize({width:1280,height:720});
  await continueToPlan.click();
  await expect(step(modal,"Plan the changes")).toHaveAttribute("aria-current","step");
  const tools=modal.getByRole("group",{name:"Plan tools",exact:true});
@@ -689,11 +706,18 @@ test("a saved plan reveals an entry on selection and reuses recorded form values
  await reviewList.getByRole("button",{name:"Compatibility report",exact:true}).click();
  await expect(reviewList).toHaveCount(0);
  await expect(reader.locator("[data-plan-review-entry]")).toBeVisible();
+ await expect(reader.getByRole("heading",{name:"Compatibility report",exact:true})).toBeVisible();
+ await expect(reader.getByRole("row",{name:"Handoff ID handoff:compatibility-report",exact:true})).toBeVisible();
+ await expect(reader.getByText("The report checks the exact source revision.",{exact:true})).toBeVisible();
  await expect(reader.getByRole("heading",{name:"Sending the evidence",exact:true})).toBeVisible();
  await expect(reader.getByRole("heading",{name:"Receiving the evidence",exact:true})).toBeVisible();
- for(const reference of ["User story #4","User story #3"]){
-  const metadata=reader.locator('[class*="terasMetadataValue"]');
-  await expect(metadata.getByText(reference,{exact:true}).first()).toHaveCSS("color","rgb(255, 193, 90)");
+ for(const [name, label, reference] of [
+  ["Sending the evidence", "Work item supplying evidence", "User story #4"],
+  ["Receiving the evidence", "Work item using evidence", "User story #3"],
+ ]){
+  const metadata=reader.getByRole("table",{name,exact:true});
+  const workItem=metadata.getByRole("row",{name:new RegExp(label)});
+  await expect(workItem.getByText(reference,{exact:true})).toHaveCSS("color","rgb(255, 193, 90)");
  }
  await expect(reader.getByText("Compatibility report",{exact:true})).toHaveCount(1);
  await reader.getByRole("button",{name:"Back to entries",exact:true}).click();
@@ -1137,6 +1161,63 @@ test("large verification plans add incomplete drafts and finish them in the shar
  expect(state.errors).toEqual([]);
 });
 
+test("decision review identifies open and resolved records from both entry points", async ({page}) => {
+ const initialPlan=technicalPlanInput();
+ initialPlan.architecture.contradictions_open_decisions=[{
+  id:"decision:report-timing",status:"open",
+  summary:"Choose when to publish the compatibility report\n\nThe report can go out after build verification or with the release notes.",
+  resolution:null,
+ },{
+  id:"decision:compatibility-ci",status:"resolved",summary:"Keep the compatibility check in CI",
+  resolution:"Run the compatibility check before merging the site change.",
+ }];
+ const {modal,state}=await open(page,{initialPlan});
+ await step(modal,"Review & record").click();
+
+ const shortcut=modal.getByRole("button",{name:"Show decision details",exact:true});
+ await shortcut.click();
+ const openDetails=page.getByRole("dialog",{name:"Open decisions",exact:true});
+ const openList=openDetails.getByRole("list",{name:"Open decisions",exact:true});
+ await expect(openList.getByRole("button")).toHaveCount(1);
+ const search=openDetails.getByRole("textbox",{name:"Find open decisions",exact:true});
+ await search.fill("release notes");
+ const openRow=openList.getByRole("button",{name:/^Choose when to publish the compatibility report/});
+ await openRow.click();
+ await expect(openDetails.getByRole("heading",{name:"Decision details",exact:true})).toBeVisible();
+ await expect(openDetails.getByRole("heading",{name:"Choose when to publish the compatibility report",exact:true})).toHaveCount(0);
+ await expect(openDetails.getByRole("row",{name:"Decision ID decision:report-timing",exact:true})).toBeVisible();
+ const openSummary=openDetails.getByRole("article",{name:"Decision summary",exact:true});
+ await expect(openSummary).toContainText("Choose when to publish the compatibility report");
+ await expect(openSummary).toContainText("with the release notes.");
+ await openDetails.getByRole("button",{name:"Back to entries",exact:true}).click();
+ await expect(openRow).toBeFocused();
+ await expect(search).toHaveValue("release notes");
+ await openDetails.getByRole("button",{name:"Close review details",exact:true}).click();
+ await expect(shortcut).toBeFocused();
+
+ await modal.getByRole("button",{name:"Review area",exact:true}).click();
+ await page.getByRole("option",{name:"Approvals & Decisions",exact:true}).click();
+ const section=modal.getByRole("button",{name:"Decisions details",exact:true});
+ await section.click();
+ const details=page.getByRole("dialog",{name:"Decisions",exact:true});
+ const list=details.getByRole("list",{name:"Decisions",exact:true});
+ await expect(list.getByRole("button")).toHaveCount(2);
+ const resolved=list.getByRole("button",{name:/^Keep the compatibility check in CI/});
+ await expect(resolved).toContainText("Resolved");
+ await resolved.click();
+ await expect(details.getByRole("heading",{name:"Decision details",exact:true})).toBeVisible();
+ await expect(details.getByRole("heading",{name:"Keep the compatibility check in CI",exact:true})).toHaveCount(0);
+ await expect(details.getByRole("article",{name:"Decision summary",exact:true})).toHaveText("Keep the compatibility check in CI");
+ await expect(details.getByRole("row",{name:"Decision ID decision:compatibility-ci",exact:true})).toBeVisible();
+ await expect(details.getByText("Run the compatibility check before merging the site change.",{exact:true})).toBeVisible();
+ await details.getByRole("button",{name:"Back to entries",exact:true}).click();
+ await expect(resolved).toBeFocused();
+ await details.getByRole("button",{name:"Close review details",exact:true}).click();
+ await expect(section).toBeFocused();
+ expect(state.requests).toEqual([]);
+ expect(state.savedDraft.revision).toBe(1);
+});
+
 test("large review lists and narrow scope use the available workspace", async ({page}) => {
  await page.setViewportSize({width:1280,height:720});
  const initialPlan=technicalPlanInput();
@@ -1148,6 +1229,12 @@ test("large review lists and narrow scope use the available workspace", async ({
  }));
  const {modal}=await open(page,{initialPlan});
  await step(modal,"Review & record").click();
+ const rationaleButton=modal.getByRole("button",{name:"Read plan rationale",exact:true});
+ await rationaleButton.click();
+ const rationale=page.getByRole("dialog",{name:"Plan rationale",exact:true});
+ await expect(rationale.locator('[data-width="standard"][data-height="content"]')).toBeVisible();
+ await rationale.getByRole("button",{name:"Close plan rationale",exact:true}).click();
+ await expect(rationaleButton).toBeFocused();
  const covered=modal.getByRole("button",{name:"View covered work",exact:true});
  await covered.click();
  const scopeReader=page.getByRole("dialog",{name:"Covered work",exact:true});
@@ -1158,18 +1245,33 @@ test("large review lists and narrow scope use the available workspace", async ({
 
  await modal.getByRole("button",{name:"Source revisions details",exact:true}).click();
  const sources=page.getByRole("dialog",{name:"Source revisions",exact:true});
+ const sourcesFrame=sources.locator('[data-width="standard"][data-height="content"]');
  const revisionSearch=sources.getByRole("textbox",{name:"Find source revisions",exact:true});
+ await revisionSearch.fill("No matching repository");
+ await expect(sources.getByText("No entries match this search.",{exact:true})).toBeVisible();
  await revisionSearch.fill("governance");
  await expect(sources.getByRole("button",{name:/governance-operations-console.*main · bbbbbbbbbbbb/})).toBeVisible();
  const revisionRow=sources.getByRole("button",{name:/governance-operations-console.*main · bbbbbbbbbbbb/});
+ const revisionChevron=revisionRow.locator(":scope > svg");
+ await expect(revisionChevron).toHaveAttribute("aria-hidden","true");
+ await expect(revisionChevron).toHaveCSS("filter",/drop-shadow/);
  await revisionRow.click();
- await expect(sources.locator("[data-plan-review-entry]")).toBeVisible();
+ const revisionEntry=sources.getByRole("region",{name:"governance-operations-console",exact:true});
+ await expect(revisionEntry.getByText("Recorded repository revision",{exact:true})).toBeVisible();
+ await expect(revisionEntry.getByRole("heading",{name:"governance-operations-console",exact:true})).toBeVisible();
+ await expect(sources.getByRole("table",{name:"Source revisions fields",exact:true})).toBeVisible();
  await expect(sources.getByText("governance-operations-console",{exact:true})).toHaveCount(1);
+ expect((await sourcesFrame.boundingBox()).height).toBeLessThan(450);
  await sources.getByRole("button",{name:"Back to entries",exact:true}).click();
  await expect(revisionRow).toBeFocused();
  await expect(revisionSearch).toHaveValue("governance");
- expect((await sources.locator('[data-width="standard"][data-height="content"]').boundingBox()).height).toBeLessThan(450);
+ expect((await sourcesFrame.boundingBox()).height).toBeLessThan(450);
  await sources.getByRole("button",{name:"Close review details",exact:true}).click();
+ await modal.getByRole("button",{name:"Review area",exact:true}).click();
+ await page.getByRole("option",{name:"Approvals & Decisions",exact:true}).click();
+ const noApprovals=modal.getByRole("button",{name:"Required approvals details",exact:true});
+ await expect(noApprovals).toBeDisabled();
+ await expect(noApprovals.locator(":scope > svg")).toHaveCount(0);
  await modal.getByRole("button",{name:"Review area",exact:true}).click();
  await page.getByRole("option",{name:"Verification",exact:true}).click();
  const sections=modal.getByRole("list",{name:"Review sections",exact:true});
@@ -1187,15 +1289,36 @@ test("large review lists and narrow scope use the available workspace", async ({
  const reader=page.getByRole("dialog",{name:"Verification cases",exact:true});
  const list=reader.getByRole("list",{name:"Verification cases",exact:true});
  expect((await list.boundingBox()).height).toBeGreaterThan(450);
- const readerFrame = reader.locator('[data-height="fill"][data-width="large"]');
+ expect(await list.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
+ const readerFrame = reader.locator('[data-height="content"][data-width="large"]');
  const listFrameHeight = (await readerFrame.boundingBox()).height;
  const search=reader.getByRole("textbox",{name:"Find verification cases",exact:true});
+ const laterRow=list.getByRole("button",{name:/Expected result 55/});
+ await laterRow.scrollIntoViewIfNeeded();
+ const scrollTop=await list.evaluate(node => node.scrollTop);
+ expect(scrollTop).toBeGreaterThan(0);
+ await expect(search).toBeInViewport();
+ await laterRow.click();
+ await expect(reader.getByRole("heading",{name:"Expected result 55 from the verified source",exact:true})).toBeInViewport();
+ await reader.getByRole("button",{name:"Back to entries",exact:true}).click();
+ await expect(laterRow).toBeFocused();
+ expect(await list.evaluate(node => node.scrollTop)).toBe(scrollTop);
+ await search.fill("No matching verification case");
+ await expect(reader.getByText("No entries match this search.",{exact:true})).toBeVisible();
+ expect((await readerFrame.boundingBox()).height).toBeLessThan(listFrameHeight);
  await search.fill("Expected result 72 ");
+ const filteredFrameHeight = (await readerFrame.boundingBox()).height;
+ expect(filteredFrameHeight).toBeLessThan(listFrameHeight);
  const row=list.getByRole("button",{name:/Expected result 72/});
  await expect(row).toContainText("Success path · Before merge · 2 work items");
+ await expect(row).not.toContainText("**");
  await row.click();
  await expect(reader.getByText("Real Git repository",{exact:true})).toBeVisible();
- await expect(reader.locator('[class*="terasMetadataValue"]').getByText("User story #3",{exact:true})).toHaveCSS("color","rgb(255, 193, 90)");
+ const caseFields=reader.getByRole("table",{name:"Verification cases fields",exact:true});
+ await expect(caseFields.getByText("User story #3",{exact:true})).toHaveCSS("color","rgb(255, 193, 90)");
+ await expect(caseFields.getByRole("row",{name:"Case ID case:verification-72",exact:true})).toBeVisible();
+ await expect(reader.locator("summary").filter({hasText:"Record details"})).toHaveCount(0);
+ const caseTitle=reader.getByRole("heading",{name:"Expected result 72 from the verified source",exact:true});
  const expectedOutcome=reader.getByRole("article",{name:"Expected outcome",exact:true});
  await expect(expectedOutcome.locator("..")).toHaveCSS("background-color","rgb(248, 244, 235)");
  for(const reference of ["Risk 1393","User Story #4"]){
@@ -1207,19 +1330,26 @@ test("large review lists and narrow scope use the available workspace", async ({
  await expect(what).toBeVisible();
  await expect(how).toBeVisible();
  expect((await how.boundingBox()).x).toBeGreaterThan((await what.boundingBox()).x);
- await expect(reader.getByRole("heading",{name:"Verification case 72",exact:true})).toBeInViewport();
+ await expect(caseTitle).toBeInViewport();
  await expect(reader.locator("[data-plan-review-entry]")).toBeVisible();
- expect((await readerFrame.boundingBox()).height).toBeLessThan(listFrameHeight);
+ const detailFrameHeight = (await readerFrame.boundingBox()).height;
+ expect(detailFrameHeight).toBeLessThan(listFrameHeight);
+ expect(detailFrameHeight).toBeGreaterThan(filteredFrameHeight);
  await expect(reader.getByRole("heading",{name:"Expected outcome",exact:true})).toBeVisible();
- await expect(reader.getByText("Expected result 72 from the verified source",{exact:true})).toHaveCount(1);
+ await expect(expectedOutcome.getByText("Expected result 72 from the verified source",{exact:true})).toHaveCount(1);
  await reader.getByRole("button",{name:"Back to entries",exact:true}).click();
  await expect(row).toBeFocused();
  await expect(search).toHaveValue("Expected result 72 ");
- expect((await readerFrame.boundingBox()).height).toBe(listFrameHeight);
+ expect((await readerFrame.boundingBox()).height).toBe(filteredFrameHeight);
+ await page.setViewportSize({width:820,height:720});
+ await row.click();
+ await expect(caseTitle).toBeInViewport();
+ await expectedOutcome.scrollIntoViewIfNeeded();
+ await expect(expectedOutcome).toBeInViewport();
+ expect((await readerFrame.boundingBox()).height).toBeLessThan(720);
  await reader.getByRole("button",{name:"Close review details",exact:true}).click();
  await expect(section).toBeFocused();
 
- await page.setViewportSize({width:820,height:720});
  await step(modal,"Choose scope").click();
  const tree=modal.getByRole("region",{name:"Package work by Feature",exact:true});
  expect((await tree.boundingBox()).height).toBeGreaterThan(175);

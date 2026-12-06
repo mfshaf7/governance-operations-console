@@ -13,12 +13,13 @@ import {
 
 import {
   TerasActionButton,
+  TerasActionRow,
   TerasDraftCloseGuardDialog,
   TerasEmptyState,
   TerasContentTray,
   TerasDialog,
+  TerasDialogMetadata,
   TerasFieldStack,
-  TerasMetadataList,
   TerasModalShell,
   TerasNoteField,
   TerasPanel,
@@ -26,6 +27,7 @@ import {
   TerasSelectField,
   TerasList,
   TerasSignalItem,
+  TerasStatusPill,
   TerasTextField,
   TerasTrayStack,
 } from "@/teras";
@@ -39,6 +41,7 @@ import {
   executionActionApplyMetadata,
   executionActionDraftMetadata,
   executionActionReceiptMetadata,
+  executionItemBlockerMetadata,
 } from "./execution-action-view-model.ts";
 import {
   executionActionInitialOperatorPayload,
@@ -127,8 +130,10 @@ export function ExecutionActionModal({
     itemBlockerReview && field.id === "resume_status" ? "Return to" : field.label;
   const missingFields = executionActionMissingPayloadFields(applyIntent);
   const missingInputs = operatorFields.filter(field => missingFields.includes(field.id));
-  const returnStatus = operatorFields.find(field => field.id === "resume_status")?.options
-    ?.find(option => option.value && option.value === operatorPayload.resume_status)?.label;
+  const returnStatuses = operatorFields.find(field => field.id === "resume_status")?.options;
+  const returnStatus = returnStatuses?.find(option => option.value && option.value === operatorPayload.resume_status)?.label;
+  const clearedStatus = returnStatuses?.find(option => option.value === receipt?.blockerClearedTo)?.label;
+  const receiptTone = itemBlockerReview && !clearedStatus ? "info" : "ok";
   const operatorDraftDirty = operatorFields.some(
     (field) =>
       (operatorPayload[field.id] ?? "") !==
@@ -191,13 +196,114 @@ export function ExecutionActionModal({
     );
   }
 
+  const draftFields = actionStep === "draft" && operatorFields.length > 0 ? (
+    <TerasFieldStack spacing="loose">
+      {operatorFields.map((field) => {
+        const value = operatorPayload[field.id] ?? "";
+        const required = applyIntent.required_payload_fields.includes(field.id);
+        const helper = required ? "Required for this action." : "Optional.";
+
+        if (field.kind === "select") {
+          return (
+            <TerasSelectField
+              key={field.id}
+              label={inputLabel(field)}
+              helper={helper}
+              onValueChange={(nextValue) =>
+                updateOperatorPayload(field.id, nextValue)
+              }
+              options={field.options ?? []}
+              value={value}
+            />
+          );
+        }
+
+        if (field.kind === "date") {
+          return (
+            <TerasTextField
+              key={field.id}
+              label={field.label}
+              helper={helper}
+              required={required}
+              onValueChange={(nextValue) =>
+                updateOperatorPayload(field.id, nextValue)
+              }
+              placeholder={field.placeholder}
+              type="date"
+              value={value}
+            />
+          );
+        }
+
+        return (
+          <TerasNoteField
+            key={field.id}
+            label={field.label}
+            helper={helper}
+            required={required}
+            minimumHeight="short"
+            onValueChange={(nextValue) =>
+              updateOperatorPayload(field.id, nextValue)
+            }
+            placeholder={field.placeholder}
+            value={value}
+          />
+        );
+      })}
+    </TerasFieldStack>
+  ) : null;
+  const draftDetails = actionStep === "draft" ? (
+    <>
+      {itemBlockerReview ? <TerasDialogMetadata ariaLabel="Blocker details" items={executionItemBlockerMetadata(applyIntent, {
+        label: "Package", value: packageSummary.display_name,
+      })} /> : <TerasDialogMetadata presentation="cards" items={executionActionDraftMetadata({
+        action,
+        actionContract,
+        applyIntent,
+        packageSummary,
+      })} />}
+      {applyIntent.advisor_reason ? (
+        <TerasContentTray kicker="Advisor Reason">
+          {applyIntent.advisor_reason}
+        </TerasContentTray>
+      ) : null}
+      {draftFields && (itemBlockerReview ? draftFields : (
+        <TerasContentTray kicker="Operator Input">{draftFields}</TerasContentTray>
+      ))}
+    </>
+  ) : null;
+  const receiptItems = actionStep === "receipt"
+    ? executionActionReceiptMetadata({ action, actionContract, applyIntent, packageSummary, receipt })
+    : [];
+  const blockerReceiptHeader = clearedStatus
+    ? {
+        title: `Blocker cleared · ${clearedStatus}`,
+        statusLabel: "Applied",
+        description: "Return to the Work Board to see the updated item.",
+      }
+    : { title: "Action recorded", statusLabel: "Recorded", description: "Check the Work Board for the current status." };
+  const editAnswers = (
+    <TerasActionButton emphasis="secondary" onClick={() => onActionStepChange("draft")}>
+      Edit answers
+    </TerasActionButton>
+  );
+  const applyError = error ? (
+    <TerasList frame="contained">
+      <TerasSignalItem
+        detail={error}
+        label="Apply stopped"
+        title="The change could not be confirmed"
+        tone="danger"
+      />
+    </TerasList>
+  ) : null;
+
   return (
     <>
       <TerasModalShell
         bodyLayout="scroll"
         height="content"
         width="standard"
-        modalAttributes={itemBlockerReview ? { style: { maxWidth: "42rem" } } : undefined}
         description={itemBlockerReview ? "Review the recorded blocker before returning this item to active work." : actionContract.modalDescription}
         footer={
           <>
@@ -238,97 +344,66 @@ export function ExecutionActionModal({
         title={itemBlockerReview ? "Review Blocker" : "Execution Action"}
       >
         {actionStep === "draft" ? (
-          <TerasTrayStack spacing="compact">
-            <TerasPanel
-              frame="padded"
-              treatment="state"
-              spacing="compact"
-              tone={action.tone}
-            >
-              <TerasPanelHeader
-                kicker={actionContract.familyLabel}
-                title={itemBlockerReview ? "What’s blocking this item" : actionContract.draftTitle}
-                description={itemBlockerReview ? packageTree?.blocker?.statement : actionContract.draftDescription}
-              />
-              {itemBlockerReview ? <TerasMetadataList items={[
-                { label: "Work item", value: applyIntent.target_display_name },
-                { label: "Package", value: packageSummary.display_name },
-              ]} /> : <TerasMetadataList
-                items={executionActionDraftMetadata({
-                  action,
-                  actionContract,
-                  applyIntent,
-                  packageSummary,
-                })}
-              />}
-              {applyIntent.advisor_reason ? (
-                <TerasContentTray kicker="Advisor Reason">
-                  {applyIntent.advisor_reason}
-                </TerasContentTray>
-              ) : null}
-              {operatorFields.length > 0 ? (
-                <TerasContentTray kicker="Operator Input">
-                  <TerasFieldStack spacing="loose">
-                    {operatorFields.map((field) => {
-                      const value = operatorPayload[field.id] ?? "";
-                      const required = applyIntent.required_payload_fields.includes(field.id);
-                      const helper = required ? "Required for this action." : "Optional.";
-
-                      if (field.kind === "select") {
-                        return (
-                          <TerasSelectField
-                            key={field.id}
-                            label={inputLabel(field)}
-                            helper={helper}
-                            onValueChange={(nextValue) =>
-                              updateOperatorPayload(field.id, nextValue)
-                            }
-                            options={field.options ?? []}
-                            value={value}
-                          />
-                        );
-                      }
-
-                      if (field.kind === "date") {
-                        return (
-                          <TerasTextField
-                            key={field.id}
-                            label={field.label}
-                            helper={helper}
-                            required={required}
-                            onValueChange={(nextValue) =>
-                              updateOperatorPayload(field.id, nextValue)
-                            }
-                            placeholder={field.placeholder}
-                            type="date"
-                            value={value}
-                          />
-                        );
-                      }
-
-                      return (
-                        <TerasNoteField
-                          key={field.id}
-                          label={field.label}
-                          helper={helper}
-                          required={required}
-                          minimumHeight="short"
-                          onValueChange={(nextValue) =>
-                            updateOperatorPayload(field.id, nextValue)
-                          }
-                          placeholder={field.placeholder}
-                          value={value}
-                        />
-                      );
-                    })}
-                  </TerasFieldStack>
-                </TerasContentTray>
-              ) : null}
-            </TerasPanel>
+          <TerasTrayStack spacing={itemBlockerReview ? "normal" : "compact"}>
+            {itemBlockerReview ? (
+              <>
+                <TerasPanel frame="padded" treatment="rail" tone="warn">
+                  <TerasPanelHeader
+                    kicker={actionContract.familyLabel}
+                    title="What’s blocking this item"
+                    description={packageTree?.blocker?.statement}
+                    statusLabel="Blocked"
+                    statusTone="warn"
+                  />
+                </TerasPanel>
+                {draftDetails}
+              </>
+            ) : (
+              <TerasPanel
+                frame="padded"
+                treatment="state"
+                spacing="compact"
+                tone={action.tone}
+              >
+                <TerasPanelHeader
+                  kicker={actionContract.familyLabel}
+                  title={actionContract.draftTitle}
+                  description={actionContract.draftDescription}
+                />
+                {draftDetails}
+              </TerasPanel>
+            )}
           </TerasTrayStack>
         ) : null}
 
-        {actionStep === "apply" ? (
+        {actionStep === "apply" && itemBlockerReview ? (
+          <TerasTrayStack spacing="normal">
+            <TerasPanel frame="padded" treatment="rail" tone="warn">
+              <TerasPanelHeader
+                kicker="Confirmation"
+                title="Clear this blocker?"
+                description={returnStatus
+                  ? "Confirm the blocker has been resolved and the item can return to the selected status."
+                  : "Choose the status the work item should return to."}
+                statusLabel="Confirm clear"
+                statusTone="warn"
+                actionsLayout="inline"
+                actions={!returnStatus ? (
+                  <TerasActionRow spacing="tight">
+                    <TerasStatusPill tone="warn">Status required</TerasStatusPill>
+                    {editAnswers}
+                  </TerasActionRow>
+                ) : undefined}
+              />
+            </TerasPanel>
+            <TerasDialogMetadata ariaLabel="Confirmation details" items={executionItemBlockerMetadata(applyIntent, {
+              label: "Return to", value: returnStatus ?? "Choose a status",
+            })} />
+            {applyError}
+          </TerasTrayStack>
+        ) : null}
+
+        {actionStep === "apply" && !itemBlockerReview ? (
           <TerasTrayStack spacing="compact">
             <TerasPanel
               frame="padded"
@@ -337,26 +412,22 @@ export function ExecutionActionModal({
               tone="warn"
             >
               <TerasPanelHeader
-                kicker={itemBlockerReview ? "Confirmation" : "Apply Review"}
-                title={itemBlockerReview ? "Clear this blocker?" : actionContract.applyTitle}
-                description={itemBlockerReview ? "Confirm the blocker has been resolved and the item can return to the selected status." : actionContract.applyDescription}
+                kicker="Apply Review"
+                title={actionContract.applyTitle}
+                description={actionContract.applyDescription}
               />
-              {itemBlockerReview ? <TerasMetadataList items={[
-                { label: "Work item", value: applyIntent.target_display_name },
-                { label: "Return to", value: returnStatus ?? "Choose a status" },
-              ]} /> : <TerasMetadataList
+              <TerasDialogMetadata
+                presentation="cards"
                 items={executionActionApplyMetadata({
                   action,
                   actionContract,
                   applyIntent,
                 })}
-              />}
+              />
               {missingInputs.length > 0 ? <TerasContentTray title="Needed before applying"
                 description={missingInputs.map(inputLabel).join(" · ")}
-                actions={<TerasActionButton emphasis="secondary" onClick={() => onActionStepChange("draft")}>
-                  Edit answers
-                </TerasActionButton>} /> : null}
-              {!itemBlockerReview ? <TerasList frame="contained">
+                actions={editAnswers} /> : null}
+              <TerasList frame="contained">
                 {applyIntent.gate_checks.map((gate) => (
                   <TerasSignalItem
                     statusLabel={gate.passed ? "Clear" : "Blocked"}
@@ -366,17 +437,8 @@ export function ExecutionActionModal({
                     tone={gate.tone}
                   />
                 ))}
-              </TerasList> : null}
-              {error ? (
-                <TerasList frame="contained">
-                  <TerasSignalItem
-                    detail={error}
-                    label="Apply stopped"
-                    title="The change could not be confirmed"
-                    tone="danger"
-                  />
-                </TerasList>
-              ) : null}
+              </TerasList>
+              {applyError}
             </TerasPanel>
           </TerasTrayStack>
         ) : null}
@@ -385,25 +447,19 @@ export function ExecutionActionModal({
           <TerasTrayStack spacing="compact">
             <TerasPanel
               frame="padded"
-              treatment="state"
+              treatment={itemBlockerReview ? "rail" : "state"}
               spacing="compact"
-              tone="ok"
+              tone={receiptTone}
             >
-              <TerasPanelHeader
-                kicker="Action Receipt"
-                title={actionContract.receiptTitle}
-                description={actionContract.receiptDescription}
-              />
-              <TerasMetadataList
-                items={executionActionReceiptMetadata({
-                  action,
-                  actionContract,
-                  applyIntent,
-                  packageSummary,
-                  receipt,
-                })}
-              />
+              {itemBlockerReview ? (
+                <TerasPanelHeader kicker="Result" statusTone={receiptTone} {...blockerReceiptHeader} />
+              ) : (
+                <TerasPanelHeader kicker="Action Receipt" title={actionContract.receiptTitle}
+                  description={actionContract.receiptDescription} />
+              )}
+              {!itemBlockerReview && <TerasDialogMetadata presentation="cards" items={receiptItems} />}
             </TerasPanel>
+            {itemBlockerReview && <TerasDialogMetadata ariaLabel="Blocker receipt" items={receiptItems} />}
           </TerasTrayStack>
         ) : null}
       </TerasModalShell>

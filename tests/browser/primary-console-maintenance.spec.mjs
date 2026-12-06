@@ -25,7 +25,20 @@ async function ready(page){
 }
 test("long technical evidence stays contained at supported sizes; monitor tabs and agent modal keep keyboard ownership",async({page})=>{
  await page.route("**/api/governance-activity*",r=>r.fulfill({json:snapshot("synthetic:head",null)}));await ready(page);
- await page.getByRole("button",{name:"Show all events",exact:true}).click();await page.getByRole("button",{name:"View all activity",exact:true}).click();const history=page.getByRole("dialog",{name:"Activity History",exact:true});await history.locator('[aria-label="Governance activity history"] button').filter({has:page.locator('time')}).first().click();await history.getByText("Technical evidence and original record",{exact:true}).click();
+ await page.getByRole("button",{name:"Show all events",exact:true}).click();
+ const recent=page.getByRole("region",{name:"Recent governance activity",exact:true});
+ await recent.locator("button").filter({has:page.locator("time")}).first().click();
+ const inline=recent.locator("..").locator("aside");
+ await expect(inline.getByText("Source authority",{exact:true})).toBeVisible();
+ await expect(inline.locator('[data-treatment="card"]')).toHaveCount(0);
+
+ await page.getByRole("button",{name:"View all activity",exact:true}).click();
+ const history=page.getByRole("dialog",{name:"Activity History",exact:true});
+ await history.locator('[aria-label="Governance activity history"] button').filter({has:page.locator("time")}).first().click();
+ const eventDetail=history.locator("aside");
+ await expect(eventDetail.locator(':scope > [data-treatment="card"]')).toHaveCount(2);
+ await history.getByText("Technical evidence and original record", {exact:true}).click();
+ await expect(eventDetail.locator('details [data-shape="list"][data-treatment="card"]')).toBeVisible();
  for(const width of [1200,1440,1700,1920]){await page.setViewportSize({width,height:900});const bounds=await history.locator("aside").evaluate(n=>({client:n.clientWidth,scroll:n.scrollWidth}));expect(bounds.scroll).toBeLessThanOrEqual(bounds.client+2);await expect(history.getByText(event().subject.ref,{exact:true})).toBeVisible()}
  await page.keyboard.press("Escape");const resources=page.getByRole("tab",{name:"RESOURCES",exact:true});await resources.focus();await page.keyboard.press("ArrowRight");await expect(page.getByRole("tab",{name:"COMPONENTS",exact:true})).toHaveAttribute("aria-selected","true");await page.keyboard.press("End");await expect(page.getByRole("tab",{name:"ALERTS",exact:true})).toHaveAttribute("aria-selected","true");
  const embedded=page.getByRole("region",{name:"Agent Console",exact:true});await embedded.getByRole("button",{name:"Expand agent interaction console",exact:true}).focus();await page.keyboard.press("Enter");const modal=page.getByRole("dialog",{name:"Agent Console",exact:true});await expect(modal).toBeVisible();await modal.getByRole("button",{name:/^(Floating agent|Agent) context mode$/}).focus();await page.keyboard.press("Shift+Tab");expect(await modal.evaluate(n=>n.contains(document.activeElement))).toBe(true);await page.keyboard.press("Escape");await expect(embedded.getByRole("button",{name:"Expand agent interaction console",exact:true})).toBeFocused();

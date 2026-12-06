@@ -91,6 +91,7 @@ export function TerasRecordTable<Row>({
   profile = "register",
   rows,
   selectedRowId,
+  viewportLabel,
 }: {
   ariaLabel: string;
   columns: Array<TerasRecordTableColumn<Row>>;
@@ -101,6 +102,7 @@ export function TerasRecordTable<Row>({
   profile?: TerasRecordTableProfile;
   rows: Row[];
   selectedRowId?: string | null;
+  viewportLabel?: string;
 }) {
   const sizing = useRecordTableSizing(ariaLabel, columns);
   const hasEvidenceColumn = columns.some((column) => column.intent === "evidence");
@@ -117,6 +119,9 @@ export function TerasRecordTable<Row>({
   return (
     <div
       ref={sizing.shellRef}
+      aria-label={viewportLabel}
+      role={viewportLabel ? "region" : undefined}
+      tabIndex={viewportLabel ? 0 : undefined}
       data-column-sizing={sizing.sizes.widths.length ? "ready" : undefined}
       className={styles.recordTableShell}
       data-density={density}
