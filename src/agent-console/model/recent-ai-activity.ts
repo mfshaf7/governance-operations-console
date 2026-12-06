@@ -55,3 +55,24 @@ export function aiActivityWorkspace(item: RecentAiActivity): "PROPOSAL" | "PROTO
   if (["work-design-context", "work-design-tree", "refinement-metadata", "execution-tree", "execution-architecture", "work-design-blocker", "refinement-blocker"].includes(item.kind) && /^(delivery-[1-9][0-9]*|delivery-package:[1-9][0-9]*)$/.test(item.subjectRef)) return "DELIVERY";
   return item.kind === "definition-design" && item.subjectRef.startsWith("definition:") ? "ORCHESTRATION" : null;
 }
+
+export function aiActivityDestination(item: RecentAiActivity) {
+  const workspace = aiActivityWorkspace(item);
+  if (!workspace || !item.subjectRef) return null;
+
+  switch (item.kind) {
+    case "execution-architecture":
+      return { workspace, subjectRef: item.subjectRef, move: "delivery.execution-board.inspect-technical-plan", label: "Open technical plan" };
+    case "execution-tree":
+      return { workspace, subjectRef: item.subjectRef, move: "delivery.execution-board.inspect", label: "Open in Execution" };
+    case "refinement-metadata":
+    case "refinement-blocker":
+      return { workspace, subjectRef: item.subjectRef, move: "delivery.refinement.inspect", label: "Open in Refinement" };
+    case "work-design-context":
+    case "work-design-tree":
+    case "work-design-blocker":
+      return { workspace, subjectRef: item.subjectRef, move: "delivery.work-design.inspect", label: "Open in Work Design" };
+    default:
+      return { workspace, subjectRef: item.subjectRef, move: "ai-activity.inspect", label: "Open related item" };
+  }
+}

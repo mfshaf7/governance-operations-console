@@ -3,9 +3,12 @@
 import type { ReactNode } from "react";
 
 import {
+  TerasActionRow,
   TerasPanel,
   TerasPanelHeader,
   TerasPanelStack,
+  TerasSegmentedControl,
+  TerasUtilityButton,
 } from "@/teras";
 
 import type { BuildTreeViewMode } from "./build-tree-model";
@@ -61,48 +64,34 @@ export function BuildTreeEditor({
   return (
     <div className={styles.buildTreeEditorGrid}>
       <TerasPanel
-        className={styles.buildTreeEditorTreePanel}
         frame="padded"
+        layout="header-toolbar-body"
+        overflow="hidden"
         treatment="neutral"
       >
         <TerasPanelHeader
           actions={
-            <div
-              aria-label={resolvedCopy.viewSwitchAriaLabel}
-              className={styles.buildTreeEditorViewSwitch}
-            >
-              {buildTreeViewModeOptions.map(({ mode: optionMode, label }) => (
-                <button
-                  aria-pressed={mode === optionMode}
-                  className={
-                    mode === optionMode
-                      ? styles.buildTreeEditorViewSwitchActive
-                      : ""
-                  }
-                  key={optionMode}
-                  onClick={() => onSelectMode(optionMode)}
-                  type="button"
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <TerasSegmentedControl
+              ariaLabel={resolvedCopy.viewSwitchAriaLabel}
+              onValueChange={onSelectMode}
+              options={buildTreeViewModeOptions.map(({ label, mode: value }) => ({ label, value }))}
+              value={mode}
+            />
           }
           actionsLayout="inline"
           kicker={resolvedCopy.treeKicker}
           title={resolvedCopy.treeTitle}
           description={resolvedCopy.treeDescription}
         />
-        <div className={styles.buildTreeEditorUtilityRow}>
-          <button
+        <TerasActionRow className={styles.buildTreeEditorUtilityRow} spacing="none">
+          <TerasUtilityButton
             aria-label={buildTreeToggleAllAriaLabel(treeFullyExpanded)}
-            className={styles.buildTreeEditorToggleAll}
             onClick={onToggleAll}
-            type="button"
+            variant="subtle"
           >
             {buildTreeToggleAllLabel(treeFullyExpanded)}
-          </button>
-        </div>
+          </TerasUtilityButton>
+        </TerasActionRow>
         {treeContent}
       </TerasPanel>
 

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ScanSearch, ShieldCheck } from "lucide-react";
 
-import { TerasDialog, TerasMetadataList } from "@/teras";
+import { TerasContentTray, TerasDialog, TerasMetadataList, TerasTechnicalDetails } from "@/teras";
 
 import {
   evaluateAgentContextPolicy,
@@ -46,8 +46,8 @@ function contextProjection(
   if (decision.code === "cgg-required") {
     return {
       detail:
-        "The workflow service (OOS) sends this context to the Context Governance Gateway (CGG) for admission before the model can use it.",
-      label: "CGG check on send",
+        "The assistant can use this information after it passes the check on send.",
+      label: "Checked on send",
       state: "available",
     };
   }
@@ -200,96 +200,39 @@ export function AgentContextPanel({
       <TerasDialog
         contentOverflow="auto"
         height="content"
-        description="Visible context candidate and local screening. OOS must obtain CGG admission before any model use."
+        description="Review the information available for the next message."
         kicker="Agent Context"
         onClose={() => setDetailsOpen(false)}
         open={detailsOpen && Boolean(candidate)}
-        title="Context Candidate"
+        title="Inspect context"
         width="standard"
       >
         {candidate ? (
-          <TerasMetadataList
-            columns={2}
-            items={[
-              {
-                label: "Projection",
-                tone: decision.attached ? "ok" : "muted",
-                value: projection.label,
-              },
-              { label: "Mode", value: modeLabel(mode) },
-              {
-                label: "Local Policy",
-                value: decision.policyProfile,
-              },
-              { label: "Surface", value: candidate.title },
-              {
-                label: "Summary",
-                value: candidate.summary,
-              },
-              {
-                label: "Source Authority",
-                value: candidate.sourceAuthority,
-              },
-              {
-                label: "Source Mode",
-                value: sourceModeLabel(candidate.sourceMode),
-              },
-              {
-                label: "Scope",
-                value:
-                  candidate.scope === "workspace" ? "Workspace" : "Page",
-              },
-              { label: "Freshness", value: candidate.freshness },
-              {
-                label: "Observed",
-                value: formatContextTimestamp(candidate.observedAt),
-              },
-              {
-                label: "Projected",
-                value: formatContextTimestamp(candidate.projectedAt),
-              },
-              {
-                label: "Context budget",
-                value: `${decision.budgetUsedChars}/${decision.budgetLimitChars} characters`,
-              },
-              {
-                label: "Proposed context size",
-                value: `${decision.candidateChars} characters`,
-              },
-              {
-                label: "Input Screening",
-                value: "Secret-like input is rejected before a request",
-              },
-              {
-                label: "CGG admission receipt",
-                value: "Recorded per admitted invocation; this candidate preview does not prove admission",
-              },
-              {
-                detail:
-                  candidate.safeActions.join(" / ") ||
-                  "No guidance scope declared.",
-                label: "Guidance Scope",
-                value: `${candidate.safeActions.length} declared`,
-              },
-              {
-                detail:
-                  candidate.signals.join(" / ") ||
-                  "No context signals declared.",
-                label: "Signals",
-                value: `${candidate.signals.length} available`,
-              },
-              {
-                detail: references.join(" / ") || "No references declared.",
-                label: "References",
-                value: `${references.length} available`,
-              },
-              {
-                label: "Boundary",
-                value: candidate.boundary,
-              },
-            ]}
-            wrap
-          />
+          <>
+            <TerasContentTray
+              title={candidate.title}
+              description={candidate.summary}
+            />
+            <TerasMetadataList wrap items={[
+              { label: "Scope", value: modeLabel(mode) },
+              { label: "Next message", value: projection.label, detail: projection.detail },
+              { label: "Source status", value: candidate.freshness },
+              { label: "Information available", value: candidate.signals.join(" / ") || "No additional information available." },
+            ]} />
+            <TerasTechnicalDetails items={[
+              { label: "Local policy", value: decision.policyProfile },
+              { label: "Source authority", value: candidate.sourceAuthority },
+              { label: "Source mode", value: sourceModeLabel(candidate.sourceMode) },
+              { label: "Observed", value: formatContextTimestamp(candidate.observedAt) },
+              { label: "Projected", value: formatContextTimestamp(candidate.projectedAt) },
+              { label: "Context size", value: `${decision.candidateChars} characters proposed · ${decision.budgetUsedChars}/${decision.budgetLimitChars} used` },
+              { label: "Input screening", value: "Secret-like input is rejected before a request." },
+              { label: "Admission receipt", value: "Recorded for each admitted request." },
+              { label: "Guidance scope", value: candidate.safeActions.join(" / ") || "No guidance scope declared." },
+              { label: "References", value: references.join(" / ") || "No references declared." },
+              { label: "Boundary", value: candidate.boundary },
+            ]} />
+          </>
         ) : null}
       </TerasDialog>
     </>

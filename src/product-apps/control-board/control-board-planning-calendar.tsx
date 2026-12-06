@@ -1,7 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { TerasActionButton, TerasActionRow, TerasContentTray, TerasEmptyState, TerasMetadataList, TerasSelectField } from "@/teras";
+import {
+  TerasActionButton,
+  TerasActionRow,
+  TerasContentTray,
+  TerasEmptyState,
+  TerasFieldStack,
+  TerasMetadataList,
+  TerasSelectField,
+} from "@/teras";
 import styles from "./control-board-planning-calendar.module.css";
 
 export type PlanningCalendarBand = {
@@ -56,7 +64,7 @@ export function ControlBoardPlanningCalendar({ bands, pi, anchor, hasSavedDates,
 
   return (
     <div className={styles.layout}>
-      <TerasContentTray className={styles.month} kicker={isSetup ? "Calendar preview" : undefined}
+      <TerasContentTray kicker={isSetup ? "Calendar preview" : undefined}
         title={isSetup ? monthLabel : pi || "Planning calendar"} description={isSetup ? undefined : monthLabel}
         actions={<TerasActionRow spacing="tight">
           <TerasActionButton size="table-compact" emphasis="secondary" aria-label="Previous month"
@@ -103,7 +111,7 @@ export function ControlBoardPlanningCalendar({ bands, pi, anchor, hasSavedDates,
           })}
         </div>
       </TerasContentTray>
-      <div className={styles.details}>
+      <TerasFieldStack spacing="comfortable">
         {planned.length > 0 && <TerasSelectField label="Jump to iteration" value={details?.kind === "iteration" ? details.id : ""}
           options={[{ value: "", label: "Select an iteration" }, ...planned.map(band => ({ value: band.id, label: band.label }))]}
           onValueChange={id => {
@@ -121,7 +129,7 @@ export function ControlBoardPlanningCalendar({ bands, pi, anchor, hasSavedDates,
             : hasSavedDates ? planned.length ? "Select an iteration to see its dates and recorded assignments."
               : "This PI has saved dates and no dated iterations."
             : pi ? `${pi} has no saved calendar dates.` : "There is no PI selected."}</TerasEmptyState>}
-      </div>
+      </TerasFieldStack>
     </div>
   );
 }

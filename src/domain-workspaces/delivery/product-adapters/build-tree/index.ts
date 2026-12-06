@@ -14,7 +14,6 @@ export {
   workDesignScaffoldSectionsForNode,
   workDesignScaffoldSectionsWithDraft,
   workDesignScaffoldStateLabel,
-  workDesignScaffoldTraceSummary,
 } from "./work-design-build-tree-scaffold.ts";
 export type { WorkDesignScaffoldSection } from "./work-design-build-tree-scaffold.ts";
 export {

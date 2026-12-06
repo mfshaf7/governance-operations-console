@@ -70,7 +70,7 @@ export function PrototypeCandidatePromotionSupportPanels({
     });
 
     return (
-      <TerasPanelStack fill="last">
+      <TerasPanelStack bounded="first" fill="last" minimumFillHeight="medium" scroll>
         <TerasWizardPanel
           actions={
             <TerasStatusPill tone={candidatePromotionReadyTone(draftComplete)}>

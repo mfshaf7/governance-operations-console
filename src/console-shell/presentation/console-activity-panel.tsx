@@ -5,6 +5,8 @@ import type { ButtonHTMLAttributes } from "react";
 
 import { TerasLoadingIndicator, TerasLoadingState,
   TerasDialog,
+  TerasMetadataList,
+  TerasTechnicalDetails,
   TerasFilterBar,
 } from "@/teras";
 import type { GovernanceActivitySnapshot } from "@/governance-activity/governance-activity-types";
@@ -141,7 +143,7 @@ export function ConsoleActivityPanel({
               {currentPage.truncated ? " Source history is partial; this is not the complete audit history." : " No additional truncation reported for this page."}
               {!includeRoutine ? " Routine evidence reads are hidden; choose All events to inspect them." : " All event types in this page are shown."}
             </p>
-            <ConsoleSurfaceTechnicalDetails summary="Source coverage and limits"
+            <TerasTechnicalDetails summary="Source coverage and limits"
               items={currentPage.sources.map(source => ({ label: source.label,
                 value: `${source.state}; ${source.truncated ? "additional records exist outside this source window" : "no source truncation reported"}. Responsible component: ${source.authority}. Source: ${source.sourceId}.`,
               }))} />
@@ -203,7 +205,7 @@ export function ConsoleActivityPanel({
               />
             </section>
 
-            <ActivityDetail event={dialogSelectedEvent} />
+            <ActivityDetail event={dialogSelectedEvent} inHistory />
           </div>
         </div>
       </TerasDialog>
@@ -259,8 +261,10 @@ function ActivityList({
 
 function ActivityDetail({
   event,
+  inHistory = false,
 }: {
   event: ConsoleActivityEvent | null;
+  inHistory?: boolean;
 }) {
   if (!event) {
     return (
@@ -273,6 +277,13 @@ function ActivityDetail({
   }
 
   const display = activityPresentation(event);
+  const facts = [
+    { label: "Occurred", value: `${fullDateTimeFormatter.format(new Date(event.occurredAt))} UTC` },
+    { label: "Category", value: display.category },
+    { label: "Actor", value: event.actor.ref },
+    { label: "Evidence origin", value: event.durability === "source-projected" ? "Source projection (source-projected)" : humanize(event.durability) },
+  ];
+  const EvidenceDetails = inHistory ? TerasTechnicalDetails : ConsoleSurfaceTechnicalDetails;
   const references = [
     { label: "Original subject", value: event.subject.ref },
     { label: "Original action", value: event.action.label },
@@ -313,30 +324,29 @@ function ActivityDetail({
 
       <p className={styles.eventSummary}>{display.summary}</p>
 
-      <dl className={styles.detailFacts}>
-        <div>
-          <dt>Occurred</dt>
-          <dd>{fullDateTimeFormatter.format(new Date(event.occurredAt))} UTC</dd>
-        </div>
-        <div>
-          <dt>Category</dt>
-          <dd>{display.category}</dd>
-        </div>
-        <div>
-          <dt>Actor</dt>
-          <dd>{event.actor.ref}</dd>
-        </div>
-        <div>
-          <dt>Evidence origin</dt>
-          <dd>{event.durability === "source-projected" ? "Source projection (source-projected)" : humanize(event.durability)}</dd>
-        </div>
-      </dl>
-
-      <div className={styles.sourceBlock}>
-        <span>Source authority</span>
-        <strong>{event.source.authority}</strong>
-
-      </div>
+      {inHistory ? (
+        <>
+          <TerasMetadataList topOffset="compact" wrap items={facts} />
+          <TerasMetadataList columns={1} topOffset="compact" wrap items={[
+            { label: "Source authority", value: event.source.authority },
+          ]} />
+        </>
+      ) : (
+        <>
+          <dl className={styles.detailFacts}>
+            {facts.map(fact => (
+              <div key={fact.label}>
+                <dt>{fact.label}</dt>
+                <dd>{fact.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className={styles.sourceBlock}>
+            <span>Source authority</span>
+            <strong>{event.source.authority}</strong>
+          </div>
+        </>
+      )}
 
       {event.nextActions && event.nextActions.length > 0 ? (
         <div className={styles.sourceBlock}>
@@ -347,7 +357,7 @@ function ActivityDetail({
       ) : null}
 
       {references.length > 0 ? (
-        <ConsoleSurfaceTechnicalDetails summary="Technical evidence and original record" items={references} />
+        <EvidenceDetails summary="Technical evidence and original record" items={references} />
       ) : null}
     </aside>
   );

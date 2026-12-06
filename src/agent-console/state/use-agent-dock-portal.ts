@@ -8,7 +8,10 @@ export function useAgentDockPortal(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     const update = () => {
-      const dialogs = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]:not(.model-dock-native)")];
+      // Agent-owned dialogs use the native top layer without moving or hiding their dock.
+      const dialogs = [...document.querySelectorAll<HTMLDialogElement>(
+        "dialog[open]:not(.model-dock-native):not(:has(.model-dock-conversation-recovery))",
+      )];
       const top = dialogs.at(-1);
       const host = top?.querySelector<HTMLElement>(":scope > [data-agent-console-host]") ?? null;
       setSurface(current => {

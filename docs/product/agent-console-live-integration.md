@@ -162,6 +162,23 @@ Source merge-readiness is covered by
 still requires `gate:agent-console-operating-acceptance` and the Platform
 commissioning proof owned by work item #1246.
 
+## Conversation controls and related work
+
+Inspect context shows the current subject, scope, and the information available
+for the next message. Expand Technical details to examine source references and
+screening evidence. Admission occurs when a request is sent.
+
+New conversation asks before discarding an unsent message in either Primary
+Console agent. Keep editing retains the message. Start new clears it after the
+current session closes successfully.
+
+Open an entry from Recent AI activity to inspect that request. Use See full
+history to browse and page through the activity list. A row in history opens the
+same activity details. Use Back to history to return to that row on the same
+page. Expand Technical details to inspect the recorded references.
+Open technical plan shows the package’s recorded plan in Execution for
+inspection. Close the related workspace to return to the activity details.
+
 ## Focus and Workspace
 
 In the approved unpublished continuity checkpoint, the OOS overview instruction
@@ -247,8 +264,14 @@ Omitted earlier messages are reported; selected turns are never cut mid-text.
 
 Conversation status, explicit Retry, New conversation and server/browser conflict
 choices distinguish acknowledged storage from temporary input. A failed initial
-read blocks history-backed sending while preserving typed text; explicit current
-context only keeps the source/admission controls and clearly has no server save.
+read blocks history-backed sending while preserving typed text. Console agents,
+source assistants, and workflow advisors with saved conversations open **Recovery**
+from the conversation status line.
+**Retry loading history** checks for saved messages again. **Continue without
+history** uses the current context in a temporary conversation without saving new
+messages to the server. Both choices retain unsent text and use the existing
+source and admission controls. **Retry saving** is available when an existing
+conversation fails to save.
 New conversation is not deletion of canonical records or immutable model activity.
 Selected-project detail is described below. Security acceptance, publication and
 real-provider qualification remain pending; this source is not live activation.

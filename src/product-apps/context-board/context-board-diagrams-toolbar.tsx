@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { TerasActionButton, TerasActionRow, TerasContentTray, TerasDialog,
+import { TerasActionButton, TerasActionRow, TerasContentTray, TerasDialog, TerasFieldStack,
   TerasNoteField, TerasSelectField, TerasTextField } from "@/teras";
 import type { ContextBoardController } from "./use-context-board-controller";
 import type { ContextDiagramDetails } from "./use-context-board-diagrams.ts";
@@ -49,7 +49,7 @@ export function ContextBoardDiagramsToolbar({ board }: { board: ContextBoardCont
         description="Give each view a clear purpose. All diagrams belong to the same saved and finalized brief."
         actions={<><TerasActionButton emphasis="secondary" onClick={() => setEditing(null)}>{readOnly ? "Close" : "Cancel"}</TerasActionButton>
           {!readOnly ? <TerasActionButton disabled={!draft.name.trim()} onClick={save}>{editing === "create" || editing === "duplicate" ? "Add diagram" : "Save changes"}</TerasActionButton> : null}</>}>
-        <div className={styles.fields}>
+        <TerasFieldStack spacing="wide">
           <TerasTextField autoFocus label="Diagram name" maxLength={200} value={draft.name} disabled={readOnly}
             placeholder="Example: Runtime interactions" onValueChange={name => setDraft(value => ({ ...value, name }))} />
           <TerasSelectField label="Diagram type" disabled={readOnly} value={draft.diagramType}
@@ -68,7 +68,7 @@ export function ContextBoardDiagramsToolbar({ board }: { board: ContextBoardCont
             </TerasActionRow>
             <small>Position {position + 1} of {document.entries.length}. Save changes to keep the new order.</small>
           </TerasContentTray> : null}
-        </div>
+        </TerasFieldStack>
       </TerasDialog>
       <TerasDialog open={removing} onClose={() => setRemoving(false)} width="compact" height="content" contentOverflow="auto"
         kicker="Delete diagram" title={`Delete ${current.name}?`} closeLabel="Cancel diagram deletion"

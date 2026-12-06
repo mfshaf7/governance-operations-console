@@ -159,8 +159,6 @@ dialog:has(.technicalPlanFormDialog) [role="option"] {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.planSectionTabs[role="tablist"] button[aria-selected="true"]:is(:hover, :focus-visible) { color: #17130d; }
-.planSectionTabs[role="tablist"] button:focus-visible { outline: 1px solid currentColor; outline-offset: -3px; }
 @container teras-section-editor (width < 45rem) {
   .planSectionHeader { display: contents; }
   .planSectionTabs { grid-column: 1 / -1; }
@@ -331,7 +329,6 @@ dialog:has(.technicalPlanFormDialog) [role="option"] {
 .scopeFeature > summary > small { color: #cbbd9f; font-size: .72rem; white-space: nowrap; }
 .scopeFeature[open] > summary { margin-bottom: .6rem; }
 .scopeFeature[open] > summary > span { font-weight: 650; }
-.scopeWorkReference { color: var(--teras-readout-accent, var(--amber)); white-space: nowrap; }
 .spokenOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .searchRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; align-items: end; }
 .planWorkPicker { container: technical-plan-work-picker / inline-size; }
@@ -352,7 +349,7 @@ dialog:has(.technicalPlanFormDialog) [role="option"] {
 .sequenceWorkspace {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: fit-content(61%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 45%) minmax(0, 1fr);
   grid-template-areas: "map map" "browse selected";
   gap: .65rem;
   min-width: 0;
@@ -361,8 +358,8 @@ dialog:has(.technicalPlanFormDialog) [role="option"] {
 .sequenceWorkspace > [data-frame] > .referenceContent { overscroll-behavior: contain; }
 .generatedDiagram {
   grid-area: map;
-  align-self: start;
   min-width: 0;
+  min-height: 0;
   max-block-size: 100%;
   container: technical-plan-map / inline-size;
 }
@@ -371,6 +368,8 @@ dialog:has(.technicalPlanFormDialog) [role="option"] {
   gap: .45rem;
 }
 .generatedDiagram > .referenceContent[data-scroll="true"] {
+  align-content: stretch;
+  grid-template-rows: minmax(0, 1fr);
   padding-inline: 0;
   scrollbar-gutter: stable both-edges;
 }
@@ -437,7 +436,7 @@ dialog:has(.technicalPlanFormDialog) [role="option"] {
 @container technical-plan-area (width < 35rem) {
   .sequenceWorkspace {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: fit-content(33%) repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 33%) repeat(2, minmax(0, 1fr));
     grid-template-areas: "map" "browse" "selected";
   }
 }
@@ -491,8 +490,6 @@ dialog:has(.technicalPlanFormDialog) [role="option"] {
 }
 .sequenceRelations { margin: 0; padding: 0; list-style: none; }
 .sequenceRelations li + li { margin-block-start: .35rem; }
-.selectionTools { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
-.selectionTools > :first-child { flex: 1 1 14rem; }
 .readableRowTitle, .readableRowDetail { display: block; white-space: normal; overflow-wrap: anywhere; }
 .readableRowTitle { font-weight: 600; font-family: system-ui, sans-serif; font-size: .79rem; line-height: 1.3; text-transform: none; color: #f3ebdd; }
 .readableRowDetail { font-size: .73rem; line-height: 1.28; color: #c7baa4; }
@@ -552,21 +549,12 @@ dialog:has(.technicalPlanFormDialog) [role="option"] {
   .savedArchitectureBrief[data-scroll="true"] { min-height: clamp(16rem, 40dvh, 24rem); }
 }
 
-.generatedDiagram [aria-label="Implementation sequence canvas"] {
-  max-height: min(21rem, 42vh);
-}
-
 @media (max-height: 800px) {
   .referenceViewSwitcher[role="radiogroup"] {
     display: inline-flex;
     grid-area: views;
     justify-self: start;
     max-inline-size: 100%;
-  }
-  .referenceViewSwitcher > button[aria-checked="true"] { color: #17130d; }
-  .referenceViewSwitcher > button:focus-visible {
-    outline: 1px solid var(--focus-ring, #ffd17c);
-    outline-offset: -1px;
   }
   .sequenceWorkspace[data-reference-view] {
     grid-template-columns: minmax(0, 1fr);
@@ -609,23 +597,20 @@ dialog:has(.technicalPlanFormDialog) [role="option"] {
   }
 }
 
-.technicalPlanReviewDialog[data-height="fill"]:has([data-plan-review-entry]) {
-  height: auto;
-}
-
-.technicalPlanReviewDialog [data-teras-list]:has(> .planInspectionRow) {
-  grid-auto-rows: max-content;
-}
-
 .planReaderList {
-  display: flex;
-  flex-direction: column;
+  display: grid;
   min-height: 0;
 }
 
-.planReaderList > [data-teras-field-stack] {
-  flex: 1 1 0;
-  min-height: 0;
+.planReaderList > [data-teras-field-stack][data-fill="last"] {
+  display: grid;
+  grid-template-rows: max-content minmax(0, 1fr);
+  grid-auto-rows: auto;
+  align-content: stretch;
+}
+
+.planReaderList [data-teras-list][data-fit="fill"] {
+  height: auto;
 }
 
 .planReaderEntry {
@@ -701,6 +686,13 @@ dialog:has(.technicalPlanFormDialog) [role="option"] {
   }
   .overviewLayout[data-teras-zone-layout][data-variant="main-aside"] > [data-teras-zone] { height: auto; }
   .overviewLayout[data-teras-zone-layout] { grid-template-rows: minmax(max(34rem, 100%), 1fr) auto; }
+}
+.advisorWidthControl {
+  aspect-ratio: 1;
+  padding: 0;
+}
+
+@media (max-width: 1180px) {
   .advisorWidthControl { display: none; }
 }
 @media (max-width: 700px) {

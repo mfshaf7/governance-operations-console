@@ -1,12 +1,13 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
 import {
   TerasPlanning,
   TerasActionButton,
   TerasActionRow,
   TerasContentTray,
+  TerasDialog,
+  TerasDialogMetadata,
   TerasDocument,
   TerasEmptyState,
   TerasFieldGrid,
@@ -22,6 +23,7 @@ import {
   TerasTechnicalDetails,
   TerasTextField,
 } from "@/teras";
+import { documentSummary } from "@/teras/teras-document-content.ts";
 import { technicalPlanCaseEntry, technicalPlanGroups, technicalPlanEntryName, technicalPlanOptionLabels,
   technicalPlanVerificationReaders } from "../../../../work-model/execution/technical-plan-preparation.ts";
 import { technicalPlanChangeGroupName, technicalPlanDisplayLabel, technicalPlanOverviewFacts, technicalPlanSection, technicalPlanSectionValue, type TechnicalPlanDraft, type TechnicalPlanSection } from "../../../../work-model/execution/technical-plan-model.ts";
@@ -87,23 +89,36 @@ const summaryReaders = {
   },
 };
 
+const reviewEntryCategories: Partial<Record<string, string>> = {
+  "Decisions": "Decision",
+  "Evidence handoffs": "Evidence handoff",
+  "Open decisions": "Decision",
+  "Source revisions": "Recorded repository revision",
+  "Verification cases": "Verification case",
+};
+
 function reviewFieldLabel(key: string) {
   if (key === "nodes") return "Change groups";
   if (key === "gate_id") return "Approval ID";
+  if (key === "handoff_id") return "Handoff ID";
   if (key === "allowed_capability_ids") return "Allowed actions";
   if (key === "prohibited_capability_ids") return "Prohibited actions";
   return technicalPlanDisplayLabel(key);
 }
 
-export function TechnicalPlanValue({ value, name = "Plan", titles = {}, fill = false, compact = false, review = false, field, entryTitle }: {
-  value: unknown; name?: string; titles?: Record<string,string>; fill?: boolean; compact?: boolean;
+function hasInspectableEntries(value: unknown) {
+  return Array.isArray(value) && value.some(item => item !== null && typeof item === "object");
+}
+
+export function TechnicalPlanValue({ value, name = "Plan", titles = {}, compact = false, review = false, field, entryTitle }: {
+  value: unknown; name?: string; titles?: Record<string,string>; compact?: boolean;
   review?: boolean; field?: string; entryTitle?: string;
 }) {
   if (value === null || value === undefined || value === "") return <TerasEmptyState>Not recorded</TerasEmptyState>;
   const readable = compact || review;
   if (Array.isArray(value)) {
     if (!value.length) return <TerasEmptyState>No entries recorded</TerasEmptyState>;
-    if (value.every(item => item === null || typeof item !== "object")) {
+    if (!hasInspectableEntries(value)) {
       const capabilityIds = review && (field === "allowed_capability_ids" || field === "prohibited_capability_ids");
       const prose = review && ["rollback_units", "cleanup_obligations", "terminal_conditions"].includes(field ?? "");
       return <TerasList frame="contained" ariaLabel={name} scrollHeight={review && value.length > 8 ? "medium" : undefined}>
@@ -119,7 +134,7 @@ export function TechnicalPlanValue({ value, name = "Plan", titles = {}, fill = f
         </TerasPlanning.ReaderEntry>)}
       </TerasList>;
     }
-    return <TechnicalPlanEntries value={value} name={name} titles={titles} fill={fill}
+    return <TechnicalPlanEntries value={value} name={name} titles={titles}
       compact={compact} review={review} rootReview={review && field === undefined} />;
   }
   if (review && isAuthorizationRef(value)) {
@@ -139,9 +154,11 @@ export function TechnicalPlanValue({ value, name = "Plan", titles = {}, fill = f
     return <p>{readable ? renderTechnicalPlanWorkReferences(label) : label}</p>;
   }
   const rows = Object.entries(value);
-  if (!rows.length) return <TerasEmptyState>Not recorded</TerasEmptyState>;
   const handoff = review && name === "Evidence handoffs";
   const decision = review && (name === "Decisions" || name === "Open decisions");
+  if (!rows.length && !decision) return <TerasEmptyState>Not recorded</TerasEmptyState>;
+  const decisionSummary = decision && "summary" in value ? value.summary : null;
+  const isCase = review && name === "Verification cases" && rows.some(([key]) => key === "expected_outcome");
   const handoffRoles = [
     { title: "Sending the evidence", description: "The change responsible for producing the evidence.",
       keys: ["producer", "producer_landing_unit_id", "producer_work_item_id"] },
@@ -153,15 +170,19 @@ export function TechnicalPlanValue({ value, name = "Plan", titles = {}, fill = f
   const records: { key: string; label: string; item: object }[] = [];
   const technical: { label: string; value: string }[] = [];
   for (const [key, item] of rows) {
-    const label = decision && key === "summary"
-      ? "Decision" : review ? reviewFieldLabel(key) : technicalPlanDisplayLabel(key);
+    if (decision && key === "summary") continue;
+    const label = isCase && key === "id" ? "Case ID" : decision && key === "id" ? "Decision ID" :
+      review ? reviewFieldLabel(key) : technicalPlanDisplayLabel(key);
     if (item && typeof item === "object") {
       records.push({ key, label, item });
       continue;
     }
     const observed = decision && key === "status" && (item === "open" || item === "resolved")
       ? item === "open" ? "Open" : "Resolved" : reviewValueText(item, titles, key, readable);
-    if (review && ["repo", "owner_repo", "work_item_id"].includes(key) && observed === entryTitle) continue;
+    const repeatsIdentity = ["repo", "owner_repo", "work_item_id"].includes(key) && observed === entryTitle;
+    const repeatsNarrative = handoff && key === "artifact" &&
+      typeof item === "string" && item.trim() === entryTitle;
+    if (review && (repeatsIdentity || repeatsNarrative)) continue;
     if (key === "id" || readable && key === "gate_id" || review && ["handoff_id", "chain_id"].includes(key)) {
       technical.push({ label, value: compact ? reviewValueText(item, {}) : observed });
     } else if (handoff && handoffRoles.some(role => role.keys.includes(key))) {
@@ -176,7 +197,6 @@ export function TechnicalPlanValue({ value, name = "Plan", titles = {}, fill = f
   const pairedKeys = review ? relatedReviewFields.find(keys => records.filter(record => keys.includes(record.key)).length > 1) : undefined;
   const pairedRecords = pairedKeys?.flatMap(key => records.filter(record => key === record.key)) ?? [];
   const remainingRecords = pairedKeys ? records.filter(record => !pairedKeys.includes(record.key)) : records;
-  const isCase = review && name === "Verification cases" && rows.some(([key]) => key === "expected_outcome");
   const caseFacts = ["polarity", "fidelity", "target_readiness", "evidence_owner_landing_unit_id"];
   const orderedFacts = isCase
     ? [...caseFacts.flatMap(key => facts.filter(fact => key === fact.key)), ...facts.filter(fact => !caseFacts.includes(fact.key))]
@@ -185,8 +205,12 @@ export function TechnicalPlanValue({ value, name = "Plan", titles = {}, fill = f
     ...fact,
     value: readable ? renderTechnicalPlanWorkReferences(fact.value) : fact.value,
   });
-  const factsView = orderedFacts.length ? <TerasPlanning.Metadata presentation={compact ? "relationships" : "review"} columns={3}
-    items={orderedFacts.map(displayFact)} /> : null;
+  const inlineTechnical = review && technical.length === 1;
+  const visibleFacts = [...orderedFacts.map(displayFact), ...(inlineTechnical ? technical : [])];
+  const factsView = visibleFacts.length ? (
+    review ? <TerasDialogMetadata ariaLabel={`${name} fields`} items={visibleFacts} /> :
+      <TerasPlanning.Metadata presentation={compact ? "relationships" : "review"} columns={3} items={visibleFacts} />
+  ) : null;
   const narrative = (item: typeof text[number]) => typeof item.value === "string"
     ? <TerasContentTray key={item.key} title={item.label}>
       <TerasReadoutField aria-label={`${item.label} text`} fit="content" surface="field"
@@ -200,7 +224,7 @@ export function TechnicalPlanValue({ value, name = "Plan", titles = {}, fill = f
   const caseCoveredFields = ["applies_to_work_item_ids", "dimension_ids"];
   const accessFields = ["session_binding", "execution_binding"];
   const pairedNotes = review ? accessFields.flatMap(key => text.filter(item => key === item.key)) : [];
-  const noteOrder = handoff ? ["artifact", "acceptance"] : decision ? ["summary", "resolution"] : [];
+  const noteOrder = handoff ? ["artifact", "acceptance"] : decision ? ["resolution"] : [];
   const remainingNotes = review ? [
     ...noteOrder.flatMap(key => text.filter(item => key === item.key)),
     ...text.filter(item => !accessFields.includes(item.key) && !noteOrder.includes(item.key)),
@@ -227,11 +251,16 @@ export function TechnicalPlanValue({ value, name = "Plan", titles = {}, fill = f
         {handoffRoles.map(role => {
           const items = role.keys.flatMap(key => facts.filter(fact => fact.key === key));
           return items.length ? <TerasPlanning.FactsTray key={role.title} title={role.title} description={role.description}>
-            <TerasPlanning.Metadata shape="list" items={items.map(displayFact)} />
+            <TerasDialogMetadata ariaLabel={role.title} items={items.map(displayFact)} />
           </TerasPlanning.FactsTray> : null;
         })}
       </TerasPlanning.ChoiceFields> : null}
       {factsView}
+      {decision ? narrative({
+        key: "summary",
+        label: "Decision summary",
+        value: typeof decisionSummary === "string" && decisionSummary.trim() ? decisionSummary : "No summary recorded.",
+      }) : null}
       {remainingNotes.map(narrative)}
       {pairedNotes.length ? <TerasPlanning.ChoiceFields spacing="normal">{pairedNotes.map(narrative)}</TerasPlanning.ChoiceFields> : null}
       {noDependencies ? <TerasEmptyState>No prerequisites or linked approvals are recorded for this item.</TerasEmptyState> : <>
@@ -239,7 +268,7 @@ export function TechnicalPlanValue({ value, name = "Plan", titles = {}, fill = f
         {remainingRecords.map(recordPanel)}
       </>}
     </>}
-    {technical.length ? compact && technical.length === 1
+    {technical.length && !inlineTechnical ? compact && technical.length === 1
       ? <TerasPlanning.RecordDetails role="group" aria-label="Record details">
         <p>Record details</p>
         <TerasMetadataList shape="list" items={technical} />
@@ -248,62 +277,66 @@ export function TechnicalPlanValue({ value, name = "Plan", titles = {}, fill = f
   </TerasFieldStack>;
 }
 
-function TechnicalPlanEntries({ value, name, titles, fill, compact, review, rootReview }: {
-  value: unknown[]; name: string; titles: Record<string, string>; fill: boolean; compact: boolean; review: boolean; rootReview: boolean;
+function TechnicalPlanEntries({ value, name, titles, compact, review, rootReview }: {
+  value: unknown[]; name: string; titles: Record<string, string>; compact: boolean; review: boolean; rootReview: boolean;
 }) {
   const [search, setSearch] = useState("");
+  const reviewCategory = review ? reviewEntryCategories[name] : undefined;
+  const decisionEntry = reviewCategory === "Decision";
   const entries = value.map((entry, index) => {
-    if (entry && typeof entry === "object" && "expected_outcome" in entry && "polarity" in entry)
-      return technicalPlanCaseEntry(entry, index, titles);
-    const label = technicalPlanEntryName(entry, index, titles);
+    if (entry && typeof entry === "object" && "expected_outcome" in entry && "polarity" in entry) {
+      const details = technicalPlanCaseEntry(entry, index, titles);
+      const outcome = typeof entry.expected_outcome === "string" ? documentSummary(entry.expected_outcome) : "";
+      return { ...details, label: outcome || "Expected outcome not recorded" };
+    }
+    const recordedLabel = technicalPlanEntryName(entry, index, titles);
+    const summary = reviewCategory === "Evidence handoff" || reviewCategory === "Decision" ? documentSummary(recordedLabel) : "";
+    const label = summary || recordedLabel;
     const decision = (name === "Decisions" || name === "Open decisions") &&
       typeof entry === "object" && entry !== null && "status" in entry ? entry.status : "";
     const detail = isSourceRevision(entry) ? sourceRevisionSummary(entry) :
       decision === "resolved" ? "Resolved" : decision === "open" ? "Open" : undefined;
-    return { index, label, detail, searchText: [label, detail].join(" ") };
+    return { index, label, detail, searchText: [recordedLabel, label, detail].join(" ") };
   });
   const page = useTechnicalPlanEntryPage(entries.map(entry => entry.index));
   const current = page.selected === null ? null : entries[page.selected];
-  const entryType = review ? ({
-    "Verification cases": "Verification case", "Evidence handoffs": "Evidence handoff",
-    "Decisions": "Decision", "Open decisions": "Decision",
-  } as Record<string, string>)[name] : undefined;
-  if (current) return <TechnicalPlanEntryPage title={entryType ? `${entryType} ${current.index + 1}` : current.label}
-    category={review ? "" : name} framed={rootReview} reviewRoot={rootReview} heading={page.heading} onBack={page.back}>
-    <TechnicalPlanValue value={value[current.index]} name={name} titles={titles} compact={compact} review={review} entryTitle={current.label} />
-  </TechnicalPlanEntryPage>;
+  if (current) return <TerasFieldStack spacing="normal">
+    <TechnicalPlanEntryPage title={decisionEntry ? "Decision details" : current.label}
+      category={decisionEntry ? "" : review ? reviewCategory ?? "" : name}
+      framed={rootReview} reviewRoot={rootReview} heading={page.heading} onBack={page.back}>
+      <TechnicalPlanValue value={value[current.index]} name={name} titles={titles} compact={compact} review={review} entryTitle={current.label} />
+    </TechnicalPlanEntryPage>
+  </TerasFieldStack>;
   const visible = entries.filter(entry => entry.searchText.toLowerCase().includes(search.trim().toLowerCase()));
-  return <TerasPlanning.ReaderList ref={page.browse} tabIndex={-1} fill={fill}>
-    <TerasFieldStack spacing="compact" fill={fill && visible.length ? "last" : undefined}>
+  return <TerasPlanning.ReaderList ref={page.browse} tabIndex={-1} fill={rootReview}>
+    <TerasFieldStack spacing="compact" fill={rootReview && visible.length ? "last" : undefined}>
       {rootReview || value.length > 8 || search ? <TerasTextField label={`Find ${name.toLowerCase()}`} value={search} onValueChange={setSearch} /> : null}
-      {visible.length ? <TerasList frame="contained" fit={fill ? "fill" : "content"} scrollHeight={fill ? undefined : "medium"} ariaLabel={name}>
+      {visible.length ? <TerasList frame="contained" fit={rootReview ? "fill" : "content"} scrollHeight={rootReview ? undefined : "medium"} ariaLabel={name}>
         {visible.map(entry => <TerasPlanning.InspectionRow key={entry.index}
           label={<TerasPlanning.ItemTitle>{compact || review ? <TechnicalPlanWorkTitle label={entry.label} /> : entry.label}</TerasPlanning.ItemTitle>}
           detail={entry.detail ? <TerasPlanning.ItemDetail>
             {compact || review ? renderTechnicalPlanWorkReferences(entry.detail) : entry.detail}
-          </TerasPlanning.ItemDetail> : undefined} status={<ChevronRight size={15} aria-hidden="true" />}
+          </TerasPlanning.ItemDetail> : undefined} showChevron
           aria-pressed={undefined} data-plan-entry-key={entry.index} onSelect={() => page.open(entry.index)} />)}
       </TerasList> : <TerasEmptyState>No entries match this search.</TerasEmptyState>}
     </TerasFieldStack>
   </TerasPlanning.ReaderList>;
 }
 
-function CoveredWorkReader({ work, titles, fill }: { work: string[]; titles: Record<string, string>; fill: boolean }) {
+function CoveredWorkReader({ work, titles }: { work: string[]; titles: Record<string, string> }) {
   const [query, setQuery] = useState("");
   const visible = work.filter(id => `${id.replace("work-item-", "#")} ${titles[id] ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()));
-  return <TerasPlanning.ReaderList fill={fill}>
-    <TerasFieldStack spacing="compact" fill={fill && visible.length ? "last" : undefined}>
-      <TerasTextField label="Find covered work" placeholder="Work name or number" value={query} onValueChange={setQuery} />
-      {visible.length ? <TerasList frame="contained" fit={fill ? "fill" : "content"} ariaLabel="Covered work">
-        {visible.map(id => <TerasPlanning.ReaderEntry key={id} role="listitem" >
-          <TerasPlanning.ItemTitle><TechnicalPlanWorkTitle label={titles[id] ?? id.replace("work-item-", "Work item #")} /></TerasPlanning.ItemTitle>
-          {titles[id] && !titles[id].includes(id.replace("work-item-", "#")) ? <small>
-            <TechnicalPlanWorkTitle label={id.replace("work-item-", "Work item #")} />
-          </small> : null}
-        </TerasPlanning.ReaderEntry>)}
-      </TerasList> : <TerasEmptyState>No covered work matches this search.</TerasEmptyState>}
-    </TerasFieldStack>
-  </TerasPlanning.ReaderList>;
+  return <TerasFieldStack spacing="compact">
+    <TerasTextField label="Find covered work" placeholder="Work name or number" value={query} onValueChange={setQuery} />
+    {visible.length ? <TerasList frame="contained" scrollHeight="medium" ariaLabel="Covered work">
+      {visible.map(id => <TerasPlanning.ReaderEntry key={id} role="listitem" >
+        <TerasPlanning.ItemTitle><TechnicalPlanWorkTitle label={titles[id] ?? id.replace("work-item-", "Work item #")} /></TerasPlanning.ItemTitle>
+        {titles[id] && !titles[id].includes(id.replace("work-item-", "#")) ? <small>
+          <TechnicalPlanWorkTitle label={id.replace("work-item-", "Work item #")} />
+        </small> : null}
+      </TerasPlanning.ReaderEntry>)}
+    </TerasList> : <TerasEmptyState>No covered work matches this search.</TerasEmptyState>}
+  </TerasFieldStack>;
 }
 
 type ReviewReader = "rationale" | "scope" | "decisions" | "recovery" | { section: string };
@@ -374,8 +407,6 @@ export function TechnicalPlanReview({ editor, titles, sourceLabel, approval }: {
   });
   const selection = typeof reader === "object" && reader ? sections.find(item => item.section === reader.section) : null;
   const { title: readerTitle, description: readerDescription } = selection ?? summaryReaders[typeof reader === "string" ? reader : "rationale"];
-  const readerCount = reader === "scope" ? scope.length : reader === "decisions" ? decisions?.length : count(selection?.value);
-  const fillReader = (readerCount ?? 0) > 8;
   const wideReader = reader === "recovery" || Boolean(selection && wideReviewSections.has(selection.section));
 
   return <TerasFieldStack spacing="normal">
@@ -420,21 +451,21 @@ export function TechnicalPlanReview({ editor, titles, sourceLabel, approval }: {
             aria-label={`${item.title} details`} aria-pressed={undefined}
             label={<TerasPlanning.ItemTitle>{item.title}</TerasPlanning.ItemTitle>}
             detail={item.detail ? <TerasPlanning.ItemDetail>{item.detail}</TerasPlanning.ItemDetail> : undefined}
-            status={item.available ? <ChevronRight size={15} aria-hidden="true" /> : undefined}
+            showChevron={item.available}
             disabled={!item.available} onSelect={() => setReader({ section: item.section })} />)}
         </TerasList>
       </TerasFieldStack>
     </TerasPlanning.ReviewSection>
-    <TerasPlanning.ReviewDialog open={reader !== null} onClose={() => setReader(null)} kicker="Review plan"
+    <TerasDialog open={reader !== null} onClose={() => setReader(null)} kicker="Review plan"
       title={readerTitle} description={readerDescription}
       closeLabel={reader === "rationale" ? "Close plan rationale" : "Close review details"}
-      contentOverflow="auto" height={fillReader ? "fill" : "content"} width={wideReader ? "large" : "standard"}>
+      contentOverflow="auto" height="content" width={wideReader ? "large" : "standard"}>
       {reader === "rationale" ? <TerasReadoutField aria-label="Plan rationale text" fit="content" surface="field"
         value={<TerasDocument ariaLabel="Plan rationale" content={editor.rationale} renderText={renderTechnicalPlanWorkReferences} />} /> :
-        reader === "scope" ? <CoveredWorkReader work={scope} titles={titles} fill={fillReader} /> :
-        reader === "decisions" ? <TechnicalPlanValue value={decisions} name="Open decisions" titles={groupTitles} fill={fillReader} review /> :
+        reader === "scope" ? <CoveredWorkReader work={scope} titles={titles} /> :
+        reader === "decisions" ? <TechnicalPlanValue value={decisions} name="Open decisions" titles={groupTitles} review /> :
         reader === "recovery" ? <TechnicalPlanValue value={recovery} titles={groupTitles} review /> :
-        selection ? <TechnicalPlanValue value={selection.value} name={selection.title} titles={groupTitles} fill={fillReader} review /> : null}
-    </TerasPlanning.ReviewDialog>
+        selection ? <TechnicalPlanValue value={selection.value} name={selection.title} titles={groupTitles} review /> : null}
+    </TerasDialog>
   </TerasFieldStack>;
 }

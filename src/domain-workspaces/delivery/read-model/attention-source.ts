@@ -91,6 +91,7 @@ function deliveryAttentionCandidate(
     item.title;
   const requiredMoveId = deliveryRequiredMoveId(item);
   const blocked = deliveryAttentionIsBlocked(item);
+  const epicId = intakeSource ? undefined : deliveryPackage?.legacy_epic_id;
   const receiptRef =
     deliveryPackage?.local_workflow_projection?.receipt_id ?? null;
   const ownerLabel =
@@ -156,6 +157,7 @@ function deliveryAttentionCandidate(
         model.projection_state.source_revision,
     },
     subject: {
+      ...(epicId && Number.isSafeInteger(epicId) && epicId > 0 ? { displayRef: `Epic #${epicId}` } : {}),
       kind: intakeSource ? "delivery-intake-source" : "delivery-package",
       ref: subjectRef,
       title: item.title,

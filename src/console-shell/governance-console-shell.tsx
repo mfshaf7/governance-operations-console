@@ -6,7 +6,7 @@ import {
   type AgentProviderStatus,
   type AgentRuntimeIdentity,
   AgentRuntimePresenceProvider,
-  aiActivityWorkspace,
+  aiActivityDestination,
   DraftAdvisorScopeProvider,
   ModelInteractionDock,
   useAgentConsoleSession,
@@ -199,12 +199,19 @@ function GovernanceConsoleContent({
           workspaceContextCandidate={liveAgentContext.workspace}
         providerStatus={providerStatus}
       />
-      <AgentRuntimeDock providerStatus={providerStatus} onOpenActivityItem={item => {
-        const target = aiActivityWorkspace(item);
-        if (!target || !item.subjectRef) return;
-        const surface = item.kind?.startsWith("refinement-") ? "refinement" : item.kind === "execution-tree" ? "execution-board" : "work-design";
-        controller.openWorkbenchSurface(target, { mode: "inspect", subjectRef: item.subjectRef, requiredMoveRef: `ai-activity.${surface}.${item.id}` });
-      }} />
+      <AgentRuntimeDock
+        providerStatus={providerStatus}
+        relatedWorkspaceOpen={Boolean(controller.selectedWorkbenchSurface)}
+        onOpenActivityItem={item => {
+          const destination = aiActivityDestination(item);
+          if (!destination) return;
+          controller.openWorkbenchSurface(destination.workspace, {
+            mode: "inspect",
+            subjectRef: destination.subjectRef,
+            requiredMoveRef: destination.move,
+          });
+        }}
+      />
       {controller.activeConsoleWorkspaceId === "lifecycle-transitions" ? (
         <LifecycleTransitionsWorkspace
           entryIntent={controller.activeConsoleEntryIntent}

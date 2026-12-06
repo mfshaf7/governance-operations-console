@@ -15,12 +15,15 @@ export type {
   TerasChoiceOption,
   TerasSelectableRowProps,
 } from "./teras-choice";
+export { TerasCompactSummaryPanel } from "./teras-compact-summary-panel";
 export {
   TerasContentFrame,
   TerasContentRegion,
 } from "./teras-content-layout";
 export { TerasConceptFlow } from "./teras-concept-flow";
 export { TerasContentTray } from "./teras-content-tray";
+export { TerasConversationRecovery } from "./teras-conversation-recovery";
+export { TerasDecisionGroup } from "./teras-decision-group";
 export { TerasSectionEditorLayout } from "./teras-section-editor-layout";
 export { TerasDetailGrid } from "./teras-detail-grid";
 export {
@@ -47,6 +50,7 @@ export type {
 export {
   TerasActivityLogDialog,
   TerasActivityLogPanel,
+  TerasActivityLogViewer,
 } from "./teras-activity-log";
 export type {
   TerasActivityLogDialogProps,
@@ -69,6 +73,8 @@ export {
 } from "./teras-media";
 export { TerasMetadataList } from "./teras-metadata";
 export type { TerasMetadataItem } from "./teras-metadata";
+export { TerasDialogMetadata } from "./teras-dialog-metadata";
+export type { TerasDialogMetadataFact } from "./teras-dialog-metadata";
 export { TerasTechnicalDetails } from "./teras-technical-details";
 export type { TerasTechnicalDetailItem } from "./teras-technical-details";
 export { TerasModalShell } from "./teras-modal-shell";
@@ -225,4 +231,5 @@ export { useRegisterPage } from "./use-register-page";
 
 export { TerasDocument } from "./teras-document.tsx";
 
+export { renderTerasWorkReferences, TerasWorkReference } from "./teras-work-reference";
 export { TerasPlanning } from "./teras-planning-layout";

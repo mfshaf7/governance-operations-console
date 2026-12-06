@@ -62,7 +62,12 @@ for (const width of [1280, 1700]) test(`Pulse and Focus share category colours i
     await expect(selected).toContainText(item.urgency);
     await selected.getByRole("button", { name: "Source details", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Source and evidence", exact: true });
-    await expect(dialog.getByText("Current", { exact: true })).toHaveAttribute("data-tone", "ok");
+    expect(await dialog.evaluate(node => node.tagName)).toBe("DIALOG");
+    await expect(dialog.locator('[data-width="standard"][data-height="content"]')).toBeVisible();
+    const sourceFacts = dialog.getByRole("table", { name: "Source facts", exact: true });
+    const freshness = sourceFacts.getByRole("row", { name: "Freshness Current", exact: true });
+    await expect(freshness.getByText("Current", { exact: true })).toHaveCSS("color", "rgba(184, 255, 197, 0.94)");
+    await expect(dialog.getByText("No receipt references recorded.", { exact: true })).toBeVisible();
     await dialog.locator('button[aria-label^="Close"]').first().click();
     await card.click();
     const record = page.locator('.pulse-focus-panel article[class*="recordRow"]');

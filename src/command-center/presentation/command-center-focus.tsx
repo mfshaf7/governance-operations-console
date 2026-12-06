@@ -1,6 +1,19 @@
 "use client";
 
-import { TerasLoadingIndicator, TerasLoadingState } from "@/teras";
+import {
+  TerasContentTray,
+  TerasDialog,
+  TerasDialogMetadata,
+  TerasEmptyState,
+  TerasFieldStack,
+  TerasList,
+  TerasLoadingIndicator,
+  TerasLoadingState,
+  TerasReadoutField,
+  TerasStatusPill,
+  TerasTechnicalDetails,
+  TerasWorkReference,
+} from "@/teras";
 
 import {
   ArrowUpRight,
@@ -13,12 +26,8 @@ import { useState } from "react";
 import {
   ConsoleSurfaceActionGroup,
   ConsoleSurfaceButton,
-  ConsoleSurfaceContentGroup,
-  ConsoleSurfaceDialog,
   ConsoleSurfaceEmptyState,
   ConsoleSurfaceFilterBar,
-  ConsoleSurfaceMetadataList,
-  ConsoleSurfaceTagList,
   ConsoleSurfaceTechnicalDetails,
 } from "../../console-shell/console-surface-controls";
 import {
@@ -34,7 +43,7 @@ import type {
 import { attentionCandidateTone, attentionFreshnessTone } from "../read-model/attention-tone";
 import { CommandCenterStatusDot } from "./command-center-presentation-support";
 import styles from "./command-center-focus.module.css";
-import {priorityTitle, priorityMove, priorityExplanation} from "./priority-view-model.ts";
+import { priorityExplanation, priorityMove, prioritySourceSubject, priorityTitle } from "./priority-view-model.ts";
 
 function projectionTone(
   snapshot: CommandCenterAttentionSnapshot,
@@ -173,6 +182,25 @@ function AttentionQueueRow({
   );
 }
 
+function SourceReferences({ title, references, empty }: {
+  title: string;
+  references: readonly string[];
+  empty: string;
+}) {
+  return (
+    <TerasContentTray title={title}>
+      {references.length ? (
+        <TerasList ariaLabel={title}>
+          {references.map((reference, index) => (
+            <TerasReadoutField key={`${index}:${reference}`} role="listitem" aria-label="Reference"
+              fit="content" value={reference} />
+          ))}
+        </TerasList>
+      ) : <TerasEmptyState>{empty}</TerasEmptyState>}
+    </TerasContentTray>
+  );
+}
+
 function SourceDetailsDialog({
   candidate,
   onClose,
@@ -180,39 +208,48 @@ function SourceDetailsDialog({
   candidate: CommandCenterAttentionCandidate | null;
   onClose: () => void;
 }) {
+  const explanation = candidate ? priorityExplanation(candidate) : "";
+  const subject = candidate ? prioritySourceSubject(candidate) : null;
+  const referencesLabel = "Source and record references";
   return (
-    <ConsoleSurfaceDialog
-      description="Projection identity, freshness, and bounded evidence for the selected priority."
+    <TerasDialog
+      contentOverflow="auto"
+      description="See why this item needs attention and where its information came from."
       kicker="Priority source"
+      height="content"
       onClose={onClose}
       open={Boolean(candidate)}
       title="Source and evidence"
+      width="standard"
     >
-      {candidate ? (
-        <div className={styles.dialogContent}>
-          <ConsoleSurfaceMetadataList
-            items={[
-              {
-                label: "Authority",
-                value: candidate.source.authority,
-              },
-              { label: "Source explanation", value: candidate.reason },
+      {candidate && subject ? (
+        <TerasFieldStack spacing="normal">
+          <TerasContentTray
+            kicker="Priority item"
+            title={subject.reference ? <>
+              <TerasWorkReference>{subject.reference}</TerasWorkReference>
+              {subject.title ? ` - ${subject.title}` : null}
+            </> : subject.title}
+            description={explanation}
+          />
+          <TerasDialogMetadata ariaLabel="Source facts" items={[
+            { label: "Source", value: candidate.owner.label },
+            { label: "Freshness", value: <TerasStatusPill size="compact" tone={attentionFreshnessTone(candidate.source.freshness)}>
+              {sourcePostureLabel(candidate.source.freshness)}
+            </TerasStatusPill> },
+            { label: "Observed", value: formatTimestamp(candidate.source.observedAt) },
+          ]} />
+          <TerasTechnicalDetails summary={referencesLabel} items={[]}>
+            <TerasDialogMetadata ariaLabel={referencesLabel} items={[
+              { label: "Authority", value: candidate.source.authority },
+              ...(explanation !== candidate.reason ? [{ label: "Original source explanation", value: candidate.reason }] : []),
               {
                 label: "Source mode",
                 value: formatToken(candidate.source.mode),
               },
               {
-                label: "Freshness",
-                tone: attentionFreshnessTone(candidate.source.freshness),
-                value: sourcePostureLabel(candidate.source.freshness),
-              },
-              {
                 label: "Version",
                 value: candidate.source.version,
-              },
-              {
-                label: "Observed",
-                value: formatTimestamp(candidate.source.observedAt),
               },
               {
                 label: "Projected",
@@ -235,23 +272,13 @@ function SourceDetailsDialog({
                 label: "Source ref",
                 value: candidate.source.ref,
               },
-            ]}
-          />
-          <ConsoleSurfaceContentGroup label="Evidence">
-            <ConsoleSurfaceTagList
-              emptyLabel="No evidence references"
-              items={[...candidate.evidenceRefs]}
-            />
-          </ConsoleSurfaceContentGroup>
-          <ConsoleSurfaceContentGroup label="Receipts">
-            <ConsoleSurfaceTagList
-              emptyLabel="No receipt references"
-              items={[...candidate.receiptRefs]}
-            />
-          </ConsoleSurfaceContentGroup>
-        </div>
+            ]} />
+          </TerasTechnicalDetails>
+          <SourceReferences title="Evidence" references={candidate.evidenceRefs} empty="No evidence references recorded." />
+          <SourceReferences title="Receipts" references={candidate.receiptRefs} empty="No receipt references recorded." />
+        </TerasFieldStack>
       ) : null}
-    </ConsoleSurfaceDialog>
+    </TerasDialog>
   );
 }
 

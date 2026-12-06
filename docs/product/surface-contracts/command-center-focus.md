@@ -217,9 +217,16 @@ Its stable content is:
 
 The required-move card accommodates wrapped action text and timing without
 shrinking below its contents. Selected-priority metadata uses the primary
-Console's native Technical details disclosure, shared with Governance Activity;
-workspace Teras metadata cards retain their own visual treatment. Source
-freshness remains visible with the selected priority while details are closed.
+Console's native Technical details disclosure, shared with inline Governance
+Activity. The Source and evidence dialog uses the standard Teras shell, a plain
+content tray with a “Priority item” kicker, and a compact metadata table.
+The tray heading places a known typed reference in amber before a hyphen and the
+item name. The expanded Source and record references use the same compact
+metadata table.
+Evidence and receipts use separate read-only lists with wrapping references and
+independent empty states.
+Source freshness remains visible with the selected priority while details are
+closed.
 Owner, authority, projection, original record timestamp and subject reference
 remain inspectable, alongside the existing full Source details dialog.
 The attention list retains its 20rem section with internal scrolling; additional

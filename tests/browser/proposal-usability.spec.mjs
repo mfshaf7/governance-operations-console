@@ -101,11 +101,12 @@ test('Disposition advisor receives recorded triage knowledge without submitting 
 });
 
 test('advisor conversation restores from private owner input and carries follow-ups without automatic inference or project crossover',async({page})=>{
- const h=await open(page),records=new Map(),sent=[],preserved=[]; let historyUnavailable=false;
+ const h=await open(page),records=new Map(),sent=[],preserved=[]; let historyUnavailable=false,saveUnavailable=false;
  await page.route('**/api/saved-work/advisor-conversation/**',async route=>{
   const id=decodeURIComponent(new URL(route.request().url()).pathname.split('/').at(-1));
   if(historyUnavailable)return route.fulfill({status:503,json:{error:'Saved conversation temporarily unavailable.'}});
   if(route.request().method()==='POST'){
+   if(saveUnavailable)return route.fulfill({status:503,json:{error:'Conversation save temporarily unavailable.'}});
    const input=route.request().postDataJSON(),before=records.get(id);
    if(new URL(route.request().url()).searchParams.get('action')==='preserve')preserved.push(input);
    else{
@@ -121,21 +122,36 @@ test('advisor conversation restores from private owner input and carries follow-
  await dialog.getByRole('textbox',{name:'Proposal triage advisor prompt',exact:true}).fill('Let us discuss keeping project data local.');
  await dialog.getByRole('button',{name:'run',exact:true}).click();
  await expect.poll(()=>[...records.values()].some(row=>{const value=JSON.parse(row.payload_json);return value.turns.length===2&&value.pending===null;})).toBe(true);
- await dialog.getByRole('textbox',{name:'Proposal triage advisor prompt',exact:true}).fill('Unsent follow-up retained privately.');
+ const originalPrompt=dialog.getByRole('textbox',{name:'Proposal triage advisor prompt',exact:true});
+ saveUnavailable=true;
+ await originalPrompt.fill('Unsent follow-up retained privately.');
+ await dialog.getByRole('button',{name:'Conversation recovery options',exact:true}).click();
+ const saveRecovery=page.getByRole('dialog',{name:'Conversation couldn’t be saved',exact:true});
+ await expect(saveRecovery.getByRole('button',{name:'Retry saving',exact:true})).toBeVisible();
+ await expect(saveRecovery.getByRole('button',{name:'Continue without history',exact:true})).toHaveCount(0);
+ saveUnavailable=false;
+ await saveRecovery.getByRole('button',{name:'Retry saving',exact:true}).click();
+ await expect(originalPrompt).toHaveValue('Unsent follow-up retained privately.');
  await expect.poll(()=>[...records.values()].some(row=>JSON.parse(row.payload_json).draftPrompt==='Unsent follow-up retained privately.')).toBe(true);
  async function reopen(name){
   await page.evaluate(()=>localStorage.clear());await page.reload({waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>{const node=document.querySelector('button[title="Open PROPOSAL"]');return node&&Object.keys(node).some(key=>key.startsWith('__reactProps$'));});
   await page.locator('button[title="Open PROPOSAL"]').click();return workflow(page,name);
  }
+ async function recoverConversation() {
+  await dialog.getByRole('button',{name:'Conversation recovery options',exact:true}).click();
+  return page.getByRole('dialog',{name:/Conversation history unavailable|Choose a conversation copy/});
+ }
  dialog=await reopen('Plan a useful tool');
  await expect(dialog.getByText(answer,{exact:true})).toBeVisible();expect(sent).toHaveLength(1);
  await expect(dialog.getByRole('textbox',{name:'Proposal triage advisor prompt',exact:true})).toHaveValue('Unsent follow-up retained privately.');
  historyUnavailable=true; dialog=await reopen('Plan a useful tool');
- await expect(dialog.getByRole('button',{name:'Retry conversation save',exact:true})).toBeVisible();
+ await expect(dialog.getByRole('button',{name:'Conversation recovery options',exact:true})).toBeVisible();
  await dialog.getByRole('textbox',{name:'Proposal triage advisor prompt',exact:true}).fill('What did we discuss about data storage?');
  await expect(dialog.getByRole('button',{name:'run',exact:true})).toBeDisabled();expect(sent).toHaveLength(1);
- historyUnavailable=false;await dialog.getByRole('button',{name:'Retry conversation save',exact:true}).click();
+ let recovery=await recoverConversation();
+ historyUnavailable=false;await recovery.getByRole('button',{name:'Retry loading history',exact:true}).click();
+ await expect(recovery).toBeHidden();
  await expect(dialog.getByText(answer,{exact:true})).toBeVisible();expect(sent).toHaveLength(1);
  await expect(dialog.getByRole('textbox',{name:'Proposal triage advisor prompt',exact:true})).toHaveValue('What did we discuss about data storage?');
  await dialog.getByRole('textbox',{name:'Proposal triage advisor prompt',exact:true}).fill('What did we discuss about data storage?');
@@ -145,12 +161,14 @@ test('advisor conversation restores from private owner input and carries follow-
  await expect.poll(()=>[...records.values()].some(row=>JSON.parse(row.payload_json).turns.length===4)).toBe(true);
  const priorRecords=JSON.stringify([...records]);historyUnavailable=true;
  dialog=await reopen('Plan a useful tool');
- await dialog.getByRole('button',{name:'Use current context only',exact:true}).click();
+ recovery=await recoverConversation();
+ await recovery.getByRole('button',{name:'Continue without history',exact:true}).click();
  await dialog.getByRole('textbox',{name:'Proposal triage advisor prompt',exact:true}).fill('Temporary discussion without saved history.');
  await dialog.getByRole('button',{name:'run',exact:true}).click();await expect.poll(()=>sent.length).toBe(3);
  expect(sent[2].conversation).toEqual([]);
  await expect(dialog.getByText(answer,{exact:true})).toBeVisible();expect(JSON.stringify([...records])).toBe(priorRecords);
- historyUnavailable=false;await dialog.getByRole('button',{name:'Use server conversation',exact:true}).click();
+ recovery=await recoverConversation();
+ historyUnavailable=false;await recovery.getByRole('button',{name:'Load server conversation',exact:true}).click();
  await expect.poll(()=>preserved.length).toBeGreaterThan(0);
  expect(JSON.parse(preserved[0].raw_value).turns[0].text).toBe('Temporary discussion without saved history.');
  await expect(dialog.getByText('Let us discuss keeping project data local.',{exact:true})).toBeVisible();

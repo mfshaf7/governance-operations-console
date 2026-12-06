@@ -70,6 +70,7 @@ export type ConsoleAttentionCandidate = Readonly<{
     version: string;
   }>;
   subject: Readonly<{
+    displayRef?: string;
     kind: string;
     ref: string;
     title: string;

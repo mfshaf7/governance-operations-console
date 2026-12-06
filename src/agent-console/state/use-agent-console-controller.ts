@@ -40,7 +40,6 @@ import {
   useState,
 } from "react";
 import {
-  contextCandidateBadgeLabel,
   formatAgentContextCandidate,
   type AgentContextCandidate,
 } from "../../console-shell/context/agent-context-candidate";
@@ -119,6 +118,9 @@ export function useAgentConsoleController({
   providerStatus: AgentProviderStatus | null;
   conversationRole?: string;
 }) {
+  const [newConversationOpen, setNewConversationOpen] = useState(false);
+  const [resettingConversation, setResettingConversation] = useState(false);
+  const resetInProgress = useRef(false);
   const [dockPosition, setDockPosition] = useState<{ left: number; top: number } | null>(null);
   const {
     agentConsoleExpanded,
@@ -186,6 +188,7 @@ export function useAgentConsoleController({
   const [contextModeChanging, setContextModeChanging] = useState(false);
   const [pendingOpenCommand, setPendingOpenCommand] = useState<{ command: string; mode: AgentInteractionMode } | null>(null);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
+  const [contextDetailsOpen, setContextDetailsOpen] = useState(false);
   const [modalSurfaceOpen, setModalSurfaceOpen] = useState(false);
   const agentTranscriptRef = useRef<HTMLDivElement | null>(null);
   const dockDragOffsetRef = useRef({ x: 0, y: 0 });
@@ -1071,16 +1074,17 @@ export function useAgentConsoleController({
       : contextMode === "workspace"
         ? contextCandidate?.summary ?? "Workspace mode requires a current workspace context candidate."
         : "General mode selected; workspace and active UI context will not be attached.");
-  const contextTitle =
-    focusedDraftScope ? `${focusedDraftScope.role} / local draft` : contextMode === "focused"
-      ? contextCandidateBadgeLabel(contextCandidate, contextFallbackLabel)
-      : contextMode === "workspace"
-        ? contextCandidateBadgeLabel(contextCandidate, "Workspace context")
-        : "General mode / no context";
+  const contextLabel = focusedDraftScope ? "Draft context"
+    : contextMode === "workspace" ? "Workspace context"
+      : contextMode === "focused" ? "Page context" : "Context";
+  const contextFallbackTitle = focusedDraftScope ? "Current draft"
+    : contextMode === "workspace" ? "Workspace overview" : contextFallbackLabel;
+  const contextTitle = contextMode === "general" ? "No context attached"
+    : contextCandidate?.title ?? contextFallbackTitle;
   const contextPill =
     contextMode === "focused" || contextMode === "workspace"
       ? contextDecision.code === "cgg-required"
-        ? "Check on send"
+        ? "Context is checked for sensitive content and size before sending."
         : "Unavailable"
         : "Detached";
   const contextPillTone =
@@ -1089,12 +1093,6 @@ export function useAgentConsoleController({
         ? "admitted"
         : "missing"
         : "off";
-  const contextBarTone =
-    contextMode === "focused"
-      ? contextCandidate?.displayTone ?? "info"
-      : contextMode === "workspace"
-        ? "workspace"
-        : "neutral";
   const floatingDockConstrainedByModal = isFloatingDock && modalSurfaceOpen;
   const modeLabel = agentInteractionModeLabel(contextMode);
   const dockStyle: CSSProperties | undefined =
@@ -1114,6 +1112,28 @@ export function useAgentConsoleController({
       ...memory.turns.slice(-count).map(turn => terminalEntry(turn.role === "operator" ? "operator" : "agent", turn.text))]);
   }
 
+  async function resetConversation() {
+    try {
+      return await runAgentCommand("reset");
+    } catch {
+      appendAgentTranscript([terminalEntry("error", "The session could not be closed. Your current conversation and unsent input are retained.")]);
+      return false;
+    }
+  }
+
+  async function startNewConversation() {
+    if (resetInProgress.current) return;
+    resetInProgress.current = true;
+    setResettingConversation(true);
+    try {
+      await resetConversation();
+    } finally {
+      setNewConversationOpen(false);
+      setResettingConversation(false);
+      resetInProgress.current = false;
+    }
+  }
+
   return {
     contextModeChanging,
     agentBusy,
@@ -1121,7 +1141,7 @@ export function useAgentConsoleController({
     agentPrompt,
     agentTranscript,
     agentTranscriptRef,
-    contextBarTone,
+    contextLabel,
     contextPill,
     contextPillTone,
     contextSummary,
@@ -1129,6 +1149,7 @@ export function useAgentConsoleController({
     dockStyle,
     floatingDockConstrainedByModal,
     modeMenuOpen,
+    contextDetailsOpen,
     handleAgentCancel,
     handleAgentContextModeChange,
     handleAgentPromptKeyDown,
@@ -1145,16 +1166,24 @@ export function useAgentConsoleController({
     providerStatusLabel,
     setAgentPrompt: (value: string) => { setPendingOpenCommand(null); setAgentPrompt(value); memory.setDraftPrompt(value); },
     setModeMenuOpen,
+    setContextDetailsOpen,
     setModelDockExpanded,
     savedConversationStatus: memory.status,
     canSubmitConversation: memory.ready || localTerminalCommands.has(agentPrompt.trim().toLowerCase()),
     effectiveContext: contextCandidate,
+    newConversation: {
+      confirmationOpen: newConversationOpen,
+      pending: resettingConversation,
+      request: () => {
+        if (agentPrompt.length) setNewConversationOpen(true);
+        else void startNewConversation();
+      },
+      cancel: () => { if (!resetInProgress.current) setNewConversationOpen(false); },
+      confirm: () => { void startNewConversation(); },
+    },
     conversationControls: { ready: memory.ready, draftPrompt: memory.draftPrompt,
       onDraftPromptChange: memory.setDraftPrompt, status: memory.status, hasEarlier: memory.hasEarlier,
-      onShowEarlier: showEarlierConversation, onNew: async () => {
-        try { return await runAgentCommand("reset"); }
-        catch { appendAgentTranscript([terminalEntry("error", "The session could not be closed. Your current conversation and unsent input are retained.")]); return false; }
-      },
+      onShowEarlier: showEarlierConversation, onNew: resetConversation,
       saveError: memory.saveError, conflict: memory.conflict, onRetrySave: () => { void memory.retry(); },
       onUseServer: () => { void memory.useServerCopy(); }, onKeepLocal: () => { void memory.keepBrowserEdits(); },
       onUseCurrentContext: memory.useCurrentContextOnly },
@@ -1164,10 +1193,5 @@ export function useAgentConsoleController({
         const choice = availableProjects.find(item => selectedProjectKey(item) === key);
         setProjectSelection(choice ? { choice, chosenAt: new Date().toISOString() } : null);
       } },
-    conversationRecovery: { ready: memory.ready, error: memory.saveError, conflict: memory.conflict,
-      retry: memory.retry, useServer: memory.useServerCopy, keepBrowser: memory.keepBrowserEdits,
-      useCurrentContext: memory.useCurrentContextOnly },
-    hasEarlierConversation: memory.hasEarlier,
-    showEarlierConversation,
   };
 }

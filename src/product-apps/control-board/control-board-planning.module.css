@@ -125,10 +125,6 @@ div.lanes {
   background: var(--muted);
 }
 
-.overview .epicFilters {
-  margin-block: 0.5rem;
-}
-
 @container planning-overview (max-width: 46rem) {
   .overviewPanels {
     grid-template-columns: minmax(0, 1fr);

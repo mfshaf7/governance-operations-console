@@ -4,6 +4,23 @@ export function priorityTitle(candidate: CommandCenterAttentionCandidate) {
         ? `${candidate.subject.title.slice("profile:".length)} profile`
         : candidate.subject.title;
 }
+
+export function prioritySourceSubject(candidate: CommandCenterAttentionCandidate) {
+    const title = priorityTitle(candidate);
+    const reference = candidate.correlationRef;
+    if (candidate.subject.kind === "proposal") {
+        return { title, reference: `Proposal ${candidate.subject.ref}` };
+    }
+
+    if (candidate.subject.kind === "delivery-intake-source" && reference && /^IDEA-\d+$/i.test(reference)) {
+        const prefix = `${reference} `;
+        const proposalName = title.startsWith(prefix) ? title.slice(prefix.length).trimStart() : title;
+        return { title: proposalName, reference: `Proposal ${reference}` };
+    }
+
+    return { title, reference: candidate.subject.displayRef ?? null };
+}
+
 export function priorityMove(candidate: CommandCenterAttentionCandidate) {
     return candidate.requiredMove.label === "request-correction"
         ? "Review requested correction"

@@ -102,11 +102,15 @@ export function executionActionReceiptFromDeliveryChange({
   packageId: string;
   result: DeliveryChangeResult;
 }): ExecutionActionReceipt {
+  const clearedTo = action.action_type === "clear-blocker" && action.scope === "execution_target"
+    ? confirmedBlockerReturnStatus(applyIntent, result) : undefined;
+
   return {
     actionLabel: action.label,
     actionType: action.action_type,
     appliedIntent: applyIntent,
     authority: "operator-orchestration-service",
+    ...(clearedTo ? { blockerClearedTo: clearedTo } : {}),
     category: actionContract.receiptCategory,
     commandName: `delivery.execution.${action.action_type}`,
     packageId,
@@ -121,4 +125,22 @@ export function executionActionReceiptFromDeliveryChange({
     sourceRevision: result.after.source_revision,
     summary: `${action.label} ${result.status}; ${result.next_action.label}.`,
   };
+}
+
+function confirmedBlockerReturnStatus(applyIntent: DeliveryApplyIntent, result: DeliveryChangeResult) {
+  const expectedStatus = applyIntent.operator_payload.resume_status;
+  if (result.status !== "applied" || result.event.operation_type !== "manage_blocker" ||
+      (expectedStatus !== "ready" && expectedStatus !== "in-progress") ||
+      applyIntent.target_work_item_id == null) return undefined;
+
+  // The owner returns the work item and blocker fields from OpenProject after the change.
+  const { action_applied, blocker, work_item, work_item_id } = result.event.effect;
+  if (action_applied !== "clear" || work_item_id !== `work-item-${applyIntent.target_work_item_id}` ||
+      !blocker || typeof blocker !== "object" || !("statement" in blocker) ||
+      !Object.values(blocker).every(value => value === null) ||
+      !work_item || typeof work_item !== "object" || !("status" in work_item) ||
+      typeof work_item.status !== "string") return undefined;
+
+  const actualStatus = work_item.status.trim().toLowerCase().replaceAll(" ", "-");
+  return actualStatus === expectedStatus ? expectedStatus : undefined;
 }

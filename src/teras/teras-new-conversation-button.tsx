@@ -9,7 +9,7 @@ export function TerasNewConversationButton({ disabled, onClick }: {
 }) {
   return <TerasActionButton emphasis="secondary" size="table-compact"
     aria-label="New conversation" title="New conversation"
-    disabled={disabled} onClick={onClick}>
+    data-teras-new-conversation disabled={disabled} onClick={onClick}>
     <MessageSquarePlus size={14} aria-hidden="true" />
   </TerasActionButton>;
 }

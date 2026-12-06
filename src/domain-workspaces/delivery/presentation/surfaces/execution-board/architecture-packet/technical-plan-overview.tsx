@@ -3,6 +3,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import {
+  renderTerasWorkReferences,
   TerasPlanning,
   TerasActionButton,
   TerasActionRow,
@@ -25,15 +26,8 @@ import {
 const scopeLimit = 50;
 const workId = (item: DeliveryArtNode) => `work-item-${item.legacy_work_package_id}`;
 
-// Saved notes can also cite older references such as "Risk 1393:".
-const workReference = /(\b(?:Epic|Feature|User story|Defect|Risk|PI Objective|Milestone|Task|Work item)[ \t]+(?:#[1-9]\d*\b|[1-9]\d*\b(?=[ \t]*(?::|[-–—][ \t]|$))))/i;
-
 export function renderTechnicalPlanWorkReferences(text: string): ReactNode {
-  const parts = text.split(workReference);
-  if (parts.length === 1) return text;
-  return parts.map((part, index) => index % 2
-    ? <TerasPlanning.WorkReference key={index}>{part}</TerasPlanning.WorkReference>
-    : part);
+  return renderTerasWorkReferences(text, true);
 }
 
 export function TechnicalPlanWorkTitle({ label }: { label: string }) {

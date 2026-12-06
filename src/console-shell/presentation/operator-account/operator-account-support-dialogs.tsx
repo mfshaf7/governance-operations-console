@@ -1,10 +1,11 @@
 "use client";
 
+import { TerasMetadataList, TerasTechnicalDetails } from "@/teras";
+
 import {
   ConsoleSurfaceButton,
   ConsoleSurfaceChecklist,
   ConsoleSurfaceDialog,
-  ConsoleSurfaceMetadataList,
 } from "../../console-surface-controls";
 import { projectOperatorIdentity } from "../../identity/operator-identity-projection";
 import type { OperatorAccountController } from "./use-operator-account-controller";
@@ -26,7 +27,11 @@ export function OperatorAccountSupportDialogs({
         open={identityDetailsOpen}
         title="Identity details"
       >
-        <ConsoleSurfaceMetadataList
+        <TerasMetadataList wrap items={[
+          { label: "Signed in as", value: account.identity.principal.displayName },
+          { label: "Access roles", value: identity.roleSummary || "No roles reported" },
+        ]} />
+        <TerasTechnicalDetails summary="Identity source and references"
           items={[
             {
               label: "Principal reference",

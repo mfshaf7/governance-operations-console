@@ -4,6 +4,7 @@ import { useId } from "react";
 import type { CSSProperties, ReactNode, TextareaHTMLAttributes } from "react";
 
 import styles from "./teras-patterns.module.css";
+import type { TerasFieldLabelVisibility } from "./teras-text-field";
 import { cx } from "./teras-utils";
 
 export type TerasNoteFieldDensity = "compact" | "normal";
@@ -17,6 +18,8 @@ type TerasNoteFieldBaseProps = Omit<
   className?: string;
   density?: TerasNoteFieldDensity;
   label: ReactNode;
+  labelVisibility?: TerasFieldLabelVisibility;
+  status?: ReactNode;
   helper?: ReactNode;
   actions?: ReactNode;
   onValueChange: (value: string) => void;
@@ -44,6 +47,8 @@ export function TerasNoteField({
   density = "normal",
   fill = false,
   label,
+  labelVisibility = "visible",
+  status,
   helper,
   actions,
   minimumHeight = "tall",
@@ -53,6 +58,9 @@ export function TerasNoteField({
 }: TerasNoteFieldProps) {
   const labelId = useId();
   const Field = actions ? "div" : "label";
+  const fieldLabel = actions
+    ? <label className={styles.terasNoteFieldLabel} id={labelId} htmlFor={props.id ?? `${labelId}-input`}>{label}</label>
+    : <span className={styles.terasNoteFieldLabel} id={labelId}>{label}</span>;
   const input = (
     <textarea
       id={actions ? (props.id ?? `${labelId}-input`) : props.id}
@@ -60,7 +68,11 @@ export function TerasNoteField({
       value={value}
       {...props}
       aria-labelledby={props["aria-labelledby"] ?? (!props["aria-label"] ? labelId : undefined)}
-      aria-describedby={[props["aria-describedby"], helper ? `${labelId}-help` : null].filter(Boolean).join(" ") || undefined}
+      aria-describedby={[
+        props["aria-describedby"],
+        status ? `${labelId}-status` : null,
+        helper ? `${labelId}-help` : null,
+      ].filter(Boolean).join(" ") || undefined}
     />
   );
   return (
@@ -70,6 +82,7 @@ export function TerasNoteField({
       data-auto-grow={autoGrow || undefined}
       data-density={density}
       data-fill={fill ? "true" : "false"}
+      data-label-visibility={labelVisibility}
       data-minimum-height={minimumHeight}
       style={
         accentRgb
@@ -77,7 +90,10 @@ export function TerasNoteField({
           : undefined
       }
     >
-      {actions ? <label id={labelId} htmlFor={props.id ?? `${labelId}-input`}>{label}</label> : <span id={labelId}>{label}</span>}
+      {status ? <span className={styles.terasNoteFieldHeading}>
+        {fieldLabel}
+        <span id={`${labelId}-status`}>{status}</span>
+      </span> : fieldLabel}
       {actions ? <div className={styles.terasNoteFieldInputFrame}>
         {input}
         <div className={styles.terasNoteFieldActions}>{actions}</div>

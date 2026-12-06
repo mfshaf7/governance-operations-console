@@ -1,16 +1,19 @@
 "use client";
 
 import {
+  ChevronDown,
   ChevronRight,
   Maximize2,
   MessageSquareText,
   Minimize2,
+  PanelTop,
   SendHorizonal,
+  Shield,
   Square,
 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useAgentModalPresentation } from "../state/use-agent-modal-presentation.ts";
-import { TerasAdvisorStatusBar, TerasLoadingState, TerasModalFoundation, TerasNewConversationButton } from "@/teras";
+import { TerasActionButton, TerasAdvisorStatusBar, TerasConversationRecovery, TerasDialog, TerasLoadingState, TerasModalFoundation, TerasNewConversationButton, TerasStatusPill } from "@/teras";
 import { useAgentConsoleSession } from "../state/agent-console-session-provider";
 import { useAgentDockPortal } from "../state/use-agent-dock-portal";
 import type { AgentContextCandidate } from "../../console-shell/context/agent-context-candidate";
@@ -49,7 +52,8 @@ export function ModelInteractionDock({
     agentTranscript,
     agentTranscriptRef,
     contextModeChanging,
-    contextBarTone,
+    contextLabel,
+    contextDetailsOpen,
     contextPill,
     contextPillTone,
     contextSummary,
@@ -69,14 +73,14 @@ export function ModelInteractionDock({
     modelDockExpanded,
     setAgentPrompt,
     setModeMenuOpen,
+    setContextDetailsOpen,
     setModelDockExpanded,
     savedConversationStatus,
     canSubmitConversation,
-    conversationRecovery,
     conversationControls,
+    effectiveContext,
+    newConversation,
     projectContext,
-    hasEarlierConversation,
-    showEarlierConversation,
   } = useAgentConsoleController({
     contextCandidate,
     workspaceContextCandidate,
@@ -88,13 +92,18 @@ export function ModelInteractionDock({
   const { titleId: modalTitleId, presentationRef } = useAgentModalPresentation(modelDockExpanded);
   const modeOptions: AgentInteractionMode[] = ["focused", "workspace"];
   const workspaceModeAvailable = workspaceContextCandidate?.scope === "workspace" && workspaceContextCandidate.sourceMode !== "unavailable";
-
   async function selectMode(mode: AgentInteractionMode) {
     if (await handleAgentContextModeChange(mode)) {
       setModeMenuOpen(false);
       presentationRef.current?.querySelector<HTMLButtonElement>(".model-dock-mode-select")?.focus();
     }
   }
+
+  const resetting = newConversation.pending;
+  const contextCheckId = `agent-context-check-${placement}`;
+  const contextSummaryId = `agent-context-summary-${placement}`;
+  const projectContextId = `agent-project-context-${placement}`;
+  const showProjectContext = projectContext.enabled && Boolean(projectContext.available.length || projectContext.selected);
 
   const presentation = (
     <>
@@ -116,6 +125,8 @@ export function ModelInteractionDock({
         style={dockStyle}
         hidden={portal.blocked}
         onKeyDownCapture={(event) => {
+          // A native recovery dialog is portaled outside this dock.
+          if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
           if (event.key === "Escape" && modeMenuOpen) {
             event.preventDefault(); event.stopPropagation(); setModeMenuOpen(false);
             event.currentTarget.querySelector<HTMLButtonElement>(".model-dock-mode-select")?.focus();
@@ -177,7 +188,7 @@ export function ModelInteractionDock({
                         aria-pressed={agentContextMode === mode}
                         className="model-dock-mode-menu-item"
                         data-active={agentContextMode === mode ? "true" : "false"}
-                        disabled={agentBusy || contextModeChanging || (mode === "workspace" && !workspaceModeAvailable)}
+                        disabled={agentBusy || contextModeChanging || resetting || (mode === "workspace" && !workspaceModeAvailable)}
                         title={
                           mode === "workspace"
                             ? "Workspace mode requires a current workspace context candidate."
@@ -208,26 +219,40 @@ export function ModelInteractionDock({
             </button>
           </div>
         </div>
-        <div
-          className="model-dock-context-card mb-3 rounded-2xl px-3 py-2"
-          data-context-tone={contextBarTone}
-        >
-          <div className="model-dock-context-header flex items-center justify-between gap-3">
-            <p className="model-dock-context-title mono truncate text-[10px] font-bold uppercase">
-              {contextTitle}
-            </p>
-            <span
-              className="model-dock-context-pill rounded-full px-2 py-1"
-              data-tone={contextPillTone}
-              title={contextPillTone === "admitted" ? "Context is checked for sensitive content and size before the model can use it." : undefined}
-            >
-              {contextPill}
-            </span>
+        <section className="model-dock-context-card mb-3" aria-label={contextLabel} data-details-open={contextDetailsOpen}>
+          <span className="model-dock-context-icon" aria-hidden="true"><PanelTop size={16} /></span>
+          <div className="min-w-0">
+            <div className="model-dock-context-heading">
+              <span className="model-dock-context-label">{contextLabel}</span>
+              {contextPillTone === "missing" ? <TerasStatusPill tone="warn">{contextPill}</TerasStatusPill>
+                : contextPillTone === "admitted" ? (
+                  <span className="model-dock-context-check">
+                    <span role="img" aria-label="Context check" aria-describedby={contextCheckId} tabIndex={0}>
+                      <TerasStatusPill tone="muted" size="compact"><Shield aria-hidden="true" size={12} /></TerasStatusPill>
+                    </span>
+                    <span id={contextCheckId} role="tooltip">{contextPill}</span>
+                  </span>
+                ) : <span className="model-dock-context-state">{contextPill}</span>}
+            </div>
+            <h3 className="model-dock-context-title" title={contextTitle}>{contextTitle}</h3>
+            <p className="model-dock-context-summary" id={contextSummaryId} title={contextSummary}>{contextSummary}</p>
           </div>
-          <p className="model-dock-context-summary mt-1 text-xs" title={contextSummary}>
-            {contextSummary}
-          </p>
-          {projectContext.enabled && (projectContext.available.length || projectContext.selected) ? <div className="mt-2 flex min-w-0 items-center gap-2 text-xs">
+          {isFloatingDock ? (
+            <div className="model-dock-context-toggle">
+              <TerasActionButton
+                emphasis="secondary"
+                size="table-compact"
+                aria-label="Context details"
+                title="Context details"
+                aria-expanded={contextDetailsOpen}
+                aria-controls={showProjectContext ? `${contextSummaryId} ${projectContextId}` : contextSummaryId}
+                onClick={() => setContextDetailsOpen(open => !open)}
+              >
+                <ChevronDown aria-hidden="true" size={16} />
+              </TerasActionButton>
+            </div>
+          ) : null}
+          {showProjectContext ? <div id={projectContextId} className="model-dock-context-item flex min-w-0 items-center gap-2 text-xs">
             <label htmlFor={`project-context-${placement}`}>Item context</label>
             <select id={`project-context-${placement}`} aria-label="Item context" className="model-dock-mode-select min-w-0 flex-1" disabled={agentBusy}
               value={projectContext.selected ? `${projectContext.selected.kind}:${projectContext.selected.id}` : ""} onChange={event => projectContext.choose(event.target.value)}>
@@ -235,23 +260,23 @@ export function ModelInteractionDock({
               {[...projectContext.available,...(projectContext.selected && !projectContext.available.some(item => item.kind === projectContext.selected!.kind && item.id === projectContext.selected!.id) ? [projectContext.selected] : [])].map(item => <option key={`${item.kind}:${item.id}`} value={`${item.kind}:${item.id}`}>{item.title} · {item.kind}</option>)}
             </select>
           </div> : null}
-        </div>
+        </section>
         <div className="model-dock-input-shell terminal-shell rounded-2xl p-3">
-          {hasEarlierConversation || conversationRecovery.error || conversationRecovery.conflict ? <div className="mb-2 flex flex-wrap items-center justify-end gap-2 text-xs">
-            {hasEarlierConversation ? <button className="model-dock-mode-select" type="button" onClick={showEarlierConversation}>Earlier messages</button> : null}
-            {conversationRecovery.error && !conversationRecovery.conflict ? <button className="model-dock-mode-select" type="button" disabled={agentBusy} onClick={() => void conversationRecovery.retry()}>Retry conversation</button> : null}
-            {!conversationRecovery.ready && conversationRecovery.error ? <button className="model-dock-mode-select" type="button" disabled={agentBusy} onClick={conversationRecovery.useCurrentContext}>Use current context only</button> : null}
-            {conversationRecovery.conflict ? <>
-              <button className="model-dock-mode-select" type="button" disabled={agentBusy} onClick={() => void conversationRecovery.useServer()}>Use server conversation</button>
-              <button className="model-dock-mode-select" type="button" disabled={agentBusy} onClick={() => void conversationRecovery.keepBrowser()}>Keep browser conversation</button>
-            </> : null}
-          </div> : null}
           <TerasAdvisorStatusBar connection={agentConnectionPresentation(providerStatus)} conversationStatus={savedConversationStatus}
-            actions={<TerasNewConversationButton disabled={agentBusy || contextModeChanging || !conversationControls.ready} onClick={conversationControls.onNew} />} />
-          <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleAgentSubmit}>
+            actions={<>
+              <TerasConversationRecovery key={effectiveContext?.id ?? agentContextMode}
+                history={conversationControls} disabled={agentBusy} dialogClassName="model-dock-conversation-recovery" />
+              <TerasNewConversationButton
+                disabled={agentBusy || contextModeChanging || resetting || !conversationControls.ready}
+                onClick={newConversation.request}
+              />
+            </>} />
+          <form className="flex min-h-0 flex-1 flex-col" onSubmit={event => { if (resetting) event.preventDefault(); else handleAgentSubmit(event); }}>
             <div
               ref={agentTranscriptRef}
-              aria-live="polite"
+              role="log"
+              aria-label="Agent messages"
+              tabIndex={0}
               className="terminal-transcript mono"
             >
               {contextModeChanging ? <TerasLoadingState inline label="Changing agent mode…" /> : null}
@@ -290,6 +315,7 @@ export function ModelInteractionDock({
               <span className="terminal-prompt mono">operator@workspace:~$</span>
               <textarea
                 aria-label="Agent terminal command input"
+                readOnly={resetting}
                 className="model-dock-input terminal-input mono"
                 disabled={agentBusy || contextModeChanging}
                 placeholder='ask "what should I inspect next?"'
@@ -306,7 +332,7 @@ export function ModelInteractionDock({
               <button
                 aria-label={contextModeChanging ? "Changing agent mode" : agentBusy ? "Cancel agent request" : "Run agent command"}
                 className="model-dock-send terminal-run-button rounded-full px-3 py-1.5 text-xs"
-                disabled={contextModeChanging || (!agentBusy && (!agentPrompt.trim() || !canSubmitConversation))}
+                disabled={resetting || contextModeChanging || (!agentBusy && (!agentPrompt.trim() || !canSubmitConversation))}
                 type={agentBusy ? "button" : "submit"}
                 onClick={agentBusy ? handleAgentCancel : undefined}
               >
@@ -321,6 +347,28 @@ export function ModelInteractionDock({
           </form>
         </div>
       </div>
+      <TerasDialog
+        title="Start a new conversation?"
+        kicker="Unsent message"
+        description="Starting a new conversation discards the message you are still writing."
+        open={newConversation.confirmationOpen}
+        onClose={newConversation.cancel}
+        role="alertdialog"
+        width="compact"
+        contentOverflow="auto"
+        height="content"
+        closeDisabled={resetting}
+        busy={resetting}
+        busyLabel="Starting a new conversation…"
+        actions={<>
+          <TerasActionButton autoFocus disabled={resetting} onClick={newConversation.cancel} emphasis="secondary">
+            Keep editing
+          </TerasActionButton>
+          <TerasActionButton disabled={resetting} onClick={newConversation.confirm} emphasis="primary" tone="danger">
+            Start new
+          </TerasActionButton>
+        </>}
+      />
     </>
   );
   if (portal.host) return createPortal(presentation, portal.host);

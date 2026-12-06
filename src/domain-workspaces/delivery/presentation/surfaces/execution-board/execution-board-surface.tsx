@@ -153,6 +153,7 @@ function hasBlockedReviewTarget(tree: DeliveryChangeNode, workItemId: number): b
 
 export function DeliveryExecutionBoard({
   focusPackageId = null,
+  inspectFocusedTechnicalPlan = false,
   model,
   onOpenCatalog,
   onTreeEditStateChange,
@@ -161,6 +162,7 @@ export function DeliveryExecutionBoard({
   onCanonicalChanged,
 }: {
   focusPackageId?: string | null;
+  inspectFocusedTechnicalPlan?: boolean;
   model: DeliveryReadModel;
   onOpenCatalog?: (target: CatalogDeliveryLinkTarget | null) => void;
   onTreeEditStateChange?: (state: ExecutionTreeEditState) => void;
@@ -240,16 +242,23 @@ export function DeliveryExecutionBoard({
       return;
     }
     if (openedFocus.current === focusPackageId) return;
-    if (model.packages.some(item => item.delivery_package_id === focusPackageId)) {
+    const target = model.packages.find(item =>
+      item.delivery_package_id === focusPackageId || `delivery-package:${item.legacy_epic_id}` === focusPackageId,
+    );
+    if (target) {
       openedFocus.current = focusPackageId;
-      setSelectedPackageId(focusPackageId);
+      setSelectedPackageId(target.delivery_package_id);
+      if (inspectFocusedTechnicalPlan) {
+        setInspectApprovedPlan(true);
+        setArchitecturePacketOpen(true);
+      }
       setActiveView("work-board");
       setSelectedChildId(null);
       setBoardScope("");
       setLastFeatureId(null);
       setBoardHistory([]);
     }
-  }, [focusPackageId, model.packages, setActiveView, setSelectedPackageId]);
+  }, [focusPackageId, inspectFocusedTechnicalPlan, model.packages, setActiveView, setSelectedPackageId]);
 
   const packages = useMemo(() => getExecutionBoardPackages(model), [model]);
   const boardPackages = useMemo(

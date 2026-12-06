@@ -277,6 +277,7 @@ export function EnvironmentLifecycleWorkspace({
                   kicker="Development environments" title="Profiles and requests"
                   description={profileRuntime.error ?? "Profiles define development setups. To see a running project, open Manage project runtime in its source workspace."}
                   statusLabel={profileRuntime.current ? "Current" : "Retained"} statusTone={profileRuntime.current ? "info" : "warn"}
+                  actionsLayout="inline"
                   actions={<TerasSegmentedControl ariaLabel="Development environment view" value={profileView} onValueChange={setProfileView}
                     options={[{value:"profiles",label:"Profiles"},{value:"requests",label:"Custom requests"}]}/>}/></TerasPanel>
                 {profileView === "requests" ? <DevIntegrationRequestHistory runtime={profileRuntime} /> : <DevIntegrationSurface profiles={ownerProfiles} historyEvents={[]} onDirtyChange={setDirty}

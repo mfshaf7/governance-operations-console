@@ -15,6 +15,7 @@ export type TerasReadoutFieldProps = Omit<
   "children"
 > & {
   fit?: TerasReadoutFieldFit;
+  format?: "literal";
   scrollHeight?: TerasReadoutFieldScrollHeight;
   surface?: "field";
   treatment?: TerasReadoutFieldTreatment;
@@ -24,6 +25,7 @@ export type TerasReadoutFieldProps = Omit<
 export function TerasReadoutField({
   className,
   fit = "standard",
+  format,
   label,
   scrollHeight,
   surface,
@@ -44,7 +46,9 @@ export function TerasReadoutField({
       data-treatment={treatment}
     >
       {label != null ? <span id={labelId}>{label}</span> : null}
-      <div className={styles.terasReadoutFieldBox} tabIndex={scrollHeight === "fill" ? 0 : undefined}>{value}</div>
+      <div className={styles.terasReadoutFieldBox} tabIndex={scrollHeight === "fill" ? 0 : undefined}>
+        {format === "literal" ? <pre className={styles.terasReadoutFieldLiteral}>{value}</pre> : value}
+      </div>
     </section>
   );
 }

@@ -41,6 +41,7 @@ const stableModalSurfaceIds = new Set([
   '"prototype-dashboard"',
   '"prototype-preview-runtime"',
   '"repository-control"',
+  '"system-health-workspace"',
 ]);
 
 const hubAwareModalSurfaceIds = new Set([

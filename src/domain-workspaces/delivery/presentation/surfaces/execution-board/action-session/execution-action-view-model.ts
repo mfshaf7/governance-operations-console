@@ -1,4 +1,4 @@
-import type { TerasMetadataItem } from "@/teras";
+import type { TerasDialogMetadataFact, TerasMetadataItem } from "@/teras";
 
 import type {
   DeliveryApplyIntent,
@@ -86,6 +86,13 @@ export function executionActionApplyMetadata({
   ];
 }
 
+export function executionItemBlockerMetadata(
+  applyIntent: DeliveryApplyIntent,
+  context: TerasDialogMetadataFact,
+): TerasDialogMetadataFact[] {
+  return [{ label: "Work item", value: applyIntent.target_display_name }, context];
+}
+
 export function executionActionReceiptMetadata({
   action,
   actionContract,
@@ -98,7 +105,7 @@ export function executionActionReceiptMetadata({
   applyIntent: DeliveryApplyIntent;
   packageSummary: DeliveryPackageSummary;
   receipt: ExecutionActionReceipt | null;
-}): TerasMetadataItem[] {
+}): TerasDialogMetadataFact[] {
   return [
     { label: "Receipt", value: receipt?.receiptId ?? "Not recorded" },
     {

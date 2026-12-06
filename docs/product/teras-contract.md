@@ -225,10 +225,20 @@ models, copy, receipt text, and command handlers; it must not recreate the
 panel frame, five-card summary grid, compact status detail dialog, boundary
 tray, receipt tray, or action-row spacing locally.
 
-Segmented mode switchers use `TerasSegmentedControl`. The default size is for
-compact workflow, register, and board mode changes. The `large` size is for
-roomier control or dashboard modals where the switcher is a primary navigation
-surface and needs stronger touch and scan affordance.
+Segmented mode switchers use `TerasSegmentedControl`. Primary navigation that
+has its own row in a roomy control or dashboard dialog uses
+`layout="fill" size="large"` to give each view an equal share of its panel.
+Use the default size for workflow,
+register, and board mode changes and `size="compact"` for narrow action rows
+and per-field choices. `layout="fit"` hugs the options inside grid and flex
+layouts. Panel headers that contain a switcher use `actionsLayout="inline"`
+so the full control can move below the title when space is tight. Verify
+that all labels stay readable and all options stay reachable at the supported
+desktop widths.
+
+The selected label stays dark on its amber background during hover and
+keyboard focus. Unselected labels use a softer amber hover color. Teras
+draws an inset outline for keyboard focus.
 
 Every `TerasModalShell` caller declares `width`, `height`, and `bodyLayout`.
 Every `TerasDialog` caller declares `width`, `height`, and
@@ -270,6 +280,10 @@ Selector/value/inspector configuration surfaces use
 grid-template strings for these standard shapes. Every direct
 `TerasZoneLayout` consumer declares its variant explicitly.
 
+Main and aside stack at viewport widths of 1180 px and below. Main and support
+stack at 1120 px and below. In the stacked layout the outer region scrolls and
+each zone can use its natural height.
+
 Each direct `TerasZone` declares `fit="fill"` or `fit="content"`.
 `fit="fill"` assigns the remaining height to the final child while preserving
 natural height for preceding children. `fit="content"` keeps every child at
@@ -305,6 +319,8 @@ retain their constrained layout unless they opt in.
 an 18rem minimum while distributing remaining height, instead of forcing the
 pane's entire natural content height. Use it when that pane already owns an
 internal scroll area and shares the stack with a bounded secondary panel.
+A fill advisor inside a scrolling stack keeps long replies in its message
+viewport so the reply length cannot push the prompt down the stack.
 
 `TerasContentTray` keeps natural height by default. Use `fit="fill"` only when
 its body must consume the remaining height allocated by its parent. Tray
@@ -395,6 +411,11 @@ Modal rules:
 
 Primary workflow action panels use `treatment="rail"` with a semantic `tone`.
 
+Give a full primary workflow panel a short description of what the operator
+is deciding, what the result means, or what to do next. For a confirmed result,
+point to the updated record or the next action. The description should add
+information beyond the title and status.
+
 Use rail treatment for selected workflow context, current required move, gate
 or readiness review, apply/record action review, selected-value inspectors,
 workflow progress, and panels that decide the next workflow move.
@@ -424,6 +445,11 @@ The current required move must be visible in content, not only in a footer.
 `TerasActionButton` is the standard command button. Dialog footers, workflow
 footers, register row actions, and first-class mutation controls use this
 button directly; Teras does not keep a separate dialog-button alias.
+
+Use `size="icon-compact"` and an accessible name for icon-only commands in
+dense toolbars. This size uses compact button typography and a 2rem minimum
+inline size. A toolbar that already has a narrow layout can set
+`--teras-compact-icon-min-inline-size` on its action row at that breakpoint.
 
 `TerasActionRow` owns action alignment. Use it for footer and panel action
 placement instead of local flex rows.
@@ -475,16 +501,27 @@ Use `TerasTextField` with its `prefix` prop when the editable text has a locked
 prefix and an editable suffix. Do not recreate that split with a local
 label/input grid.
 
+Pass a read-only pill such as **Edited** to `TerasNoteField` through `status`.
+Teras aligns it to the trailing edge of the label row and includes its text in
+the field's accessible description.
+
 Use `TerasFieldGrid` for horizontal field grouping and `TerasFieldStack` for
 vertical field grouping. Use `TerasFieldStack layout="auto-fill-auto"` when a
 form has fixed-height fields above and below a flexible editor or note field.
 Do not recreate that fixed/fill/fixed field-stack behavior in domain CSS.
+Use `TerasFieldStack minimumHeight="editor"` for an editor that needs a
+viewport-aware minimum inside a scrollable pane. The minimum is 48% of the
+viewport height, bounded by 24rem and 34rem. The pane owns overflow when the
+workspace is short.
 Use `TerasFieldStack overflow="auto"` when a bounded read-only content region
 must retain natural panel heights and own its scrolling. Its rows do not shrink
 to hide event or receipt content. Existing unconfigured field stacks retain
 their normal field-grouping behavior.
 
 ## Choice And Rail Rules
+
+Use the `TerasStatusPill` count size for compact counts beside disclosure
+titles. It provides the minimum width and smaller type used by Context Sources.
 
 Use `TerasSelectableRow` for compact option selection when a row needs a label
 plus optional detail and optional status. The primitive owns selection,
@@ -496,10 +533,17 @@ Use `TerasChoiceGroup` when the operator is selecting one decision from a
 small peer set, such as disposition route, recovery action, movement target, or
 prototype lifecycle decision.
 
+Use `TerasDecisionGroup` for the Context Decision treatment. Each option
+shows its consequences alongside a Select, Selected or Locked badge. The group
+exposes selection through `aria-pressed` and disables its options in read-only
+views.
+
 `detail` and `status` are optional. If `status` is omitted, the trailing status
-is hidden. If `detail` is omitted, the row remains one-line. Use
-`TerasRailButton` when a status or metric rail is first-class clickable
-content.
+is hidden. If `detail` is omitted, the row remains one-line. For a row that
+opens record details, `showChevron` supplies the bare navigation arrow. It
+brightens on hover and keyboard focus and is omitted from disabled rows. The
+`status` slot is for actual state. Use `TerasRailButton` when a status or
+metric rail is first-class clickable content.
 
 Accepted rail-button variants:
 
@@ -614,6 +658,11 @@ as structured `items` arrays, not JSX fact children. Domain JSX should receive
 those arrays from a typed view-model/helper function rather than constructing
 `items={[...]}` or raw `.map(...)` metadata rows in the render path.
 
+`TerasCompactSummaryPanel` owns the compact rail summary treatment used in
+Session Handoff. It pairs a framed subject and three-column fact grid with one
+related action beneath the facts and a primary and secondary action beside it.
+The workflow supplies the heading, facts, action labels and callbacks.
+
 Metadata items may supply optional trailing `actions`. Teras keeps the label,
 value and detail in the left column and aligns the action at the far right.
 Rows without actions retain their existing layout. An inspection action uses
@@ -622,8 +671,9 @@ an action-only label; the result remains a separate value or status pill.
 `TerasTechnicalDetails` uses a native disclosure with existing workspace
 metadata cards and a bounded scrolling body. It preserves keyboard-native
 expansion and exact reference wrapping. Current health, warnings and required
-actions remain outside the disclosure. Governance Activity retains its separate
-primary-console evidence presentation.
+actions remain outside the disclosure. Dialog summaries follow the metadata
+rules below. The dashboard's inline Focus Center, Governance Activity, Agent
+Context and Capacity Monitor retain their established treatments.
 
 The same disclosure may include domain-owned technical editors or receipt JSON
 after its metadata. Those children retain their original fields and authority;
@@ -713,9 +763,14 @@ advisor does not compete with modal actions.
 
 ## Activity Log Rules
 
-Embedded runtime, apply, command, and receipt logs use `TerasActivityLogPanel`.
+Structured runtime, apply, command, and receipt events use `TerasActivityLogPanel`.
 When a log needs a larger readable view, pass the panel's `fullLog` option so
 Teras owns the `View Full Log` affordance and dialog composition.
+
+For a selected operation whose owner returns plain-text output, use
+`TerasReadoutField` with `format="literal"` and a bounded scroll height.
+Teras preserves indentation and line breaks and wraps long lines within the
+readout. The caller displays the owner's truncation signal alongside it.
 
 The activity-log primitive owns its internal full-view composition. Do not
 nest a second `TerasActivityLogPanel` inside a `TerasDialog`, because the modal
@@ -757,11 +812,66 @@ narrow inspectors normally use content height. Archive, history, media, tree,
 and full-log viewers use stable height when they own a bounded internal
 viewport.
 
+In content-sized inspectors with list and entry views, fit the visible view
+and let long lists scroll in a bounded region. Preserve the search, scroll
+position, and focus when returning to the list.
+
+Use the selected record's readable list label or a concise summary as its
+entry heading. Add a short record type label when the heading alone could be
+ambiguous. Show the stored identifier as a labeled fact when relevant.
+The [Technical Plan decision reader](delivery-execution-work-sessions.md) uses
+a stable entry heading and a dedicated readout for the decision text.
+
 Keep specialized wrappers only when they own behavior, not just styling. The
 approved wrappers are `TerasDraftCloseGuardDialog` for dirty/leave guards and
 `TerasMediaSnapshotViewerDialog` for media export/fullscreen behavior. Full log
 dialogs remain owned by `TerasActivityLogPanel` through `fullLog` or by
 `TerasActivityLogDialog` when a caller already owns the open state.
+
+### Dialog metadata
+
+Use `TerasDialogMetadata` for read-only facts in the body of a dialog or modal.
+The default is a compact two-column table with each fact's label as a row
+heading. Choose `presentation="table"` when a dialog benefits from explicit
+**Field / Value** column headings and adjustable column widths. Give both
+layouts a stable accessible name and use a distinct label for each fact. Keep
+long references readable within the table and let the table own any overflow.
+
+Compact metadata uses the shared dark table surface by default. Choose
+`surface="soft"` when the softer, translucent surface fits the surrounding
+panel.
+
+Show a short standalone technical fact with the other visible metadata. Use
+a disclosure when supporting details benefit from a separate expandable area.
+
+Choose `presentation="cards"` for a small group of facts that each benefit
+from emphasis or carry supporting text or an adjacent action. Cards use the
+existing Teras metadata grid. The dialog chooses the presentation. When a fact
+reappears in another step, use the same label and meaning.
+
+Keep status, warnings, confirmation prompts and primary actions in their
+existing Teras panels and action rows. The metadata presentation applies to
+the facts beneath those panels. Apply this rule as dialogs enter consistency
+review. Review Blocker is the table reference for the draft, confirmation
+and result.
+
+This rule also applies to dialogs opened from the Primary Console. Inline
+Primary Console cards retain the dashboard treatment.
+
+Use `TerasSubjectCard` with `treatment="accent"` for a selected subject that
+needs gentle emphasis in an editor. Status can sit at the trailing edge of
+the subject summary. Use shared section spacing between the card and the
+following group of fields. Use the semantic rail treatment for decision,
+blocker, and result panels.
+
+Use the shared amber work reference for the type and number in a title or
+labeled fact, such as **Epic #712**. Keep the work item name and unnumbered
+draft labels in the surrounding text style.
+
+For a prominent blocker, confirmation or result, use the shared rail panel
+with a written status and the corresponding tone. Review Blocker uses amber
+for the blocker and confirmation, green **Applied** when the owning record
+confirms the change, and blue **Recorded** when only the receipt is available.
 
 ## Promotion Rule
 
@@ -825,9 +935,8 @@ existing minimum widths and sizing rules.
 
 ### Register footer and column sizing
 
-`TerasSegmentedControl size="compact"` provides an opt-in compact treatment for
-narrow action rows. Fit layout keeps its background around the options; the
-containing action row owns alignment. Default and large treatments are unchanged.
+Register switchers use the shared segmented control. The containing action row
+owns switcher alignment.
 
 Register paging uses the compact record-metadata text pattern for ready, empty
 and pending ranges, matching Proposal. Its footer stays outside the table scroll
