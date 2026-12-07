@@ -2,6 +2,13 @@
 
 Status: graduated baseline design profile.
 
+### Desktop composition
+
+Use the approved standard desktop composition for surface-by-surface design
+reviews. Smaller desktop scaling is planned at the Console level. The shared
+zoom design should preserve the composition, panel relationships and action
+placement across workspaces.
+
 ### External links
 
 Use the shared amber underline for external text links. Use dark amber on

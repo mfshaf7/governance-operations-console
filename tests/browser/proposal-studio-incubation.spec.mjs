@@ -186,7 +186,7 @@ test('Historical Prototype no-repository decisions remain unchanged and read-onl
 
 test('Recorded Studio incubation reaches Handoff without a repository-creation detour',async({page})=>{
   const {dialog,writes}=await open(page,{handoff:true});
-  const destination=dialog.getByRole('table',{name:'Handoff destination and source'});
+  const destination=dialog.getByRole('table',{name:'Handoff summary facts'});
   await expect(destination).toBeVisible();
   await expect(destination.getByRole('cell',{name:'Prototype Studio',exact:false}).first()).toBeVisible();
   await expect(dialog.getByRole('button',{name:'Open repository request',exact:true})).toHaveCount(0);

@@ -30,6 +30,11 @@ export type ConfirmedProposalHandoff = {
   packetRef: string;
 };
 
+export type PreparedProposalHandoff = {
+  notes: string | null;
+  excerpt: boolean;
+};
+
 export type ProposalOosRoute = {
   rationale: string;
   source_custody: ProposalOosSourceCustody;

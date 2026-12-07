@@ -249,7 +249,15 @@ test('register replaces pages, selected records load independently, and sparse s
  await expect(pagination).toContainText('Showing 1–25 · Page 1');
  const footer=await pagination.boundingBox(),body=await page.locator('[data-proposal-register="standard"]').boundingBox();
  expect(footer.y).toBeGreaterThanOrEqual(body.y+body.height);
- for(const name of ['Previous','Next'])expect((await pagination.getByRole('button',{name,exact:true}).boundingBox()).height).toBeGreaterThanOrEqual(30);
+ const inspect = page.getByRole('row').filter({hasText:'Plan a useful tool'}).getByRole('button',{name:'Inspect',exact:true});
+ const inspectHeight = (await inspect.boundingBox()).height;
+ for (const name of ['Previous', 'Next']) {
+   const button = pagination.getByRole('button', {name, exact:true});
+   const {height} = await button.boundingBox();
+   expect(height).toBeGreaterThanOrEqual(24);
+   expect(height).toBeLessThan(inspectHeight);
+   await expect(button).toHaveAttribute('data-emphasis', 'primary');
+ }
  await page.getByRole('button',{name:'Next',exact:true}).click();
  await expect(page.getByRole('row').filter({hasText:'Older backlog idea'})).toBeVisible();
  await expect(page.getByRole('row').filter({hasText:'Older backlog idea'}).getByRole('cell').first()).toHaveText('26');
@@ -330,13 +338,16 @@ test('held command prevents duplicate submission, retains draft on failure and e
 
 test('successful review refreshes the actual selected record and shows the next action',async({page})=>{
  const h=await open(page,{commandSuccess:true}),dialog=await workflow(page,'Explore another idea');
+ const confirmation=dialog.getByRole('region',{name:'Triage Gate',exact:true});
  await dialog.getByRole('textbox',{name:'Summary',exact:true}).fill('Reviewed the second idea.');
+ await expect(confirmation).toHaveCSS('--panel-rgb',/^255,\s*193,\s*90$/);
  await dialog.getByRole('button',{name:'Record review',exact:true}).click();
  const result=page.getByRole('dialog',{name:'Update recorded',exact:true});await expect(result).toContainText('Choose the proposal outcome and direction next.');
  await result.getByRole('button',{name:'Continue',exact:true}).click();
  const disposition=page.getByRole('dialog',{name:'Proposal Disposition',exact:true});await expect(disposition).toBeVisible();
  await disposition.getByRole('button',{name:/Triage.*Done/}).click();
  await expect(dialog.getByRole('textbox',{name:'Summary',exact:true})).toHaveValue('Reviewed the second idea.');
+ await expect(confirmation).toHaveCSS('--panel-rgb',/^130,\s*236,\s*151$/);
  await expect(dialog.getByRole('button',{name:'Record review',exact:true})).toHaveCount(0);
  expect(h.writes.filter(row=>row.path.endsWith('/commands'))).toHaveLength(1);expect(h.writes[0].body.proposalId).toBe('idea-852');expect(h.errors).toEqual([]);
 });

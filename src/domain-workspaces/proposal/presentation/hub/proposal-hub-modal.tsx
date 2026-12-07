@@ -10,7 +10,7 @@ import type { ProposalHandoffDraft } from "../../work-model/proposal-handoff-mod
 import type { ProposalTriageDraft } from "../../work-model/proposal-triage-model.ts";
 import type { ProposalWorkspaceScenario } from "../../read-model/proposal-workspace-read-model.ts";
 import type { ProposalWorkflowLocalReceipt } from "../../local-runtime/proposal-runtime.ts";
-import type { ConfirmedProposalHandoff, ProposalTargetApplicationResult } from "../../live-runtime/proposal-live-types.ts";
+import type { ConfirmedProposalHandoff, PreparedProposalHandoff, ProposalTargetApplicationResult } from "../../live-runtime/proposal-live-types.ts";
 import { ProposalWorkflowFooter } from "../workflows/session/proposal-workflow-footer.tsx";
 import { useProposalWorkflowSessionController } from "../workflows/session/proposal-workflow-session-controller.ts";
 import { ProposalDispositionStep } from "../workflows/steps/disposition/proposal-disposition-step.tsx";
@@ -25,6 +25,7 @@ export function ProposalHubModal({
   sourceHistory = null, historyPending = false, historyError = null, onLoadHistory,
   decisionDraft,
   confirmedHandoff = null,
+  preparedHandoff = null,
   handoffDraft,
   initialStep = "hub",
   onCancelTargetApplication,
@@ -54,6 +55,7 @@ export function ProposalHubModal({
   decisionDraft: ProposalDecisionDraft | null;
   handoffDraft: ProposalHandoffDraft | null;
   confirmedHandoff?: ConfirmedProposalHandoff | null;
+  preparedHandoff?: PreparedProposalHandoff | null;
   initialStep?: "hub" | "history" | "handoff";
   onApplyDispositionDraft: (drafts: {
     decisionDraft: ProposalDecisionDraft;
@@ -228,14 +230,18 @@ export function ProposalHubModal({
         <>
           <ProposalHandoffStep
             previewMode={previewMode}
+            confirmedHandoff={confirmedHandoff}
+            decisionDraft={activeDecisionDraft}
             draft={activeHandoffDraft}
             onApplyDraft={applyHandoffDraft}
             onChangeDraft={onChangeHandoffDraft}
             onOpenDetails={() => onInspectProposal(proposal)}
             onOpenRepositorySurface={onOpenRepositorySurface}
+            onOpenHandoffDestination={onOpenHandoffDestination}
             onSelectStep={requestWorkflowStep}
             proposal={proposal}
             progressSteps={progressSteps}
+            preparedHandoff={preparedHandoff}
             readOnly={handoffReadOnly}
             workflowReady={handoffStepAvailable}
             repositoryGateResolution={repositoryGateResolution}
@@ -244,6 +250,7 @@ export function ProposalHubModal({
             targetApplication={targetApplication}
             targetApplicationError={targetApplicationError}
             targetApplicationPending={targetApplicationPending}
+            triageDraft={activeTriageDraft}
           />
         </>
       ) : activeWorkflowStep === "history" ? (

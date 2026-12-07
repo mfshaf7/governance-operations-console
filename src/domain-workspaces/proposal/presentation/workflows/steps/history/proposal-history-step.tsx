@@ -9,6 +9,7 @@ import {
   TerasDialogMetadata,
   TerasDocument,
   TerasEmptyState,
+  TerasFieldStack,
   TerasPanel,
   TerasPanelHeader,
   TerasReadoutField,
@@ -132,6 +133,7 @@ export function ProposalHistoryStep({
             aria-label="Event details"
             role="region"
             frame="padded"
+            fit="fill"
             layout="header-body"
             overflow="hidden"
             spacing="normal"
@@ -144,14 +146,14 @@ export function ProposalHistoryStep({
               description={event ? "Read the selected entry and its recorded evidence." : undefined}
             />
             {event ? (
-              <TerasContentRegion key={event.id} fill scroll gap="normal">
+              <TerasFieldStack key={event.id} fill={event.detail ? "middle" : undefined} overflow="auto" spacing="loose">
                 <TerasDialogMetadata ariaLabel="Event facts" items={[
                   { label: "Recorded", value: new Date(event.timestamp).toLocaleString() },
                   { label: "Outcome", value: event.status },
                   ...event.facts,
                 ]} />
                 {event.detail ? (
-                  <TerasReadoutField label="Recorded notes" scrollHeight="tall" surface="field" value={(
+                  <TerasReadoutField label="Recorded notes" scrollHeight="fill" value={(
                     <TerasDocument ariaLabel="Full event notes" content={event.detail} />
                   )} />
                 ) : null}
@@ -160,7 +162,7 @@ export function ProposalHistoryStep({
                     <TerasDialogMetadata ariaLabel="Event references" items={event.references} />
                   </TerasTechnicalDetails>
                 ) : null}
-              </TerasContentRegion>
+              </TerasFieldStack>
             ) : (
               <TerasEmptyState fill>
                 {timelineRows.length ? "Select an entry in the timeline to see its details." : "No event details to show."}

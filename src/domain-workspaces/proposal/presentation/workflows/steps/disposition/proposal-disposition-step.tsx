@@ -32,6 +32,7 @@ import type { ProposalWorkflowNavigationTarget } from "../../../../work-model/pr
 import type { ProposalWorkflowStepProjection } from "../../../../work-model/proposal-workflow-step-model.ts";
 import type { ProposalWorkspaceScenario } from "../../../../read-model/proposal-workspace-read-model.ts";
 import { ProposalWorkflowProgressPanel } from "../../session/proposal-workflow-progress-panel.tsx";
+import { ProposalWorkflowConfirmationPanel } from "../../session/proposal-workflow-confirmation-panel.tsx";
 import { proposalSubjectMetadata } from "../../../shared/proposal-display-model.ts";
 import { ProposalDispositionDecisionPanel } from "./proposal-disposition-decision-panel.tsx";
 import { proposalWorkflowClosed } from "../../../../domain/proposal-types.ts";
@@ -76,32 +77,31 @@ export function ProposalDispositionStep({
     advisorStatusTitle,
     advisorStatusTone,
     advisorTranscript,
-    canApply: draftCanApply,
+    canApply,
+    confirmation,
     decisionDescription,
     decisionTitle,
     dispositionCompleted,
     dispositionTone,
+    outcomeChosen,
     progressTitle,
     routeHasRepositoryGate,
     routeSupportsRepository,
     selectedRepo,
     statusLabel,
   } = proposalDispositionStepProjection({
+    existingRepositoryReady: repositories.selectedReady,
     registeredRepositories: repositories.options,
     decisionDraft,
     proposal,
     readOnly,
     routeSelectionDraft,
   });
-  const outcomeChosen = Boolean(decisionDraft.outcomeChosen || decisionDraft.appliedAt ||
-    routeSelectionDraft.appliedAt);
   const accepting = acceptingOutcome && outcomeChosen;
-  const canApply = draftCanApply && (!accepting || routeSelectionDraft.repoMode !== "existing" ||
-    repositories.selectedReady);
   useEffect(() => {
-    onReadinessChange(outcomeChosen && canApply);
+    onReadinessChange(canApply);
     return () => onReadinessChange(false);
-  }, [canApply, onReadinessChange, outcomeChosen]);
+  }, [canApply, onReadinessChange]);
   useEffect(() => {
     const current = routeDraftRef.current;
     if (dispositionCompleted || !accepting || !repositories.selectedReady ||
@@ -365,6 +365,7 @@ export function ProposalDispositionStep({
         </TerasZone>
 
         <TerasZone fit="fill">
+            <ProposalWorkflowConfirmationPanel confirmation={confirmation} kicker="Disposition Gate" />
             <TerasAdvisorPanel
               density="compact"
               fill

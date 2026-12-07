@@ -191,6 +191,10 @@ a footer retain their existing layout. Pagination uses the standard action row
 and buttons within that footer rather than sharing the table's flexible row.
 `TerasRegisterPagination` supplies compact ranges, pending/unavailable/empty
 states, Previous/Next and a compact 25/50/100 Rows per page selector (default 25).
+Use `density="compact"` when the register needs a lower-profile footer.
+The selector and buttons use compact sizing. Enabled Previous and Next use
+primary treatment to distinguish paging from row actions such as Inspect.
+Keep this an explicit variant for registers that use the compact composition.
 When the current rows remain readable after a page failure, use the pagination
 footer for recovery. Place Retry before the red error message on the left and
 keep page size and navigation on the right. Retry the failed page or search
@@ -531,17 +535,24 @@ Teras aligns it to the trailing edge of the label row and includes its text in
 the field's accessible description.
 
 Use `TerasFieldGrid` for horizontal field grouping and `TerasFieldStack` for
-vertical field grouping. Use `TerasFieldStack layout="auto-fill-auto"` when a
+vertical field grouping. Use `TerasFieldStack fill="middle"` when a
 form has fixed-height fields above and below a flexible editor or note field.
 Do not recreate that fixed/fill/fixed field-stack behavior in domain CSS.
 Use `TerasFieldStack minimumHeight="editor"` for an editor that needs a
 viewport-aware minimum inside a scrollable pane. The minimum is 48% of the
 viewport height, bounded by 24rem and 34rem. The pane owns overflow when the
 workspace is short.
-Use `TerasFieldStack overflow="auto"` when a bounded read-only content region
-must retain natural panel heights and own its scrolling. Its rows do not shrink
-to hide event or receipt content. Existing unconfigured field stacks retain
-their normal field-grouping behavior.
+Use `TerasFieldStack overflow="auto"` when a bounded content region must own
+its scrolling. Keep natural heights for static event and receipt content. When
+the stack has a designated fill child, keep the note or editor scroll within
+that child.
+
+When a workflow uses a note field as its main content, give the field the
+remaining height inside its panel. Use `TerasNoteField` with `fill` for the
+editor and its shared read-only state when the same control is locked. Use the
+default dark `TerasReadoutField` with `scrollHeight="fill"` for formatted
+recorded text in that slot, including History inspections. Keep long notes
+scrollable inside the field and the surrounding controls reachable.
 
 ## Choice And Rail Rules
 
@@ -744,6 +755,19 @@ Progress labels stay simple:
 Connector chrome is for active workflow step strips only. Hub progress panels
 do not use connector chrome.
 
+When a two-zone workflow step needs a separate readiness or confirmation
+panel, place the content-sized Teras rail at the top of the right zone. Keep
+the blocker, its explanation and its resolution action together. Give the
+editor or recorded notes panel below it the remaining space. Use green for a
+result confirmed by the owning record. Pending work and unmet prerequisites
+show their current status and the action available to the operator.
+
+At a handoff review, show the decisions already recorded, the destination
+and the relevant prerequisites before submission. After confirmation, keep
+the recorded review available in the same composition and link to the exact
+receiving record when the owner provides it. Recorded workflow and History
+views preserve inspection, navigation and evidence links in read-only mode.
+
 ## Setup And Readiness Rules
 
 Use a setup/readiness composition when a workflow must start from a preset or
@@ -771,9 +795,10 @@ chrome in domain CSS when these shared primitives compose the required shape.
 
 ## Draft And Guard Rules
 
-Editable workflow steps use parent-owned session draft state. Autosaved but
-unapplied drafts use the shared close guard. Recorded, read-model-projected, or
-source-projected steps become read-only.
+Editable workflow steps use parent-owned session draft state. Use the shared
+close guard when the requested navigation would discard operator-entered
+changes. Honor the original destination after confirmation. Recorded,
+read-model-projected, or source-projected steps become read-only.
 
 Do not reinvent a domain-local dirty guard when a shared Teras or Delivery
 workflow guard already fits.

@@ -4,6 +4,7 @@ import test from "node:test";
 import { proposalCompletionRecord } from "../support/proposal-completion-fixture.mjs";
 
 import {
+  projectPreparedProposalHandoff,
   projectProposalCanonicalDrafts,
   projectProposalLiveRecords,
 } from "../../src/domain-workspaces/proposal/live-runtime/proposal-live-projection.ts";
@@ -552,6 +553,7 @@ test("Delivery handoff stays actionable until target application is proven", () 
   const preparedEvent = proposalEvent({
     event_id: "proposal-event:851:handoff-prepared",
     event_type: "handoff-prepared",
+    record_version: "version-20",
     occurred_at: "2026-08-16T03:00:00Z",
     receipt_refs: ["proposal-receipt:851:handoff-prepared"],
     status_after: "accepted",
@@ -564,7 +566,7 @@ test("Delivery handoff stays actionable until target application is proven", () 
       events: [preparedEvent],
       next_cursor: null,
       proposal_id: "idea-851",
-      record_version: "version-19",
+      record_version: "version-20",
       schema_version: 1,
     },
     projection: proposalProjection({
@@ -574,7 +576,7 @@ test("Delivery handoff stays actionable until target application is proven", () 
         target_receipt_ref: null,
         target_record_ref: null,
       },
-      record_version: "version-19",
+      record_version: "version-20",
       route,
       status: "accepted",
     }),
@@ -618,6 +620,13 @@ test("Delivery handoff stays actionable until target application is proven", () 
   const appliedDraft = projectProposalCanonicalDrafts([appliedRecord])
     .handoffDrafts["idea-851"];
   assert.equal(appliedSurface.status, "done");
+  assert.deepEqual(projectPreparedProposalHandoff(appliedRecord), { notes: preparedEvent.summary, excerpt: false });
+  assert.deepEqual(projectPreparedProposalHandoff({
+    ...appliedRecord, history: { ...appliedRecord.history, events: [{ ...preparedEvent, record_version: "version-18" }, appliedEvent] },
+  }), { notes: null, excerpt: false });
+  assert.deepEqual(projectPreparedProposalHandoff({
+    ...appliedRecord, history: { ...appliedRecord.history, events: [{ ...preparedEvent, summary: "n".repeat(1_000) }, appliedEvent] },
+  }), { notes: "n".repeat(1_000), excerpt: true });
   assert.equal(appliedDraft.appliedAt, "2026-08-16T04:00:00Z");
   assert.equal(
     appliedDraft.appliedReceiptId,
