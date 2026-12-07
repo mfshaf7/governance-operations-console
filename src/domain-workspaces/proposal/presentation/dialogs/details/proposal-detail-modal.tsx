@@ -2,26 +2,29 @@
 
 import { useState } from "react";
 
-import { operationEvidenceDetail } from "@/domain-workspaces/operation-projections";
-
 import {
-  TerasStatusItem,
-  TerasList,
-  TerasDetailGrid,
+  TerasContentRegion,
   TerasHighlightPanel,
   TerasDialog,
+  TerasDialogMetadata,
+  TerasDocument,
+  TerasEmptyState,
+  TerasLoadingState,
   TerasActionButton,
-  TerasMetadataList,
   TerasPanel,
   TerasPanelHeader,
   TerasReadoutField,
+  TerasStatusPill,
   TerasTrayStack,
+  TerasZone,
+  TerasZoneLayout,
 } from "@/teras";
 
 import type { ProposalWorkspaceScenario } from "../../../read-model/proposal-workspace-read-model.ts";
 import {
   proposalEvidenceStatusLabel,
   proposalEvidenceTone,
+  proposalRecordEvidence,
   proposalRecordReferenceMetadata,
   proposalRecordSourceMetadata,
   proposalRepositoryGateMetadata,
@@ -37,29 +40,60 @@ import {
 export function ProposalDetailModal({
   onClose,
   proposal,
+  open,
+  loading,
+  error,
+  onRetry,
 }: {
   onClose: () => void;
   proposal: ProposalWorkspaceScenario | null;
+  open: boolean;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
 }) {
   const [referencesOpen, setReferencesOpen] = useState(false);
-
-  if (!proposal) {
-    return null;
-  }
-
-  const repoGateTone = proposalRepoGateTone(proposal);
 
   function closeProposalRecord() {
     setReferencesOpen(false);
     onClose();
   }
 
+  if (!open) return null;
+  if (!proposal || loading || error) {
+    return (
+      <TerasDialog
+        actions={error ? <TerasActionButton onClick={onRetry}>Retry details</TerasActionButton> : undefined}
+        contentOverflow="auto"
+        description={proposal?.title}
+        height="content"
+        kicker="Proposals"
+        onClose={closeProposalRecord}
+        open
+        title="Proposal Record"
+        width="standard"
+      >
+        {error ? (
+          <TerasEmptyState>
+            <TerasTrayStack spacing="compact" role="status">
+              <strong>Proposal details unavailable</strong>
+              <span>{error}</span>
+            </TerasTrayStack>
+          </TerasEmptyState>
+        ) : <TerasLoadingState label="Loading proposal details…" skeleton="details" />}
+      </TerasDialog>
+    );
+  }
+
+  const repoGateTone = proposalRepoGateTone(proposal);
+  const repositoryFacts = proposalRepositoryGateMetadata(proposal);
+
   return (
     <>
       <TerasDialog
-        contentOverflow="auto"
+        contentOverflow="hidden"
         height="content"
-        width="wide"
+        width="large"
         actions={
           <TerasActionButton
             onClick={() => setReferencesOpen(true)}
@@ -69,111 +103,107 @@ export function ProposalDetailModal({
           </TerasActionButton>
         }
         closeLabel="Close proposal record"
-        description="Inspect source, route, evidence, and repository-gate context."
-        kicker="Proposal Record"
+        description="Read the proposal, where it is headed, and any repository requirements."
+        kicker="Proposals"
         onClose={closeProposalRecord}
         open={Boolean(proposal)}
         title="Proposal Record"
       >
-        <TerasDetailGrid
-          data-proposal-detail-modal="true"
-          scrollGutter
-          variant="balanced"
-        >
-          <TerasTrayStack align="start" spacing="loose">
-            <TerasHighlightPanel>
-              <TerasTrayStack spacing="comfortable">
+        <TerasContentRegion scroll role="region" aria-label="Proposal record content" tabIndex={0}>
+          <TerasZoneLayout
+            data-proposal-detail-modal="true"
+            variant="main-aside"
+          >
+            <TerasZone fit="content" spacing="compact">
+              <TerasHighlightPanel>
+                <TerasTrayStack spacing="comfortable">
+                  <TerasPanelHeader
+                    description="The original idea and its latest recorded status."
+                    kicker="Proposal brief"
+                    statusLabel={proposalStatusPillLabel(proposal)}
+                    statusTone={proposal.tone}
+                    title={proposal.title}
+                  />
+                  <TerasDialogMetadata
+                    ariaLabel="Proposal brief facts"
+                    items={proposalRecordSourceMetadata(proposal)}
+                  />
+                  <TerasReadoutField
+                    label="Proposal context"
+                    scrollHeight="tall"
+                    surface="field"
+                    value={<TerasDocument ariaLabel="Proposal context" content={proposal.bodyPreview} />}
+                  />
+                </TerasTrayStack>
+              </TerasHighlightPanel>
+
+              <TerasPanel
+                frame="padded"
+                treatment="neutral"
+                overflow="hidden"
+                spacing="normal"
+              >
                 <TerasPanelHeader
-                  description="Proposal identity, ingress, and latest backend record state."
-                  kicker="Source Record"
-                  statusLabel={proposalStatusPillLabel(proposal)}
-                  statusTone={proposal.tone}
-                  title={proposal.title}
+                  description="Review what the recorded facts say about the current state of the proposal."
+                  kicker="Recorded facts"
+                  title="Evidence"
                 />
-                <TerasMetadataList
-                  items={proposalRecordSourceMetadata(proposal)}
-                  shape="line"
-                  treatment="chip"
-                  wrap
+                {proposal.evidence.length ? (
+                  <TerasDialogMetadata ariaLabel="Recorded proposal facts" items={proposal.evidence.map(proposalRecordEvidence).map(evidence => ({
+                    label: evidence.label,
+                    value: evidence.detail,
+                    trailing: <TerasStatusPill size="compact" tone={proposalEvidenceTone(evidence.state)}>{proposalEvidenceStatusLabel(evidence.state)}</TerasStatusPill>,
+                  }))} />
+                ) : <TerasEmptyState>No evidence was recorded.</TerasEmptyState>}
+              </TerasPanel>
+            </TerasZone>
+
+            <TerasZone fit="content" spacing="compact">
+              <TerasPanel frame="padded" treatment="neutral" spacing="normal">
+                <TerasPanelHeader
+                  description="See where this proposal will go and where its record stays."
+                  kicker="Handoff"
+                  title="Destination"
+                />
+                <TerasDialogMetadata
+                  ariaLabel="Proposal destination"
+                  items={proposalRouteContextMetadata(proposal)}
                 />
                 <TerasReadoutField
-                  label="Source Preview"
-                  scrollHeight="tall"
-                  treatment="quote"
-                  value={proposal.bodyPreview}
+                  label="Route notes"
+                  scrollHeight="short"
+                  value={proposal.handoffRule}
                 />
-              </TerasTrayStack>
-            </TerasHighlightPanel>
+              </TerasPanel>
 
-            <TerasPanel
-              frame="padded"
-              treatment="neutral"
-              overflow="hidden"
-              spacing="normal"
-            >
-              <TerasPanelHeader
-                description="Signals used to explain why this proposal is ready, waiting, blocked, or reference-only."
-                kicker="Evidence Signals"
-                statusLabel={`${proposal.evidence.length} Signals`}
-                statusTone="muted"
-                title="Evidence"
-              />
-              <TerasList data-proposal-detail-evidence="true">
-                {proposal.evidence.map((evidence, index) => (
-                  <TerasStatusItem
-                    tone={proposalEvidenceTone(evidence.state)}
-                    detail={operationEvidenceDetail(evidence)}
-                    index={`${index + 1}`.padStart(2, "0")}
-                    key={evidence.id}
-                    label={evidence.label}
-                    status={proposalEvidenceStatusLabel(evidence.state)}
+              <TerasPanel
+                frame="padded"
+                treatment="rail"
+                spacing="normal"
+                tone={repoGateTone}
+              >
+                <TerasPanelHeader
+                  description="See what this proposal needs before it can be handed off."
+                  kicker="Source"
+                  statusLabel={proposalRepoGateLabel(proposal)}
+                  statusTone={repoGateTone}
+                  title="Repository requirements"
+                />
+                {repositoryFacts.length ? (
+                  <TerasDialogMetadata
+                    ariaLabel="Proposal repository"
+                    items={repositoryFacts}
                   />
-                ))}
-              </TerasList>
-            </TerasPanel>
-          </TerasTrayStack>
-
-          <TerasTrayStack align="start" spacing="loose">
-            <TerasPanel frame="padded" treatment="neutral" spacing="normal">
-              <TerasPanelHeader
-                description="Current route target and handoff rule for this proposal."
-                kicker="Route Context"
-                title={proposal.routeTarget}
-              />
-              <TerasMetadataList
-                items={proposalRouteContextMetadata(proposal)}
-              />
-              <TerasReadoutField
-                label="Handoff Rule"
-                scrollHeight="short"
-                value={proposal.handoffRule}
-              />
-            </TerasPanel>
-
-            <TerasPanel
-              frame="padded"
-              treatment="rail"
-              spacing="normal"
-              tone={repoGateTone}
-            >
-              <TerasPanelHeader
-                description="Repository requirement and gate state that must be clear before handoff completes."
-                kicker="Repository Gate"
-                statusLabel={proposalRepoGateLabel(proposal)}
-                statusTone={repoGateTone}
-                title={proposalRepoGateTitle(proposal)}
-              />
-              <TerasMetadataList
-                items={proposalRepositoryGateMetadata(proposal)}
-              />
-              <TerasReadoutField
-                label="Gate Detail"
-                scrollHeight="short"
-                value={proposal.repoGate.detail}
-              />
-            </TerasPanel>
-          </TerasTrayStack>
-        </TerasDetailGrid>
+                ) : null}
+                <TerasReadoutField
+                  label={proposalRepoGateTitle(proposal)}
+                  scrollHeight="short"
+                  value={proposal.repoGate.detail}
+                />
+              </TerasPanel>
+            </TerasZone>
+          </TerasZoneLayout>
+        </TerasContentRegion>
       </TerasDialog>
 
       <ProposalRecordReferencesDialog
@@ -200,13 +230,14 @@ function ProposalRecordReferencesDialog({
       height="content"
       width="standard"
       closeLabel={`Close ${proposal.id} proposal record references`}
-      description="Reference-only record fields that are not repeated in the proposal brief."
-      kicker="Proposal Record References"
+      description="Inspect the exact references for this proposal."
+      kicker="Proposal record"
+      actions={<TerasActionButton emphasis="secondary" onClick={onClose}>Back to Proposal Record</TerasActionButton>}
       onClose={onClose}
       open={open}
       title="Record References"
     >
-      <TerasMetadataList items={proposalRecordReferenceMetadata(proposal)} />
+      <TerasDialogMetadata ariaLabel="Proposal record references" items={proposalRecordReferenceMetadata(proposal)} />
     </TerasDialog>
   );
 }

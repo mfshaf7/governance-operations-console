@@ -23,6 +23,13 @@ export type ProposalOosSourceCustody = {
   source_ref: string | null;
 };
 
+export type ConfirmedProposalHandoff = {
+  target: "delivery" | "prototype";
+  recordRef: string;
+  receiptRef: string;
+  packetRef: string;
+};
+
 export type ProposalOosRoute = {
   rationale: string;
   source_custody: ProposalOosSourceCustody;

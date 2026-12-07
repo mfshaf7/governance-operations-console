@@ -30,7 +30,10 @@ async function openProposal(page, record, titleOverride) {
   const row = page.getByRole("row").filter({hasText: title});
   await expect(row).toBeVisible({timeout:60000});
   await row.click();
-  await page.locator('[data-proposal-open-hub-action="true"]').click();
+  const launcher = page.locator('[data-proposal-open-hub-action="true"]');
+  const startsInHistory = /view history/i.test(await launcher.textContent() ?? "");
+  await launcher.click();
+  if (startsInHistory) await page.getByRole('dialog', {name:'Proposal History', exact:true}).getByRole('button', {name:'Back to Hub', exact:true}).click();
   return writes;
 }
 
@@ -44,7 +47,7 @@ test("historical implementation stays Done through Hub, locked Disposition and H
   await hub.getByRole("button",{name:/Disposition.*Archive/}).click();
   await expect(page.getByText("No route details were recorded for this completed proposal. No new route is required.",{exact:true})).toBeVisible();
   await expect(page.getByRole("radiogroup",{name:"Proposal route target",exact:true})).toHaveCount(0);
-  await expect(page.locator('[data-proposal-disposition-primary-action="true"]')).toBeDisabled();
+  await expect(page.getByRole('button', {name:'Record decision', exact:true})).toHaveCount(0);
   await expect(page.getByRole("textbox",{name:"Decision notes",exact:true})).toHaveAttribute("readonly", "");
   await page.locator('[data-proposal-workflow-action="view-history"]').click();
   await expect(page.getByRole("dialog",{name:"Proposal History",exact:true})).toBeVisible();

@@ -1,14 +1,15 @@
-import type { TerasMetadataItem } from "@/teras";
+import type { TerasDialogMetadataFact } from "@/teras";
 import {
   operationEvidenceStateLabel,
   operationEvidenceStateTone,
+  type OperationEvidenceSignal,
   type OperationEvidenceState,
 } from "@/domain-workspaces/operation-projections";
 
 import type { ProposalWorkspaceScenario } from "../../../read-model/proposal-workspace-read-model.ts";
 import {
   proposalIngressLabel,
-  proposalScenarioStatusLabel,
+  proposalRouteLabel,
 } from "../../shared/proposal-display-model.ts";
 
 export function proposalEvidenceStatusLabel(state: OperationEvidenceState) {
@@ -19,62 +20,69 @@ export function proposalEvidenceTone(state: OperationEvidenceState) {
   return operationEvidenceStateTone(state);
 }
 
+export function proposalRecordEvidence(evidence: OperationEvidenceSignal) {
+  if (evidence.label === "Canonical source") {
+    return {
+      ...evidence,
+      label: "Proposal record",
+      detail: evidence.state === "clear"
+        ? "The current proposal record was loaded."
+        : "The latest proposal record could not be verified.",
+    };
+  }
+
+  if (evidence.label === "Workflow evidence" && evidence.source.kind === "receipt") {
+    return { ...evidence, label: "Workflow history", detail: "A workflow event is recorded." };
+  }
+
+  const detail = evidence.source.ref === evidence.detail ? evidence.source.label : evidence.detail;
+  return { ...evidence, detail: [detail, evidence.requiredAction].filter(Boolean).join(" ") };
+}
+
 export function proposalRecordSourceMetadata(
   proposal: ProposalWorkspaceScenario,
-): TerasMetadataItem[] {
+): TerasDialogMetadataFact[] {
+  const updated = new Date(proposal.lastProjectionUpdate);
   return [
     { label: "Proposal", value: proposal.id },
     { label: "Source", value: proposalIngressLabel(proposal.ingress) },
-    { label: "Version", value: proposal.recordVersion },
-    { label: "Read State", value: proposal.projectionState },
-    { label: "Updated", value: proposal.lastProjectionUpdate },
     {
-      label: "State",
-      value: proposalScenarioStatusLabel(proposal.status),
+      label: "Updated",
+      value: Number.isFinite(updated.getTime()) ? updated.toLocaleString() : "Not recorded",
     },
   ];
 }
 
 export function proposalRouteContextMetadata(
   proposal: ProposalWorkspaceScenario,
-): TerasMetadataItem[] {
+): TerasDialogMetadataFact[] {
   return [
-    { label: "Responsible component", value: proposal.owner },
-    {
-      label: "Current State",
-      value: proposalScenarioStatusLabel(proposal.status),
-    },
+    { label: "Destination", value: proposalRouteLabel(proposal) },
+    { label: "Recorded in", value: "Proposals" },
   ];
 }
 
 export function proposalRepositoryGateMetadata(
   proposal: ProposalWorkspaceScenario,
-): TerasMetadataItem[] {
-  return [
-    { label: "Mode", value: proposal.repoGate.mode },
-    { label: "State", value: proposal.repoGate.state },
-    {
-      label: "Responsible workspace",
-      value: proposal.repoGate.owner ?? "Not required",
-    },
-    {
-      label: "Repository Ref",
-      value: proposal.repoGate.ref ?? "Not required",
-    },
-  ];
+): TerasDialogMetadataFact[] {
+  const { ref, state } = proposal.repoGate;
+  if (!ref || state === "blocked" || ref.startsWith("repo-request:")) return [];
+  return [{ label: "Repository", value: ref.replace(/^repo:(?:\/\/)?/, "") }];
 }
 
 export function proposalRecordReferenceMetadata(
   proposal: ProposalWorkspaceScenario,
-): TerasMetadataItem[] {
+): TerasDialogMetadataFact[] {
   return [
     { label: "Record Ref", value: proposal.backendRecordId },
     { label: "Record Version", value: proposal.recordVersion },
     { label: "Read State", value: proposal.projectionState },
-    { label: "Updated", value: proposal.lastProjectionUpdate },
     {
       label: "Repository Ref",
       value: proposal.repoGate.ref ?? "Not required",
     },
+    ...proposal.evidence
+      .filter(evidence => evidence.label === "Workflow evidence" && Boolean(evidence.source.ref))
+      .map(evidence => ({ label: "Latest workflow event", value: evidence.source.ref })),
   ];
 }

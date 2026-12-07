@@ -1,8 +1,11 @@
 "use client";
 
 import {
+  TerasActionButton,
   TerasContentFrame,
   TerasContentRegion,
+  TerasPanel,
+  TerasPanelHeader,
   TerasSubjectHero,
   TerasZone,
   TerasZoneLayout,
@@ -11,7 +14,6 @@ import {
 import type { ProposalRepositoryGateResolution } from "../../../../../operation-integrations/proposal-repository-request-projection.ts";
 import type { ProposalHandoffDraft } from "../../../../work-model/proposal-handoff-model.ts";
 import type { ProposalRouteSelectionDraft } from "../../../../work-model/proposal-disposition-model.ts";
-import { proposalCanReviewSourceHome } from "../../../../work-model/proposal-disposition-model.ts";
 import type { ProposalWorkflowNavigationTarget } from "../../../../work-model/proposal-workflow-navigation.ts";
 import type { ProposalWorkflowStepProjection } from "../../../../work-model/proposal-workflow-step-model.ts";
 import type { ProposalTargetApplicationResult } from "../../../../live-runtime/proposal-live-types.ts";
@@ -19,7 +21,6 @@ import type { ProposalWorkspaceScenario } from "../../../../read-model/proposal-
 import { ProposalWorkflowProgressPanel } from "../../session/proposal-workflow-progress-panel.tsx";
 import { proposalSubjectMetadata } from "../../../shared/proposal-display-model.ts";
 import { ProposalHandoffApplyPanel } from "./proposal-handoff-apply-panel.tsx";
-import { ProposalHandoffRepositoryGatePanel } from "./proposal-handoff-repository-gate-panel.tsx";
 import { ProposalHandoffRouteStatePanel } from "./proposal-handoff-route-state-panel.tsx";
 import { proposalHandoffStepProjection } from "./proposal-handoff-step-view-model.ts";
 
@@ -48,7 +49,7 @@ export function ProposalHandoffStep({
   onCancelTargetApplication: () => void;
   onChangeDraft: (draft: ProposalHandoffDraft) => void;
   onOpenDetails: () => void;
-  onOpenRepositorySurface?: (proposalId: string) => void;
+  onOpenRepositorySurface?: (proposalId: string, notes?: string) => void;
   onSelectStep: (step: ProposalWorkflowNavigationTarget) => void;
   proposal: ProposalWorkspaceScenario;
   progressSteps: ProposalWorkflowStepProjection[];
@@ -66,7 +67,6 @@ export function ProposalHandoffStep({
     repositoryGateResolution,
     routeSelectionDraft,
     targetApplication,
-    targetApplicationError,
     targetApplicationPending,
     workflowReady,
   });
@@ -75,21 +75,12 @@ export function ProposalHandoffStep({
     handoffRecorded,
     handoffStatusLabel,
     handoffTone,
-    repositoryCueAction,
-    repositoryCueActionTone,
-    repositoryCueActionEmphasis,
-    repositoryCueBody,
-    repositoryCueState,
-    repositoryCueTitle,
-    repositoryCueTone,
     repositoryGateBlocked,
-    repositoryGateLabel,
-    repositoryGateOwner,
     repositoryGateRef,
     repositoryGateResolved,
-    routeHasRepositoryGate,
     workflowBlocked,
   } = projection;
+  const waitingForRepository = !handoffRecorded && repositoryGateBlocked && routeSelectionDraft.repoMode === "new";
 
   function updateDraft(patch: Partial<ProposalHandoffDraft>) {
     if (handoffRecorded || workflowBlocked || repositoryGateBlocked) {
@@ -109,7 +100,7 @@ export function ProposalHandoffStep({
       data-proposal-handoff-modal="true"
     >
       <ProposalWorkflowProgressPanel
-        description="Review the selected route and repository handling, then record whether the handoff review is clear or blocked."
+        description={handoffRecorded ? "Read the recorded handoff and its notes." : "Review the destination and source before handing the proposal over."}
         onSelectStep={onSelectStep}
         statusLabel={handoffStatusLabel}
         statusTone={handoffTone}
@@ -130,40 +121,44 @@ export function ProposalHandoffStep({
             }}
           />
           <TerasContentRegion fill gap="normal" scroll>
+            {waitingForRepository ? (
+              <TerasPanel density="compact" frame="padded" treatment="state" tone="info" fit="content" spacing="normal">
+                <TerasPanelHeader
+                  actions={onOpenRepositorySurface ? (
+                    <TerasActionButton
+                      data-proposal-open-repository-control-action="true"
+                      onClick={() => onOpenRepositorySurface(proposal.id, draft.savedAt ? draft.notes : undefined)}
+                    >
+                      Open repository request
+                    </TerasActionButton>
+                  ) : undefined}
+                  actionsLayout="inline"
+                  description="Open the request to check progress, create or attach a repository, and confirm it."
+                  kicker="Repository setup"
+                  title="Repository request"
+                />
+              </TerasPanel>
+            ) : null}
             <ProposalHandoffRouteStatePanel
-              previewMode={previewMode} repositoryGateRef={repositoryGateRef}
-              repositoryGateLabel={repositoryGateLabel}
-              repositoryGateOwner={repositoryGateOwner}
+              repositoryGateRef={repositoryGateRef}
               repositoryGateResolved={repositoryGateResolved}
               routeSelectionDraft={routeSelectionDraft}
-            />
-            <ProposalHandoffRepositoryGatePanel
-              onOpenRepositorySurface={onOpenRepositorySurface}
-              proposalId={proposal.id}
-              repositoryCueAction={repositoryCueAction}
-              repositoryCueActionTone={repositoryCueActionTone}
-              repositoryCueActionEmphasis={repositoryCueActionEmphasis}
-              repositoryCueBody={repositoryCueBody}
-              repositoryCueState={repositoryCueState}
-              repositoryCueTitle={repositoryCueTitle}
-              repositoryCueTone={repositoryCueTone}
-              repositoryGateRef={repositoryGateRef}
-              routeHasRepositoryGate={routeHasRepositoryGate}
-              hasRepositoryRequest={routeSelectionDraft.repoMode === "new"}
-              onReviewSourceHome={proposalCanReviewSourceHome(proposal, routeSelectionDraft)
-                ? () => onSelectStep("disposition") : undefined}
             />
           </TerasContentRegion>
         </TerasZone>
 
-        <TerasZone fit="fill">
+        <TerasZone fit={waitingForRepository ? "content" : "fill"}>
           <ProposalHandoffApplyPanel
             draft={draft}
             onCancelTargetApplication={onCancelTargetApplication}
             onApplyDraft={onApplyDraft}
             onNotesChange={(value) => updateDraft({ notes: value })}
+            previewMode={previewMode}
             projection={projection}
             routeSelectionDraft={routeSelectionDraft}
+            targetApplication={targetApplication}
+            targetApplicationError={targetApplicationError}
+            waitingForRepository={waitingForRepository}
           />
         </TerasZone>
       </TerasZoneLayout>

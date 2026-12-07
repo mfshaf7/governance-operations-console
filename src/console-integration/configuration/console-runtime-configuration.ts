@@ -762,9 +762,7 @@ function projectProductPublicationSourceState(env: NodeJS.ProcessEnv) {
 }
 
 function projectWorkspaceContinuitySourceState(env: NodeJS.ProcessEnv) {
-  const oosSelected = consoleOosModeSelected(env);
-  const wgcfSelected = consoleWgcfModeSelected(env);
-  if (!oosSelected && !wgcfSelected) {
+  if (!consoleWgcfModeSelected(env)) {
     return {
       reasonCode: "console_workspace_continuity_not_selected",
       state: "disconnected" as const,

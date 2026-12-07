@@ -191,6 +191,12 @@ a footer retain their existing layout. Pagination uses the standard action row
 and buttons within that footer rather than sharing the table's flexible row.
 `TerasRegisterPagination` supplies compact ranges, pending/unavailable/empty
 states, Previous/Next and a compact 25/50/100 Rows per page selector (default 25).
+When the current rows remain readable after a page failure, use the pagination
+footer for recovery. Place Retry before the red error message on the left and
+keep page size and navigation on the right. Retry the failed page or search
+position after a temporary read failure. Offer a first-page refresh when the
+previous position is invalid. Use the same left-side treatment for an initial
+read failure, and clear any records the operator no longer has access to.
 Its stable preference key must match the reader's `useRegisterPageSize` key.
 The preference is browser-local presentation only. Size changes reset the first
 page while preserving filters and drafts. Pending actions disable the selector;
@@ -419,13 +425,32 @@ information beyond the title and status.
 Use rail treatment for selected workflow context, current required move, gate
 or readiness review, apply/record action review, selected-value inspectors,
 workflow progress, and panels that decide the next workflow move.
+Use the info rail when the selected record or event inspector is a primary
+panel. Keep that panel in place before selection and render the shared
+`TerasEmptyState` in its body with a short selection hint. Use its fill
+treatment when the inspector reserves the full region. Replace the empty box
+with the selected content in place so the timeline or list remains available.
 
 Use `treatment="state"` with a semantic `tone` when a panel body itself tracks
 editable, evaluative, or actionable state but is not the primary command cue.
+Use the info tone for a supporting workflow form or prerequisite panel that
+needs the standard blue outline. The state treatment keeps the neutral
+background while distinguishing the working panel from the surrounding facts.
+Use the same outline for a selectable timeline when it drives an adjacent
+inspector. Give the timeline and inspector distinct headings so their jobs
+are clear.
 
 Use `treatment="neutral"` without `tone` for facts, read-only detail, source
 context, status summaries, queue/list bodies, activity/history content, and
 supporting context that does not own or track the next move.
+Keep the field-level state and action visible where the operator needs them.
+
+Give a prerequisite owned by another workspace its own labeled panel when the
+operator needs an action there. Report the state the current source can verify,
+link to the owning workspace for the next action, and use distinct headings
+for the prerequisite, work summary, and readiness. Use content fit for a
+readiness panel that only explains a blocker. If the next form depends on the
+prerequisite, preserve any draft and show the inputs when they become usable.
 
 Every direct operation-domain `TerasPanel` consumer declares `frame` and
 `treatment` explicitly. Treatment follows content semantics rather than visual
@@ -815,6 +840,16 @@ viewport.
 In content-sized inspectors with list and entry views, fit the visible view
 and let long lists scroll in a bounded region. Preserve the search, scroll
 position, and focus when returning to the list.
+Use compact width for short passive status dialogs with a few facts. When a
+record has a main reading area and narrower supporting facts, use the shared
+`TerasZoneLayout` with `variant="main-aside"` in the smallest dialog width that
+fits both panes.
+
+For a simple confirmed save or submission, use one outcome heading, a short
+explanation when needed, the relevant record facts, and footer actions. Use the
+dialog itself for the confirmation so the same result is not repeated in a
+nested card or badge. A prominent result that needs separate explanation or
+review can use the semantic rail.
 
 Use the selected record's readable list label or a concise summary as its
 entry heading. Add a short record type label when the heading alone could be
@@ -830,12 +865,15 @@ dialogs remain owned by `TerasActivityLogPanel` through `fullLog` or by
 
 ### Dialog metadata
 
-Use `TerasDialogMetadata` for read-only facts in the body of a dialog or modal.
+Use `TerasDialogMetadata` for read-only facts in the body of a dialog or modal,
+including the facts inside a workflow status panel.
 The default is a compact two-column table with each fact's label as a row
 heading. Choose `presentation="table"` when a dialog benefits from explicit
 **Field / Value** column headings and adjustable column widths. Give both
 layouts a stable accessible name and use a distinct label for each fact. Keep
 long references readable within the table and let the table own any overflow.
+For a fact with a status pill, place the fact text first and use the trailing
+slot to align the pill at the far end of the value cell.
 
 Compact metadata uses the shared dark table surface by default. Choose
 `surface="soft"` when the softer, translucent surface fits the surrounding
@@ -862,7 +900,7 @@ Use `TerasSubjectCard` with `treatment="accent"` for a selected subject that
 needs gentle emphasis in an editor. Status can sit at the trailing edge of
 the subject summary. Use shared section spacing between the card and the
 following group of fields. Use the semantic rail treatment for decision,
-blocker, and result panels.
+blocker, and result panels that carry the primary cue.
 
 Use the shared amber work reference for the type and number in a title or
 labeled fact, such as **Epic #712**. Keep the work item name and unnumbered
@@ -915,7 +953,9 @@ narrows. Primary/side layouts scroll when their content minimums exceed the view
 Form stacks without a fill child keep natural row heights. A scroll-constrained
 dialog must not compress a source-owner list into the following input row.
 
-`TerasTimelineItem` accepts optional `evidence` content below its narrative, such
+`TerasTimelineItem` can be selectable for an adjacent details panel. Selection
+uses the whole row, with keyboard access and a visible selection state.
+It also accepts optional `evidence` content below its narrative, such
 as the existing `TerasTechnicalDetails` disclosure. Domain callers retain exact
 source references there without flattening raw metadata into the main event row.
 Existing timeline items retain their presentation when no evidence is supplied.

@@ -10,10 +10,11 @@ import { TerasRecordMetaText } from "./teras-record-table";
 // Navigation belongs to the register footer, outside its scrolling body.
 // A missing total stays unknown; it is never inferred from a visible page.
 export function TerasRegisterPagination({ label, offset, count, total, page, pending = false, unavailable = false, disabled = false,
-  preferenceKey = label, hasPrevious, hasNext, onPrevious, onNext, onReset, nextLabel = "Next page" }: {
+  preferenceKey = label, hasPrevious, hasNext, onPrevious, onNext, onReset, recovery, nextLabel = "Next page" }: {
   preferenceKey?:string; label: string; offset: number; count: number; total?: number | null; page: number;
   pending?: boolean; unavailable?: boolean; disabled?:boolean; hasPrevious: boolean; hasNext: boolean;
   onPrevious: () => void; onNext: () => void; onReset?: () => void; nextLabel?: string;
+  recovery?: { label: string; message: string; onRetry: () => void };
 }) {
   const {pageSize,setPageSize}=useRegisterPageSize(preferenceKey);
   const navigation=useRef<HTMLElement|null>(null),resetKey=useRef("");
@@ -25,11 +26,18 @@ export function TerasRegisterPagination({ label, offset, count, total, page, pen
   return <nav ref={navigation} aria-label={`${label} pages`} aria-busy={pending}>
     <TerasActionRow layout="split" end={<>
         <div className={styles.registerPageSize}><TerasRecordMetaText>Rows per page</TerasRecordMetaText><TerasSelectControl ariaLabel={`${label} rows per page`} placeholder="25" value={String(pageSize)} options={registerPageSizes.map(size=>({value:String(size),label:String(size)}))} onValueChange={value=>setPageSize(Number(value))} disabled={pending || disabled} menuPlacement="portal" /></div>
-        {onReset?<TerasActionButton emphasis="secondary" disabled={pending || disabled} onClick={onReset}>Refresh first page</TerasActionButton>:null}
+        {!recovery && onReset ? <TerasActionButton emphasis="secondary" disabled={pending || disabled} onClick={onReset}>Refresh first page</TerasActionButton> : null}
         <TerasActionButton emphasis="secondary" disabled={pending || disabled || unavailable || !hasPrevious} onClick={onPrevious}>Previous</TerasActionButton>
         <TerasActionButton emphasis="secondary" disabled={pending || disabled || unavailable || !hasNext} onClick={onNext}>{nextLabel}</TerasActionButton>
       </>}>
-      <div role="status"><TerasRecordMetaText>{pending ? "Loading page…" : unavailable ? "Page unavailable" : `${count ? `Showing ${offset + 1}–${offset + count}${total == null ? "" : ` of ${total}`}` : hasNext ? "No matches yet" : "No matches"} · Page ${page}`}</TerasRecordMetaText></div>
+      {recovery && !pending ? (
+        <TerasActionRow>
+          <TerasActionButton emphasis="secondary" disabled={disabled} onClick={recovery.onRetry}>{recovery.label}</TerasActionButton>
+          <div role="alert"><TerasRecordMetaText tone="danger">{recovery.message}</TerasRecordMetaText></div>
+        </TerasActionRow>
+      ) : (
+        <div role="status"><TerasRecordMetaText>{pending ? "Loading page…" : unavailable ? "Page unavailable" : `${count ? `Showing ${offset + 1}–${offset + count}${total == null ? "" : ` of ${total}`}` : hasNext ? "No matches yet" : "No matches"} · Page ${page}`}</TerasRecordMetaText></div>
+      )}
     </TerasActionRow>
   </nav>;
 }

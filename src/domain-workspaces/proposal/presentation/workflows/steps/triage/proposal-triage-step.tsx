@@ -6,9 +6,7 @@ import { useRef, type FormEvent } from "react";
 import { useDraftAdvisor, advisorWorkContext } from "@/agent-console";
 
 import {
-  TerasActionRow,
   TerasAdvisorPanel,
-  TerasActionButton,
   TerasFieldStack,
   TerasContentFrame,
   TerasNoteField,
@@ -32,7 +30,6 @@ import {
 
 export function ProposalTriageStep({
   draft,
-  onApplyDraft,
   onChangeDraft,
   onOpenDetails,
   onSelectStep,
@@ -41,7 +38,6 @@ export function ProposalTriageStep({
   readOnly = false,
 }: {
   draft: ProposalTriageDraft;
-  onApplyDraft: () => void;
   onChangeDraft: (draft: ProposalTriageDraft) => void;
   onOpenDetails: () => void;
   onSelectStep: (step: ProposalWorkflowNavigationTarget) => void;
@@ -56,13 +52,11 @@ export function ProposalTriageStep({
     advisorStatusTitle,
     advisorStatusTone,
     advisorTranscript,
-    canApply,
     gateStatusLabel,
     gateTitle,
     progressStatusLabel,
     progressTitle,
     triageActionDescription,
-    triageActionLabel,
     triageLocked,
     triageTone,
   } = proposalTriageStepProjection({
@@ -152,7 +146,7 @@ export function ProposalTriageStep({
             tone="info"
           >
             <TerasPanelHeader
-              description="Summarize the idea, what is known and what needs clarification before deciding."
+              description="Summarize the goal, what you know, and what still needs checking."
               kicker="Triage Draft"
               title="Triage summary"
             />
@@ -191,17 +185,6 @@ export function ProposalTriageStep({
               statusTone={triageTone}
               title={gateTitle}
             />
-            <TerasActionRow>
-              <TerasActionButton
-                data-proposal-triage-primary-action="true"
-                disabled={triageLocked || !canApply}
-                emphasis="primary"
-                onClick={onApplyDraft}
-                tone="accent"
-              >
-                {triageActionLabel}
-              </TerasActionButton>
-            </TerasActionRow>
           </TerasPanel>
 
           <TerasAdvisorPanel
@@ -213,7 +196,7 @@ export function ProposalTriageStep({
               disabled: triageLocked,
               onChange: (value) => updateDraft({ advisorPrompt: value }),
               onSubmit: runAdvisor,
-              placeholder: "Ask the advisor to challenge source context...",
+              placeholder: "Ask what’s missing or get help drafting the summary.",
               readOnly: triageLocked,
               rows: 3,
               value: draft.advisorPrompt,

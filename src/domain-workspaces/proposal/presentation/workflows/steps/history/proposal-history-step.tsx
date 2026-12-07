@@ -1,80 +1,78 @@
 "use client";
 
+import { useId, useState } from "react";
 import {
+  TerasActionButton,
   TerasContentFrame,
-  TerasActionButton, TerasContentTray, TerasContentRegion, TerasTechnicalDetails,
+  TerasContentRegion,
+  TerasContentTray,
+  TerasDialogMetadata,
+  TerasDocument,
   TerasEmptyState,
   TerasPanel,
   TerasPanelHeader,
-  TerasStatGroup,
-  TerasStatItem,
+  TerasReadoutField,
   TerasSubjectHero,
+  TerasTechnicalDetails,
   TerasTimeline,
   TerasTimelineItem,
   TerasZone,
   TerasZoneLayout,
 } from "@/teras";
 
+import type { ProposalOosHistory } from "../../../../live-runtime/proposal-live-types.ts";
 import type { ProposalWorkflowLocalReceipt } from "../../../../local-runtime/proposal-runtime.ts";
 import type { ProposalWorkflowNavigationTarget } from "../../../../work-model/proposal-workflow-navigation.ts";
 import type { ProposalWorkflowStepProjection } from "../../../../work-model/proposal-workflow-step-model.ts";
 import type { ProposalWorkspaceScenario } from "../../../../read-model/proposal-workspace-read-model.ts";
 import { ProposalWorkflowProgressPanel } from "../../session/proposal-workflow-progress-panel.tsx";
-import {
-  proposalIngressLabel,
-  proposalRepoGateLabel,
-  proposalScenarioStatusLabel,
-  proposalSubjectMetadata,
-} from "../../../shared/proposal-display-model.ts";
+import { proposalSubjectMetadata } from "../../../shared/proposal-display-model.ts";
 import { proposalHistoryStepProjection } from "./proposal-history-step-view-model.ts";
 
+function entrySummary(detail: string) {
+  const text = detail.trim().replace(/\s+/g, " ");
+  return text.length > 180 ? `${text.slice(0, 181).replace(/\s+\S*$/, "")}…` : text;
+}
+
 export function ProposalHistoryStep({
-  sourceHistory = null, historyPending = false, historyError = null, onLoadHistory,
+  sourceHistory = null,
+  historyPending = false,
+  historyError = null,
+  onLoadHistory,
   onOpenDetails,
   onSelectStep,
   proposal,
   progressSteps,
   workflowReceipts,
 }: {
-  sourceHistory?:import("../../../../live-runtime/proposal-live-types.ts").ProposalOosHistory|null;
-  historyPending?:boolean;historyError?:string|null;onLoadHistory?:()=>Promise<void>;
+  sourceHistory?: ProposalOosHistory | null;
+  historyPending?: boolean;
+  historyError?: string | null;
+  onLoadHistory?: () => Promise<void>;
   onOpenDetails: () => void;
   onSelectStep: (step: ProposalWorkflowNavigationTarget) => void;
   proposal: ProposalWorkspaceScenario;
   progressSteps: ProposalWorkflowStepProjection[];
   workflowReceipts: ProposalWorkflowLocalReceipt[];
 }) {
-  const {
-    historyTone,
-    progressStatusLabel,
-    receiptDescription,
-    receiptRows,
-    receiptStatusLabel,
-    receiptStatusTone,
-    receiptTitle,
-    timelineTitle,
-    timelineRows,
-  } = proposalHistoryStepProjection({
-    proposal,
-    workflowReceipts,
-    sourceHistory,
+  const { historyTone, progressStatusLabel, timelineRows } = proposalHistoryStepProjection({
+    proposal, workflowReceipts, sourceHistory,
   });
+  const [eventId, setEventId] = useState<string | null>(null);
+  const eventPanelId = useId();
+  const event = timelineRows.find(entry => entry.id === eventId);
+  const count = `${timelineRows.length} ${timelineRows.length === 1 ? "entry" : "entries"} shown`;
 
   return (
-    <TerasContentFrame
-      fill
-      variant="standard"
-      data-proposal-history-modal="true"
-    >
+    <TerasContentFrame fill variant="standard" data-proposal-history-modal="true">
       <ProposalWorkflowProgressPanel
-        description="Review proposal workflow history. The archive is read-only."
+        description="Read the recorded steps for this proposal."
         onSelectStep={onSelectStep}
         statusLabel={progressStatusLabel}
         statusTone={historyTone}
         steps={progressSteps}
         title="Proposal History"
       />
-
       <TerasZoneLayout variant="main-aside">
         <TerasZone fit="fill">
           <TerasSubjectHero
@@ -82,107 +80,90 @@ export function ProposalHistoryStep({
             actionLabel="Open Proposal Record"
             onAction={onOpenDetails}
             subject={{
-              eyebrow: "Selected Proposal",
+              eyebrow: "Selected proposal",
               meta: proposalSubjectMetadata(proposal),
               title: proposal.title,
             }}
           />
-          <TerasPanel spacing="normal"
-            frame="padded"
-            treatment="neutral"
-            layout="header-body"
-            overflow="hidden"
-          >
+          <TerasPanel spacing="normal" frame="padded" treatment="state" tone="info" layout="header-body" overflow="hidden">
             <TerasPanelHeader
-              description="Creation and recorded events, in their original order."
-              kicker="Event Timeline"
-              statusLabel={`${timelineRows.length} shown${sourceHistory?.next_cursor ? " · more available" : ""}`}
+              description="Select an entry to read its notes and evidence."
+              kicker="Recorded events"
+              statusLabel={`${count}${sourceHistory?.next_cursor ? " · more available" : ""}`}
               statusTone="info"
-              title={timelineTitle}
+              title="Timeline"
             />
             <TerasContentRegion fill scroll gap="normal">
-            <TerasTimeline>
-              {timelineRows.map((row, index) => (
-                <TerasTimelineItem
-                  detail={row.detail}
-                  displayTimestamp={new Date(row.timestamp).toLocaleString()}
-                  key={`${row.timestamp}-${row.label}-${index}`}
-                  label={row.label}
-                  status={row.status}
-                  timestamp={row.timestamp}
-                  tone={row.tone}
-                />
-              ))}
-            </TerasTimeline>
-            {historyError ? <TerasContentTray kicker="History could not be loaded" description={historyError} /> : null}
-            {sourceHistory?.next_cursor ? <TerasActionButton busy={historyPending} disabled={historyPending} emphasis="secondary" onClick={onLoadHistory}>{historyError ? "Retry history" : "Load more history"}</TerasActionButton> : null}
+              {timelineRows.length ? (
+                <TerasTimeline ariaLabel="Proposal history entries">
+                  {timelineRows.map(row => (
+                    <TerasTimelineItem
+                      detail={entrySummary(row.detail)}
+                      displayTimestamp={new Date(row.timestamp).toLocaleString()}
+                      key={row.id}
+                      label={row.label}
+                      status={row.status}
+                      selection={{
+                        controls: eventPanelId,
+                        label: `${row.label}, ${new Date(row.timestamp).toLocaleString()}`,
+                        onSelect: () => setEventId(row.id),
+                        selected: row.id === eventId,
+                      }}
+                      timestamp={row.timestamp}
+                      tone={row.tone}
+                    />
+                  ))}
+                </TerasTimeline>
+              ) : !historyError && !historyPending ? (
+                <TerasEmptyState>No history entries are recorded for this proposal.</TerasEmptyState>
+              ) : null}
+              {historyError ? <TerasContentTray kicker="History could not be loaded" description={historyError} /> : null}
+              {sourceHistory?.next_cursor ? (
+                <TerasActionButton busy={historyPending} disabled={historyPending} emphasis="secondary" onClick={onLoadHistory}>
+                  {historyError ? "Retry history" : "Load more history"}
+                </TerasActionButton>
+              ) : null}
             </TerasContentRegion>
           </TerasPanel>
         </TerasZone>
-
         <TerasZone fit="fill">
-          <TerasPanel frame="padded" treatment="rail" tone={historyTone}>
-            <TerasPanelHeader
-              description="Record-level sources available to this archive."
-              kicker="Artifacts"
-              title="Inspection Sources"
-            />
-            <TerasStatGroup>
-              <TerasStatItem
-                detail={proposalIngressLabel(proposal.ingress)}
-                label="Source Record"
-                value={proposal.id}
-              />
-              <TerasStatItem
-                detail={proposalScenarioStatusLabel(proposal.status)}
-                label="Record State"
-                value={proposalScenarioStatusLabel(proposal.status)}
-              />
-              <TerasStatItem
-                detail={proposal.owner}
-                label="Route Target"
-                value={proposal.routeTarget}
-              />
-              <TerasStatItem
-                detail={proposal.repoGate.detail}
-                label="Repository Gate"
-                value={proposalRepoGateLabel(proposal)}
-              />
-            </TerasStatGroup>
-          </TerasPanel>
-
-          <TerasPanel spacing="normal"
+          <TerasPanel
+            id={eventPanelId}
+            aria-label="Event details"
+            role="region"
             frame="padded"
-            treatment="rail"
             layout="header-body"
             overflow="hidden"
-            tone={historyTone}
+            spacing="normal"
+            treatment="rail"
+            tone="info"
           >
             <TerasPanelHeader
-              description={sourceHistory ? "Original event references remain available for inspection." : receiptDescription}
-              kicker="History Archive"
-              statusLabel={receiptStatusLabel}
-              statusTone={receiptStatusTone}
-              title={sourceHistory ? "Event evidence" : receiptTitle}
+              kicker="Inspection"
+              title={event?.label ?? "Event details"}
+              description={event ? "Read the selected entry and its recorded evidence." : undefined}
             />
-            {sourceHistory ? <TerasContentRegion fill scroll gap="normal">
-              <TerasContentTray kicker="Recorded events" description={`${sourceHistory.events.length} events loaded${sourceHistory.next_cursor ? "; more history is available" : ""}. Original timestamps, authors and receipt references are retained.`} />
-              <TerasTechnicalDetails summary="Event references" items={sourceHistory.events.map(event=>({label:`${event.event_type} · ${new Date(event.occurred_at).toLocaleString()}`,value:[event.event_id,event.actor.id,...event.receipt_refs].join(" · ")}))} />
-            </TerasContentRegion> : receiptRows.length > 0 ? (
-              <TerasStatGroup scroll>
-                {receiptRows.map((row) => (
-                  <TerasStatItem
-                    detail={row.detail}
-                    element="article"
-                    key={row.id}
-                    label={row.label}
-                    value={row.value}
-                  />
-                ))}
-              </TerasStatGroup>
+            {event ? (
+              <TerasContentRegion key={event.id} fill scroll gap="normal">
+                <TerasDialogMetadata ariaLabel="Event facts" items={[
+                  { label: "Recorded", value: new Date(event.timestamp).toLocaleString() },
+                  { label: "Outcome", value: event.status },
+                  ...event.facts,
+                ]} />
+                {event.detail ? (
+                  <TerasReadoutField label="Recorded notes" scrollHeight="tall" surface="field" value={(
+                    <TerasDocument ariaLabel="Full event notes" content={event.detail} />
+                  )} />
+                ) : null}
+                {event.references.length ? (
+                  <TerasTechnicalDetails items={[]}>
+                    <TerasDialogMetadata ariaLabel="Event references" items={event.references} />
+                  </TerasTechnicalDetails>
+                ) : null}
+              </TerasContentRegion>
             ) : (
-              <TerasEmptyState>
-                No Proposal workflow receipts have been recorded.
+              <TerasEmptyState fill>
+                {timelineRows.length ? "Select an entry in the timeline to see its details." : "No event details to show."}
               </TerasEmptyState>
             )}
           </TerasPanel>

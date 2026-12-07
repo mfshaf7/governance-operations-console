@@ -125,6 +125,7 @@ export function proposalWorkflowSessionState({
     proposalWorkflowTextValid(activeTriageDraft.summary);
   const dispositionCanApply =
     !dispositionReadOnly &&
+    Boolean(activeDecisionDraft.outcomeChosen) &&
     proposalWorkflowTextValid(activeDecisionDraft.notes) &&
     (activeDecisionDraft.outcome !== "accepted" ||
       proposalRouteSelectionComplete(activeRouteSelectionDraft));
@@ -137,25 +138,6 @@ export function proposalWorkflowSessionState({
     handoffStepAvailable &&
     !handoffRepositoryGateLocked &&
     proposalWorkflowTextValid(activeHandoffDraft.notes);
-  const hasPendingDispositionDraft = Boolean(
-    !proposalWorkflowClosed(proposal) &&
-    activeWorkflowStep === "disposition" &&
-    ((activeDecisionDraft.savedAt && !activeDecisionDraft.appliedAt) ||
-      (activeRouteSelectionDraft.savedAt &&
-        !activeRouteSelectionDraft.appliedAt)),
-  );
-  const hasPendingHandoffDraft = Boolean(
-    !proposalWorkflowClosed(proposal) &&
-    activeWorkflowStep === "handoff" &&
-    activeHandoffDraft.savedAt &&
-    !activeHandoffDraft.appliedAt,
-  );
-  const hasPendingTriageDraft = Boolean(
-    !proposalWorkflowClosed(proposal) &&
-    activeWorkflowStep === "triage" &&
-    activeTriageDraft.savedAt &&
-    !activeTriageDraft.appliedAt,
-  );
   const footerMove = proposalWorkflowFooterMove({
     proposalComplete: proposalWorkflowClosed(proposal),
     activeDecisionDraft,
@@ -182,9 +164,6 @@ export function proposalWorkflowSessionState({
     handoffCanApply,
     handoffReadOnly,
     handoffStepAvailable,
-    hasPendingDispositionDraft,
-    hasPendingHandoffDraft,
-    hasPendingTriageDraft,
     hubProjection,
     progressSteps,
     sourceReviewRequired,

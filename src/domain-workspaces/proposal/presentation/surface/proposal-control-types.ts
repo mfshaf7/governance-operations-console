@@ -17,11 +17,12 @@ import {
   type ProposalStatusFilter,
 } from "../shared/proposal-display-model.ts";
 import type { OperationSurfaceStatusModel } from "../../../operation-contracts/surface-status.ts";
-import type { ProposalTargetApplicationResult } from "../../live-runtime/proposal-live-types.ts";
+import type { ConfirmedProposalHandoff, ProposalTargetApplicationResult } from "../../live-runtime/proposal-live-types.ts";
 
 export type ProposalControlController = {
+  draftState: "clean" | "edited" | "pending";
   source: { loading:boolean;error:string|null;page: import("../../live-runtime/proposal-live-types.ts").ProposalRegisterPage|null;
-    pagePending:boolean;pageError:string|null;hasPrevious:boolean;pageOffset:number;pageNumber:number;onNext:()=>Promise<void>;onPrevious:()=>Promise<void>;onRefresh:()=>void;result:string|null };
+    pagePending:boolean;pageError:string|null;pageRecovery:"next"|"previous"|"refresh";hasPrevious:boolean;pageOffset:number;pageNumber:number;onNext:()=>Promise<void>;onPrevious:()=>Promise<void>;onRefresh:()=>void };
   capture: {
     pending: boolean;
     outcomeUnknown: boolean;
@@ -38,11 +39,18 @@ export type ProposalControlController = {
     openModal: () => void;
     submit: () => Promise<void>;
     title: string;
+    result: { id: string; title: string } | null;
+    dismissResult: () => void;
+    openResultHub: () => void;
   };
   details: {
     close: () => void;
     inspect: (proposal: ProposalWorkspaceScenario) => void;
     proposal: ProposalWorkspaceScenario | null;
+    open: boolean;
+    loading: boolean;
+    error: string | null;
+    onRetry: () => void;
   };
   filters: {
     ingress: ProposalIngressFilter;
@@ -54,6 +62,8 @@ export type ProposalControlController = {
     statusOptions: ReturnType<typeof proposalStatusFilterOptions>;
   };
   hub: {
+    initialStep: "hub" | "history" | "handoff";
+    confirmedHandoff: ConfirmedProposalHandoff | null;
     previewMode:boolean;sourceLoading:boolean;sourceError:string|null;onRetrySource:()=>void;
     sourceHistory:import("../../live-runtime/proposal-live-types.ts").ProposalOosHistory|null;
     historyPending:boolean;historyError:string|null;onLoadHistory:()=>Promise<void>;
@@ -73,7 +83,7 @@ export type ProposalControlController = {
     onChangeHandoffDraft: (draft: ProposalHandoffDraft) => void;
     onChangeRouteSelectionDraft: (draft: ProposalRouteSelectionDraft) => void;
     onChangeTriageDraft: (draft: ProposalTriageDraft) => void;
-    openSelected: () => void;
+    openSelected: (step?: "hub" | "history" | "handoff") => void;
     proposal: ProposalWorkspaceScenario | null;
     repositoryGateResolution: ProposalRepositoryGateResolution | null;
     routeSelectionDraft: ProposalRouteSelectionDraft | null;

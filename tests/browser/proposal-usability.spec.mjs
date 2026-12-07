@@ -37,6 +37,11 @@ async function open(page,options={}) {
    return route.fulfill({status:503,json:{mode:'live',status:'offline',code:'synthetic_source_unavailable',error:'Synthetic write not configured.'}});
   }
   reads.push({path,query:Object.fromEntries(url.searchParams)});
+  if(path==='/api/console/operator-identity')return route.fulfill({json:{mode:'live',identity:{
+    principal:{reference:'operator:proposal-browser-test',displayName:'Proposal tester'},
+    session:{authenticationState:'authenticated',expiresAt:'2030-01-01T00:00:00Z'},
+    source:{mode:'live',freshness:'current'},access:{roles:[],authorities:[]}
+  }}});
   if(path==='/api/console/capabilities')return route.fulfill({json:fixture.capabilities});
   if(path==='/api/workspace-continuity')return route.fulfill({json:fixture.continuity});
   if(path==='/api/proposals'){
@@ -67,8 +72,32 @@ async function hub(page,title='Plan a useful tool'){
 }
 async function workflow(page,title){await hub(page,title);await page.locator('[data-proposal-hub-primary-action="true"]').click();const dialog=page.getByRole('dialog',{name:'Proposal Triage',exact:true});await expect(dialog).toBeVisible();return dialog;}
 
+async function stubAdvisorConversationOwner(page) {
+ const records = new Map();
+ await page.route('**/api/saved-work/advisor-conversation/**', async route => {
+  const request = route.request();
+  const id = decodeURIComponent(new URL(request.url()).pathname.split('/').at(-1));
+  if (request.method() === 'POST') {
+   const input = request.postDataJSON();
+   records.set(id, {
+    revision: input.expected_revision + 1,
+    payload_json: input.payload_json,
+    content_digest: 'sha256:' + createHash('sha256').update(input.payload_json).digest('hex'),
+    acknowledgement_id: 'working:' + input.command_id,
+    saved_at: new Date().toISOString(),
+   });
+  }
+  return route.fulfill({ json: {
+   mode: 'live',
+   operatorId: 'operator:fixture',
+   snapshot: { kind: 'advisor-conversation', subject_id: id, record: records.get(id) ?? null, recoveries: [] },
+  } });
+ });
+}
+
 test('advisor request includes real proposal observations and keeps missing evidence explicit without submitting work',async({page})=>{
  const h=await open(page);let sent;
+ await stubAdvisorConversationOwner(page);
  await page.route('**/api/advisor-interaction',route=>{sent=route.request().postDataJSON();return route.fulfill({json:{intent:'answer',message:'Synthetic explanation only.',edits:[],evidence:{profileId:'agent-console-assistant-v1',auditRef:'audit:synthetic',contextRef:'context:synthetic'}}});});
  const dialog=await workflow(page,'Plan a useful tool');
  await dialog.getByRole('textbox',{name:'Summary',exact:true}).fill('Retained manual summary');
@@ -87,6 +116,7 @@ test('advisor request includes real proposal observations and keeps missing evid
 
 test('Disposition advisor receives recorded triage knowledge without submitting a decision',async({page})=>{
  const h=await open(page,{triaged:true});let sent;
+ await stubAdvisorConversationOwner(page);
  await page.route('**/api/advisor-interaction',route=>{sent=route.request().postDataJSON();return route.fulfill({json:{intent:'answer',message:'Synthetic context inspection only.',edits:[],evidence:{profileId:'agent-console-assistant-v1',auditRef:'audit:synthetic',contextRef:'context:synthetic'}}});});
  await hub(page);await page.locator('[data-proposal-hub-primary-action="true"]').click();
  const dialog=page.getByRole('dialog',{name:'Proposal Disposition',exact:true});await expect(dialog).toBeVisible();
@@ -219,8 +249,8 @@ test('register replaces pages, selected records load independently, and sparse s
  await expect(pagination).toContainText('Showing 1–25 · Page 1');
  const footer=await pagination.boundingBox(),body=await page.locator('[data-proposal-register="standard"]').boundingBox();
  expect(footer.y).toBeGreaterThanOrEqual(body.y+body.height);
- for(const name of ['Previous','Next page'])expect((await pagination.getByRole('button',{name,exact:true}).boundingBox()).height).toBeGreaterThanOrEqual(30);
- await page.getByRole('button',{name:'Next page',exact:true}).click();
+ for(const name of ['Previous','Next'])expect((await pagination.getByRole('button',{name,exact:true}).boundingBox()).height).toBeGreaterThanOrEqual(30);
+ await page.getByRole('button',{name:'Next',exact:true}).click();
  await expect(page.getByRole('row').filter({hasText:'Older backlog idea'})).toBeVisible();
  await expect(page.getByRole('row').filter({hasText:'Older backlog idea'}).getByRole('cell').first()).toHaveText('26');
  await expect(pagination).toContainText('Showing 26–26 · Page 2');
@@ -229,23 +259,21 @@ test('register replaces pages, selected records load independently, and sparse s
  await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'})).toBeVisible();
  await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'}).getByRole('cell').first()).toHaveText('01');
  await page.getByRole('searchbox',{name:'Search proposals',exact:true}).fill('older');
- await expect(page.getByRole('button',{name:'Continue search',exact:true})).toBeEnabled();
- await expect(page.getByRole('row').filter({hasText:'Older backlog idea'})).toHaveCount(0);
- await page.getByRole('button',{name:'Continue search',exact:true}).click();
  await expect(page.getByRole('row').filter({hasText:'Older backlog idea'})).toBeVisible();
  await expect(page.getByRole('row').filter({hasText:'Older backlog idea'}).getByRole('cell').first()).toHaveText('01');
- await expect(pagination).toContainText('Showing 1–1 · Page 2');
+ await expect(pagination).toContainText('Showing 1–1 · Page 1');
  expect(h.reads.filter(r=>r.path.includes('/history'))).toHaveLength(0);
  expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);
 });
 
 for(const status of [503,403])test(`page failure ${status} preserves readable recovery or clears denied data`,async({page})=>{
  const h=await open(page,{nextFailure:status});await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'})).toBeVisible();
- await page.getByRole('button',{name:'Next page',exact:true}).click();
+ await page.getByRole('button',{name:'Next',exact:true}).click();
  await expect(page.getByText('The next page is unavailable.',{exact:true})).toBeVisible();
  if(status===403)await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'})).toHaveCount(0);
  else await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'})).toBeVisible();
- h.recoverPage();await page.getByRole('button',{name:'Refresh first page',exact:true}).click();await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'})).toBeVisible();
+ h.recoverPage();await page.getByRole('button',{name:status===403?'Refresh first page':'Retry',exact:true}).click();
+ await expect(page.getByRole('row').filter({hasText:status===403?'Plan a useful tool':'Older backlog idea'})).toBeVisible();
  expect(h.errors).toEqual([]);
 });
 
@@ -257,37 +285,59 @@ test('source error offers retry without substituting preview records',async({pag
 });
 
 test('history keeps original decision, loads later events and supports retry',async({page})=>{
- const h=await open(page,{history:true,historyFailure:503});await hub(page);await page.locator('[data-proposal-hub-primary-action="true"]').click();
+ const h=await open(page,{history:true,historyFailure:503});
+ await page.getByRole('row').filter({hasText:'Plan a useful tool'}).click();
+ await page.getByRole('button',{name:'View History',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Proposal History',exact:true});await expect(dialog).toBeVisible();
  await expect(dialog).toContainText('Original decision to preserve.');await expect(dialog).not.toContainText('LATEST NOTES MUST NOT REWRITE THE ORIGINAL');
  await dialog.getByRole('button',{name:'Load more history',exact:true}).click();await expect(dialog).toContainText('History is temporarily unavailable.');
  h.recoverHistory();await dialog.getByRole('button',{name:'Retry history',exact:true}).click();await expect(dialog).toContainText('Implementation confirmed');
- await expect(dialog.getByRole('button',{name:'Load more history',exact:true})).toHaveCount(0);await expect(dialog).toContainText('operator:original-reviewer');
- await dialog.getByText('Event references',{exact:true}).click();await expect(dialog).toContainText('receipt:implementation');expect(h.errors).toEqual([]);
+ await expect(dialog.getByRole('button',{name:'Load more history',exact:true})).toHaveCount(0);
+ const implementation = dialog.getByRole('button',{name:/^Implementation confirmed,/});
+ await implementation.click();
+ await expect(implementation).toHaveAttribute('aria-pressed','true');
+ const entry=dialog.getByRole('region',{name:'Event details',exact:true});
+ await expect(entry.getByRole('heading',{name:'Implementation confirmed',exact:true})).toBeVisible();
+ await entry.getByText('Technical details',{exact:true}).click();
+ await expect(entry).toContainText('operator:original-reviewer');
+ await expect(entry).toContainText('receipt:implementation');
+ const decision=dialog.getByRole('button',{name:/^Decision recorded,/});
+ await decision.focus();
+ await decision.press('Enter');
+ await expect(decision).toHaveAttribute('aria-pressed','true');
+ await expect(implementation).toHaveAttribute('aria-pressed','false');
+ await expect(entry).toContainText('Original decision to preserve.');
+ await expect(entry).not.toContainText('receipt:implementation');
+ expect(h.errors).toEqual([]);
  await page.screenshot({path:test.info().outputPath('proposal-history.png')});
 });
 
 test('held command prevents duplicate submission, retains draft on failure and explains the result',async({page})=>{
  const h=await open(page,{pendingCommand:true}),dialog=await workflow(page);
  await dialog.getByRole('textbox',{name:'Summary',exact:true}).fill('Original operator review.');
- await dialog.locator('[data-proposal-triage-primary-action="true"]').click();
+ await dialog.getByRole('button',{name:'Record review',exact:true}).click();
  const pending=page.getByRole('dialog',{name:'Updating proposal',exact:true});await expect(pending).toBeVisible();
  await page.keyboard.press('Escape');await expect(pending).toBeVisible();expect(h.writes.filter(r=>r.path.endsWith('/commands'))).toHaveLength(1);
- h.releaseCommand();const failure=page.getByRole('dialog',{name:'Submission not confirmed',exact:true});await expect(failure).toContainText('Your draft is retained.');
- await failure.getByRole('button',{name:'Continue',exact:true}).click();await expect(dialog.getByRole('textbox',{name:'Summary',exact:true})).toHaveValue('Original operator review.');
+ h.releaseCommand();const failure=page.getByRole('dialog',{name:'Check the original update',exact:true});
+ await failure.getByRole('button',{name:'Check original update',exact:true}).click();
+ const recovery=page.getByRole('dialog',{name:'Original update awaiting confirmation',exact:true});
+ await expect(recovery.getByRole('button',{name:'Retry original update',exact:true})).toBeVisible();
+ expect(h.writes.filter(row=>row.path.endsWith('/commands'))).toHaveLength(1);
+ await page.keyboard.press('Escape');
+ await expect(dialog.getByRole('textbox',{name:'Summary',exact:true})).toHaveValue('Original operator review.');
  expect(h.errors).toEqual([]);
 });
 
 test('successful review refreshes the actual selected record and shows the next action',async({page})=>{
  const h=await open(page,{commandSuccess:true}),dialog=await workflow(page,'Explore another idea');
  await dialog.getByRole('textbox',{name:'Summary',exact:true}).fill('Reviewed the second idea.');
- await dialog.locator('[data-proposal-triage-primary-action="true"]').click();
+ await dialog.getByRole('button',{name:'Record review',exact:true}).click();
  const result=page.getByRole('dialog',{name:'Update recorded',exact:true});await expect(result).toContainText('Choose the proposal outcome and direction next.');
  await result.getByRole('button',{name:'Continue',exact:true}).click();
- const updatedHub=page.getByRole('dialog',{name:'Proposal Hub',exact:true});await expect(updatedHub).toContainText('Disposition Next');
- await updatedHub.getByRole('button',{name:/Triage.*Done/}).click();
+ const disposition=page.getByRole('dialog',{name:'Proposal Disposition',exact:true});await expect(disposition).toBeVisible();
+ await disposition.getByRole('button',{name:/Triage.*Done/}).click();
  await expect(dialog.getByRole('textbox',{name:'Summary',exact:true})).toHaveValue('Reviewed the second idea.');
- await expect(dialog.locator('[data-proposal-triage-primary-action="true"]')).toBeDisabled();
+ await expect(dialog.getByRole('button',{name:'Record review',exact:true})).toHaveCount(0);
  expect(h.writes.filter(row=>row.path.endsWith('/commands'))).toHaveLength(1);expect(h.writes[0].body.proposalId).toBe('idea-852');expect(h.errors).toEqual([]);
 });
 
@@ -299,11 +349,11 @@ test('selected detail failure blocks workflow until an exact-source retry succee
  await expect(dialog.locator('[data-proposal-hub-primary-action="true"]')).toBeVisible();expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);
 });
 
-test('oversize triage text is preserved, explained and cannot submit from either action',async({page})=>{
+test('oversize triage text is preserved and keeps the review action disabled',async({page})=>{
  const h=await open(page),dialog=await workflow(page),field=dialog.getByRole('textbox',{name:'Summary',exact:true});
  await field.fill('a'.repeat(2001));await expect(field).toHaveValue('a'.repeat(2001));await expect(dialog).toContainText('shorten before submitting');
- const actions=dialog.getByRole('button',{name:'Complete Required Fields',exact:true});await expect(actions).toHaveCount(2);for(const action of await actions.all())await expect(action).toBeDisabled();
- await field.fill('a'.repeat(2000));await expect(dialog.locator('[data-proposal-triage-primary-action="true"]')).toBeEnabled();expect(h.writes).toEqual([]);
+ const action=dialog.getByRole('button',{name:'Record review',exact:true});await expect(action).toHaveCount(1);await expect(action).toBeDisabled();
+ await field.fill('a'.repeat(2000));await expect(dialog.getByRole('button',{name:'Record review',exact:true})).toBeEnabled();expect(h.writes).toEqual([]);
 });
 
 for(const outcome of ['found','not-found'])test(`capture interruption ${outcome} reuses the original capture identity`,async({page})=>{
@@ -313,6 +363,12 @@ for(const outcome of ['found','not-found'])test(`capture interruption ${outcome}
  if(outcome==='found'){await expect(dialog).toHaveCount(0);expect(h.writes.filter(r=>r.path==='/api/proposals')).toHaveLength(1);}
  else{
   await expect(dialog.getByRole('button',{name:'Check capture result',exact:true})).toBeVisible();await expect(dialog.getByRole('textbox',{name:'Proposal title',exact:true})).toBeDisabled();
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>{const n=document.querySelector('button[title="Open PROPOSAL"]'),k=n&&Object.keys(n).find(k=>k.startsWith('__reactProps$'));return Boolean(k&&n[k].onClick);});
+  await page.locator('button[title="Open PROPOSAL"]').click();
+  await expect(dialog.getByRole('textbox',{name:'Proposal title',exact:true})).toHaveValue('An original idea');
+  await expect(dialog.getByRole('textbox',{name:'Proposal context',exact:true})).toHaveValue('The original context to preserve.');
+  expect(h.writes.filter(row=>row.path==='/api/proposals')).toHaveLength(1);
   await dialog.getByRole('button',{name:'Check capture result',exact:true}).click();await expect(dialog.getByRole('button',{name:'Retry original capture',exact:true})).toBeVisible();
   await dialog.getByRole('button',{name:'Retry original capture',exact:true}).click();await expect.poll(()=>h.writes.filter(r=>r.path==='/api/proposals').length).toBe(2);
   const originals=h.writes.filter(r=>r.path==='/api/proposals');expect(originals[0].body).toEqual(originals[1].body);

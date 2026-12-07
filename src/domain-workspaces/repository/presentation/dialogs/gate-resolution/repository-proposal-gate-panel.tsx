@@ -9,9 +9,10 @@ import type { useProposalRepositoryGateRuntime } from "../../../../operation-int
 import { repositoryRequestState, repositoryRequestStateLabel } from "../../../../operation-integrations/proposal-repository-live-projection.ts";
 import type { RepositoryCustodyWorkflowResult, RepositoryCustodyLinkIntent } from "../../../live-runtime/repository-custody-live-types.ts";
 
-export function RepositoryProposalGatePanel({ subjectRef, custodyResults, custodyCurrent, onDirtyChange, runtime, onCreateRepository, creationAvailable = false, onAttachRepository, attachmentAvailable = false, onBusyChange, onFindByProvider, historyPage }: {
+export function RepositoryProposalGatePanel({ subjectRef, custodyResults, custodyCurrent, onDirtyChange, runtime, onCreateRepository, creationAvailable = false, onAttachRepository, attachmentAvailable = false, onBusyChange, onFindByProvider, onReturnToHandoff, historyPage }: {
   onFindByProvider?: (providerId: string) => Promise<RepositoryCustodyWorkflowResult[]>;
   historyPage?: RepositoryPageControl;
+  onReturnToHandoff?: (proposalId: string) => void;
   onCreateRepository?: (proposalId: string) => void; creationAvailable?: boolean;
   onAttachRepository?: (intent: RepositoryCustodyLinkIntent) => Promise<RepositoryCustodyWorkflowResult>; attachmentAvailable?: boolean;
   onBusyChange?: (busy: boolean) => void;
@@ -119,6 +120,11 @@ export function RepositoryProposalGatePanel({ subjectRef, custodyResults, custod
               custodyReceiptRef: recovery?.custody_receipt_ref ?? custody!.receipt_ref!, notes });
           }}>{recovery ? "Finish confirmation" : "Confirm repository"}</TerasActionButton>
         </TerasFieldStack> : null}
+        {resolved && current && request.resolution && !recovery && !runtime.pending && !dirty && onReturnToHandoff ? (
+          <TerasActionRow><TerasActionButton onClick={() => onReturnToHandoff(request.proposalId)}>
+            Return to Handoff
+          </TerasActionButton></TerasActionRow>
+        ) : null}
         <TerasTechnicalDetails items={[
           { label: "Proposal source", value: `${request.proposalId} / ${request.recordVersion}` },
           { label: "Request", value: `repo-request://proposal/${request.proposalId}` },

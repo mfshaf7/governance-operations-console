@@ -1,5 +1,7 @@
 "use client";
 
+import { useRef } from "react";
+
 import {
   CommandCenterFocus,
   CommandCenterPulseMetricFocus,
@@ -95,6 +97,9 @@ export function ConsoleFocusRouter({
   systemMoodOpen,
   workspacePulseSnapshot,
 }: ConsoleFocusRouterProps) {
+  const handoffReturn = useRef<{ proposalId: string; notes?: string } | null>(null);
+  const returningHandoffNotes = activeConsoleEntryIntent?.requiredMoveRef === "proposal.return-to-handoff" &&
+    handoffReturn.current?.proposalId === activeConsoleEntryIntent.subjectRef ? handoffReturn.current?.notes : undefined;
   return (
     <ConsoleShellPanel
       className={`focus-panel relative overflow-hidden ${
@@ -134,7 +139,10 @@ export function ConsoleFocusRouter({
                 ? activeConsoleEntryIntent
                 : null
             }
-            onClose={onCloseSelectedWorkbenchSurface}
+            onClose={() => {
+              handoffReturn.current = null;
+              onCloseSelectedWorkbenchSurface();
+            }}
             onOpenDeliveryCatalog={(repositoryId) =>
               onOpenWorkbenchSurface(operationWorkbenchPathLabels.delivery, {
                 mode: "resolve",
@@ -145,13 +153,37 @@ export function ConsoleFocusRouter({
             onOpenProposalSurface={(proposalId) =>
               onOpenWorkbenchSurface(operationWorkbenchPathLabels.proposal, { mode: "review", requiredMoveRef: "proposal.source-review", subjectRef: proposalId })
             }
-            onOpenRepositorySurface={(proposalId) =>
+            onOpenHandoffDestination={(handoff, view) => {
+              if (handoff.target === "prototype") {
+                onOpenWorkbenchSurface(operationWorkbenchPathLabels.prototype, {
+                  mode: "review", requiredMoveRef: "prototype.handoff-result", subjectRef: handoff.recordRef,
+                });
+                return;
+              }
+              const workItemId = /^openproject:\/\/work_packages\/([1-9][0-9]*)$/.exec(handoff.recordRef)?.[1];
+              if (!workItemId) return;
+              onOpenWorkbenchSurface(operationWorkbenchPathLabels.delivery, {
+                mode: "review",
+                requiredMoveRef: view === "intake" ? "delivery.intake.history" : "delivery.work-design.handoff-result",
+                subjectRef: `delivery-${workItemId}`,
+              });
+            }}
+            onOpenRepositorySurface={(proposalId, notes) => {
+              handoffReturn.current = { proposalId, notes };
               onOpenWorkbenchSurface(operationWorkbenchPathLabels.repository, {
                 mode: "resolve",
                 requiredMoveRef: "repository.resolve-proposal-gate",
                 subjectRef: proposalId,
+              });
+            }}
+            onReturnToProposalHandoff={(proposalId) =>
+              onOpenWorkbenchSurface(operationWorkbenchPathLabels.proposal, {
+                mode: "resume",
+                requiredMoveRef: "proposal.return-to-handoff",
+                subjectRef: proposalId,
               })
             }
+            returningHandoffNotes={returningHandoffNotes}
             onOpenWorkspace={onOpenWorkspace}
             proposalCollection={proposalCollection}
             selected={selectedWorkbenchSurface}

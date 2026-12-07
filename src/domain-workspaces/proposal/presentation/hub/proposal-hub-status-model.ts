@@ -145,7 +145,7 @@ export function proposalHubStatusProjection({
             ? `Resolved / ${repositoryGateResolution.resolvedRepoRef}`
             : proposalRouteSelectionRepoLabel(routeSelectionDraft),
         },
-        ...baseFacts,
+        ...baseFacts.filter(fact => fact.label !== "Repo Gate"),
       ],
       pillLabel: "Disposition",
       title: "Disposition Recorded",

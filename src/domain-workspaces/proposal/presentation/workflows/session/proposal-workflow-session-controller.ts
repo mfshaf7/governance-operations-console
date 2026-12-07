@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { ProposalUpdateFailure } from "../../../live-runtime/proposal-update-failure.ts";
 import type { ProposalWorkflowActiveStep } from "../../../work-model/proposal-workflow-step-model.ts";
 import {
   proposalWorkflowShellDescription,
@@ -13,6 +14,7 @@ import type { UseProposalWorkflowSessionControllerParams } from "./proposal-work
 export function useProposalWorkflowSessionController({
   decisionDraft,
   handoffDraft,
+  initialStep = "hub",
   onApplyDispositionDraft,
   onApplyHandoffDraft,
   onApplyTriageDraft,
@@ -24,31 +26,81 @@ export function useProposalWorkflowSessionController({
   triageDraft,
 }: UseProposalWorkflowSessionControllerParams) {
   const submitting = useRef(false);
-  const [operation, setOperation] = useState<{pending:boolean;label:string;error:string|null;result:string|null}>({pending:false,label:"",error:null,result:null});
-  async function runOperation(label:string, task:()=>Promise<unknown>, result="Proposal updated. Review its current status and next step.") {
-    if(submitting.current)return;
-    submitting.current=true;setOperation({pending:true,label,error:null,result:null});
-    try {await task();setOperation({pending:false,label:"",error:null,result});}
-    catch(error){setOperation({pending:false,label:"",error:error instanceof Error ? error.message : "The response was not confirmed. Your draft is kept; review the current source before sending again.",result:null});}
-    finally{submitting.current=false;}
+  const [operation, setOperation] = useState<{
+    pending: boolean;
+    label: string;
+    error: string | null;
+    result: string | null;
+    handoffResult?: boolean;
+    failure?: ProposalUpdateFailure;
+    originalInput?: string;
+    retry?: () => void;
+    dismissed?: boolean;
+  }>({ pending: false, label: "", error: null, result: null });
+
+  async function runOperation(
+    label: string,
+    task: () => Promise<unknown>,
+    result = "Proposal updated. Review its current status and next step.",
+    originalInput?: string,
+    retryingOriginal = false,
+  ) {
+    if (submitting.current) return;
+    if (!retryingOriginal && (operation.failure?.checkOriginal || operation.retry)) {
+      setOperation({ ...operation, dismissed: false });
+      return;
+    }
+    submitting.current = true;
+    setOperation({ pending: true, label, error: null, result: null });
+    try {
+      const handoffResult = await task();
+      setOperation({ pending: false, label: "", error: null, result, handoffResult: handoffResult === true });
+    } catch (error) {
+      const failure = error instanceof ProposalUpdateFailure ? error : undefined;
+      setOperation({
+        pending: false, label: "", error: error instanceof Error ? error.message : "The update could not be recorded.",
+        result: null, failure, originalInput,
+        retry: failure?.checkOriginal ? () => void runOperation(label, task, result, originalInput, true) : undefined,
+      });
+    } finally {
+      submitting.current = false;
+    }
+  }
+
+  async function checkOriginal() {
+    const check = operation.failure?.checkOriginal;
+    if (!check || submitting.current) return;
+    submitting.current = true;
+    setOperation({ ...operation, pending: true, label: "Checking original update…" });
+    try {
+      if (await check()) {
+        setOperation({
+          pending: false, label: "", error: null, result: "The owner confirmed the original update.",
+          handoffResult: activeWorkflowStep === "handoff",
+        });
+      } else {
+        setOperation({
+          ...operation, pending: false, failure: undefined,
+          error: "No confirmation was found for the original update. You can retry that request with the same details.",
+        });
+      }
+    } catch (error) {
+      setOperation({
+        ...operation, pending: false, error: error instanceof Error ? error.message : "The original update could not be checked.",
+        failure: error instanceof ProposalUpdateFailure ? error : operation.failure,
+        retry: error instanceof ProposalUpdateFailure ? undefined : operation.retry,
+      });
+    } finally {
+      submitting.current = false;
+    }
   }
   const [activeWorkflowStep, setActiveWorkflowStep] =
-    useState<ProposalWorkflowActiveStep>("hub");
-  const [pendingWorkflowStep, setPendingWorkflowStep] =
-    useState<ProposalWorkflowActiveStep | null>(null);
-  const [dispositionCloseGuardOpen, setDispositionCloseGuardOpen] =
-    useState(false);
-  const [handoffCloseGuardOpen, setHandoffCloseGuardOpen] = useState(false);
-  const [triageCloseGuardOpen, setTriageCloseGuardOpen] = useState(false);
-
+    useState<ProposalWorkflowActiveStep>(initialStep);
+  const [dispositionInputReady, setDispositionInputReady] = useState(false);
   useEffect(() => {
-    setActiveWorkflowStep("hub");
+    setActiveWorkflowStep(initialStep);
     setOperation({pending:false,label:"",error:null,result:null});
-    setPendingWorkflowStep(null);
-    setDispositionCloseGuardOpen(false);
-    setHandoffCloseGuardOpen(false);
-    setTriageCloseGuardOpen(false);
-  }, [proposal?.id]);
+  }, [proposal?.id, initialStep]);
 
   if (!proposal) {
     return null;
@@ -65,9 +117,6 @@ export function useProposalWorkflowSessionController({
     handoffCanApply,
     handoffReadOnly,
     handoffStepAvailable,
-    hasPendingDispositionDraft,
-    hasPendingHandoffDraft,
-    hasPendingTriageDraft,
     hubProjection,
     progressSteps,
     sourceReviewRequired,
@@ -89,29 +138,7 @@ export function useProposalWorkflowSessionController({
       return;
     }
 
-    if (hasPendingDispositionDraft) {
-      setPendingWorkflowStep(target);
-      setDispositionCloseGuardOpen(true);
-      return;
-    }
-
-    if (hasPendingHandoffDraft) {
-      setPendingWorkflowStep(target);
-      setHandoffCloseGuardOpen(true);
-      return;
-    }
-
-    if (hasPendingTriageDraft) {
-      setPendingWorkflowStep(target);
-      setTriageCloseGuardOpen(true);
-      return;
-    }
-
     setActiveWorkflowStep(target);
-  };
-  const keepEditingWorkflowStep = (setOpen: (open: boolean) => void) => {
-    setPendingWorkflowStep(null);
-    setOpen(false);
   };
   const runCurrentMove = () => {
     if (currentMove.target === "disposition") {
@@ -142,34 +169,11 @@ export function useProposalWorkflowSessionController({
   };
   const requestClose = () => {
     if(submitting.current)return;
-    if (hasPendingDispositionDraft) {
-      setDispositionCloseGuardOpen(true);
-      return;
-    }
-
-    if (hasPendingHandoffDraft) {
-      setHandoffCloseGuardOpen(true);
-      return;
-    }
-
-    if (hasPendingTriageDraft) {
-      setTriageCloseGuardOpen(true);
-      return;
-    }
-
     onClose();
   };
   const returnToRegister = () => {
     if(submitting.current)return;
     onClose();
-  };
-  const applyTriageDraft = async () => {
-    if (triageReadOnly || !triageCanApply) {
-      return;
-    }
-
-    await onApplyTriageDraft(activeTriageDraft);
-    setActiveWorkflowStep("hub");
   };
   const applyTriageDraftAndAdvance = async () => {
     if (triageReadOnly || !triageCanApply) {
@@ -179,22 +183,8 @@ export function useProposalWorkflowSessionController({
     await onApplyTriageDraft(activeTriageDraft);
     setActiveWorkflowStep(sourceReviewRequired ? "hub" : "disposition");
   };
-  const applyDispositionDraft = async () => {
-    if (dispositionReadOnly || !dispositionCanApply) {
-      return;
-    }
-
-    await onApplyDispositionDraft({
-      decisionDraft: activeDecisionDraft,
-      routeSelectionDraft:
-        activeDecisionDraft.outcome === "accepted"
-          ? activeRouteSelectionDraft
-          : null,
-    });
-    setActiveWorkflowStep("hub");
-  };
   const applyDispositionDraftAndAdvance = async () => {
-    if (dispositionReadOnly || !dispositionCanApply) {
+    if (dispositionReadOnly || !dispositionCanApply || !dispositionInputReady) {
       return;
     }
 
@@ -221,6 +211,7 @@ export function useProposalWorkflowSessionController({
     if (result.complete) {
       setActiveWorkflowStep("hub");
     }
+    return result.complete;
   };
   const runFooterMove = async () => {
     if (!footerMove || footerMove.disabled) {
@@ -265,55 +256,44 @@ export function useProposalWorkflowSessionController({
         return;
     }
   };
-  const leaveDisposition = () => {
-    setDispositionCloseGuardOpen(false);
-    setActiveWorkflowStep(pendingWorkflowStep ?? "hub");
-    setPendingWorkflowStep(null);
-  };
-  const leaveHandoff = () => {
-    setHandoffCloseGuardOpen(false);
-    setActiveWorkflowStep(pendingWorkflowStep ?? "hub");
-    setPendingWorkflowStep(null);
-  };
-  const leaveTriage = () => {
-    setTriageCloseGuardOpen(false);
-    setActiveWorkflowStep(pendingWorkflowStep ?? "hub");
-    setPendingWorkflowStep(null);
-  };
   return {
-    operation,runOperation,dismissOperation:()=>setOperation(current=>({...current,error:null,result:null})),
+    operation, runOperation, checkOriginal,
+    dismissOperation: () => setOperation(current => ({ ...current, dismissed: true })),
     activeDecisionDraft,
     activeHandoffDraft,
     activeRouteSelectionDraft,
     activeTriageDraft,
     activeWorkflowStep,
-    applyDispositionDraft:()=>runOperation("Recording decision…",applyDispositionDraft,"Decision recorded. Review the selected direction and any repository setup needed before handoff."),
-    applyHandoffDraft:()=>runOperation("Updating handoff…",applyHandoffDraft,"Handoff updated. Check the target status to see whether a review or another action is required."),
-    applyTriageDraft:()=>runOperation("Recording review…",applyTriageDraft,"Review recorded. Choose the proposal outcome and direction next."),
-    dispositionCloseGuardOpen,
+    applyHandoffDraft: () => runOperation("Sending handoff…", applyHandoffDraft,
+      "Handoff updated. Check the target status to see whether a review or another action is required.", activeHandoffDraft.notes),
     dispositionReadOnly,
-    handoffCloseGuardOpen,
     handoffReadOnly,
     handoffStepAvailable,
-    footerMove,
+    footerMove: footerMove?.action === "record-disposition" && !dispositionInputReady ? { ...footerMove, disabled: true } : footerMove,
+    setDispositionInputReady,
     hubProjection,
-    keepDispositionEditing: () =>
-      keepEditingWorkflowStep(setDispositionCloseGuardOpen),
-    keepHandoffEditing: () => keepEditingWorkflowStep(setHandoffCloseGuardOpen),
-    keepTriageEditing: () => keepEditingWorkflowStep(setTriageCloseGuardOpen),
-    leaveDisposition,
-    leaveHandoff,
-    leaveTriage,
     progressSteps,
     requestClose,
     requestWorkflowStep,
     returnToRegister,
     returnToHub,
-    runFooterMove:()=>footerMove?.action.startsWith("record-") ? runOperation("Recording proposal…",runFooterMove) : runFooterMove(),
+    runFooterMove: () => footerMove?.action === "record-triage-review"
+      ? runOperation("Recording review…", runFooterMove,
+        "Review recorded. Choose the proposal outcome and direction next.", activeTriageDraft.summary)
+      : footerMove?.action === "record-disposition"
+        ? runOperation("Recording decision…", runFooterMove,
+          "Decision recorded. Open the next step to review what happens next.",
+          [
+            activeDecisionDraft.outcome,
+            activeDecisionDraft.notes,
+            activeDecisionDraft.outcome === "accepted" ? activeRouteSelectionDraft.routeTarget : "",
+            activeDecisionDraft.outcome === "accepted" ? activeRouteSelectionDraft.repoRef : "",
+            activeDecisionDraft.outcome === "accepted" ? activeRouteSelectionDraft.rationale : "",
+          ].filter(Boolean).join("\n\n"))
+        : runFooterMove(),
     runCurrentMove,
     shellDescription: proposalWorkflowShellDescription(activeWorkflowStep),
     shellTitle: proposalWorkflowShellTitle(activeWorkflowStep),
-    triageCloseGuardOpen,
     triageReadOnly,
   };
 }

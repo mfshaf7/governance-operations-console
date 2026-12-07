@@ -38,6 +38,8 @@ export type TerasSurfaceStatusItem = {
 export type TerasSurfaceStatusModel = {
   ariaLabel: string;
   detailDataAttribute?: string;
+  detailPresentation?: "compact";
+  detailWidth?: "compact" | "standard";
   items: TerasSurfaceStatusItem[];
   kicker: string;
   statusLabel: ReactNode;
