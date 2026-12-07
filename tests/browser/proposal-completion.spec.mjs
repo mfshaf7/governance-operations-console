@@ -47,7 +47,7 @@ test("historical implementation stays Done through Hub, locked Disposition and H
   await hub.getByRole("button",{name:/Disposition.*Archive/}).click();
   const confirmation = page.getByRole("region", {name:"Disposition Gate", exact:true});
   await expect(confirmation).toContainText("Read-only");
-  await expect(confirmation).toHaveCSS("--panel-rgb", "245, 239, 226");
+  await expect(confirmation).toHaveCSS("--panel-rgb", /^245,\s*239,\s*226$/);
   await expect(page.getByText("No route details were recorded for this completed proposal. No new route is required.",{exact:true})).toBeVisible();
   await expect(page.getByRole("radiogroup",{name:"Proposal route target",exact:true})).toHaveCount(0);
   await expect(page.getByRole('button', {name:'Record decision', exact:true})).toHaveCount(0);
@@ -74,7 +74,7 @@ for (const target of ["delivery", "prototype"]) test(`completed ${target} handof
   await expect(page.getByRole("dialog",{name:"Proposal Handoff",exact:true})).toBeVisible();
   const confirmation = page.getByRole("region", {name:"Handoff Gate", exact:true});
   await expect(confirmation.getByRole("heading", {name:"Handoff recorded", exact:true})).toBeVisible();
-  await expect(confirmation).toHaveCSS("--panel-rgb", "130, 236, 151");
+  await expect(confirmation).toHaveCSS("--panel-rgb", /^130,\s*236,\s*151$/);
   const summary = page.getByRole("region", {name:"Handoff summary", exact:true});
   await expect(summary).toContainText(record.projection.triage_summary);
   await expect(summary).toContainText(record.projection.decision_notes);
