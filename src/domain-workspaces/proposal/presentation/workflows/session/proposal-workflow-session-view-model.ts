@@ -128,9 +128,7 @@ export function proposalWorkflowFooterMove({
     return {
       action: "record-triage-review",
       disabled: !triageCanApply,
-      label: triageCanApply
-        ? "Record Triage Review"
-        : "Complete Required Fields",
+      label: "Record review",
       tone: "warn",
     };
   }
@@ -158,9 +156,7 @@ export function proposalWorkflowFooterMove({
     return {
       action: "record-disposition",
       disabled: !dispositionCanApply,
-      label: dispositionCanApply
-        ? "Record Disposition"
-        : "Complete Required Fields",
+      label: "Record decision",
       tone:
         activeDecisionDraft.outcome === "rejected"
           ? "danger"

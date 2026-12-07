@@ -59,7 +59,8 @@ test("completion supersedes unfinished drafts while unavailable sources still fa
     sourceRecordVersion: "version-1", sourceBackendRecordId: "openproject://work_packages/851", sourceProjectionState: "current",
   }});
   assert.equal(state.sourceReviewRequired, false);
-  assert.equal(state.hasPendingDispositionDraft, false);
+  assert.equal(state.dispositionReadOnly, true);
+  assert.equal(state.dispositionCanApply, false);
   assert.equal(state.hubProjection.currentMove.target, "history");
   for (const projection_state of ["stale", "offline", "error"]) {
     const stale = stateFor(proposalCompletionRecord({projection_state}));

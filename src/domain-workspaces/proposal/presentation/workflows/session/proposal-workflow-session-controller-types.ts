@@ -10,6 +10,7 @@ import type { ProposalRepositoryGateResolution } from "../../../../operation-int
 export type UseProposalWorkflowSessionControllerParams = {
   decisionDraft: ProposalDecisionDraft | null;
   handoffDraft: ProposalHandoffDraft | null;
+  initialStep?: "hub" | "history" | "handoff";
   onApplyDispositionDraft: (drafts: {
     decisionDraft: ProposalDecisionDraft;
     routeSelectionDraft: ProposalRouteSelectionDraft | null;

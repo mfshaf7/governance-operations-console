@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+import { TerasActionRow } from "./teras-action";
 import { TerasMetadataList, type TerasMetadataItem } from "./teras-metadata";
 import {
   TerasRecordCellText,
@@ -13,6 +15,7 @@ import { renderTerasWorkReferences } from "./teras-work-reference";
 
 export type TerasDialogMetadataFact = Pick<TerasMetadataItem, "value" | "detail"> & {
   label: string;
+  trailing?: ReactNode;
 };
 
 type TerasDialogMetadataTableProps = {
@@ -30,7 +33,8 @@ type TerasDialogMetadataProps =
     };
 
 function renderMetadataValue(item: TerasDialogMetadataFact) {
-  return <TerasRecordCellText title={renderTerasWorkReferences(item.value)} description={renderTerasWorkReferences(item.detail)} />;
+  const text = <TerasRecordCellText title={renderTerasWorkReferences(item.value)} description={renderTerasWorkReferences(item.detail)} />;
+  return item.trailing ? <TerasActionRow layout="split" end={item.trailing}>{text}</TerasActionRow> : text;
 }
 
 const columns: TerasRecordTableColumn<TerasDialogMetadataFact>[] = [

@@ -43,6 +43,7 @@ export function ProposalDispositionRoutePanel({
   routeSelectionDraft,
   routeSupportsRepository,
   selectedRepo, registeredRepositories, repositorySearch, repositoriesCurrent = true, repositoriesLoading = false, onRefreshRepositories,
+  selectedRepositoryReady = false, selectedRepositoryLoading = false, selectedRepositoryError = null,
 }: {
   accepting: boolean;
   decisionDraft: ProposalDecisionDraft;
@@ -57,9 +58,12 @@ export function ProposalDispositionRoutePanel({
   routeSupportsRepository: boolean;
   selectedRepo: ProposalRegisteredRepoOption | null;
   registeredRepositories?: ProposalRegisteredRepoOption[];
-  repositorySearch?: {query: string; onQueryChange: (value: string) => void; more: boolean; error: string | null};
+  repositorySearch?: {query: string; onQueryChange: (value: string) => void; more: boolean; empty: boolean; error: string | null};
   repositoriesCurrent?: boolean;
   repositoriesLoading?: boolean;
+  selectedRepositoryReady?: boolean;
+  selectedRepositoryLoading?: boolean;
+  selectedRepositoryError?: string | null;
   onRefreshRepositories?: () => void;
 }) {
   const routePanelProjection =
@@ -76,6 +80,7 @@ export function ProposalDispositionRoutePanel({
     >
       <TerasPanelHeader
         description={historicalRouteMissing ? "The completed source has no retained route details."
+          : dispositionCompleted ? "Review the destination and source recorded with this decision."
           : accepting && routeSelectionDraft.routeTarget === "Prototype"
             ? "Choose where to incubate this idea. Prototype Studio holds experimental source without a separate project repository."
             : routePanelProjection.description}
@@ -99,7 +104,7 @@ export function ProposalDispositionRoutePanel({
                   dispositionCompleted,
                   routeSelectionDraft,
                 })}
-                readOnly={dispositionCompleted || decisionDraft.sourceHomeCorrection}
+                readOnly={dispositionCompleted}
                 selectedId={routeSelectionDraft.routeTarget}
               />
               <TerasChoiceGroup
@@ -120,16 +125,22 @@ export function ProposalDispositionRoutePanel({
               />
             </TerasFieldGrid>
 
-            {studio && repositoriesLoading && !dispositionCompleted ? <TerasLoadingState inline label="Checking repository list…" /> : studio ? <TerasContentTray kicker="Incubate in Prototype Studio"
+            {studio && selectedRepositoryLoading && !dispositionCompleted ? <TerasLoadingState inline label="Checking repository list…" /> : studio ? <TerasContentTray kicker="Incubate in Prototype Studio"
               description={dispositionCompleted ? "The recorded source home is Prototype Studio. This choice did not request a separate project repository."
-                : repositoriesCurrent && selectedRepo ? "Explore in Studio's existing repository. A dedicated product repository can wait until the idea progresses. Studio's repository visibility applies to the source stored there."
-                : "Prototype Studio is not available in the current repository list. Refresh the list before recording this choice; no repository is created automatically."}
-              actions={!dispositionCompleted && (!repositoriesCurrent || !selectedRepo) && onRefreshRepositories
+                : selectedRepositoryReady ? "Explore in Studio's existing repository. A dedicated product repository can wait until the idea progresses. Studio's repository visibility applies to the source stored there."
+                : selectedRepositoryError ?? "Prototype Studio is not available in the current repository list. Refresh the list before recording this choice; no repository is created automatically."}
+              actions={!dispositionCompleted && !selectedRepositoryReady && onRefreshRepositories
                 ? <TerasActionButton emphasis="secondary" onClick={onRefreshRepositories}>Refresh repository list</TerasActionButton> : undefined} /> : routeHasRepositoryGate &&
             routeSelectionDraft.repoMode === "existing" ? (
               dispositionCompleted ? <TerasReadoutField label={routeSelectionDraft.routeTarget === "Prototype" ? "Incubation repository" : "Main implementation repository"} value={routeSelectionDraft.repoRef} /> : <>
               {repositorySearch ? <TerasTextField label="Search onboarded repositories" value={repositorySearch.query} onValueChange={repositorySearch.onQueryChange} placeholder="Search by repository name" /> : null}
+              {repositoriesLoading ? <TerasLoadingState inline label="Searching registered repositories…" /> : null}
+              {selectedRepositoryLoading ? <TerasLoadingState inline label="Checking the selected repository…" /> : null}
+              {selectedRepositoryError ? <TerasContentTray kicker="Selected repository could not be verified" description={selectedRepositoryError} /> : null}
               {repositorySearch?.error ? <TerasContentTray kicker="Repository search unavailable" description={repositorySearch.error} /> : null}
+              {!repositoriesLoading && repositorySearch?.empty ? <TerasContentTray
+                kicker={repositorySearch.query ? "No repositories match this search" : "No registered repositories available"}
+                description={repositorySearch.query ? "Try another repository name." : undefined} /> : null}
               {repositorySearch?.more ? <TerasContentTray kicker="More repositories available" description="Narrow the search to find the repository you want. Only the current result page is shown." /> : null}
               <TerasSelectField
                 disabled={!repositoriesCurrent}
@@ -138,15 +149,16 @@ export function ProposalDispositionRoutePanel({
                     ? routeSelectionDraft.routeTarget === "Prototype"
                       ? "Use this repository as the incubation source home. A later Delivery handoff reviews the implementation source home."
                       : "Use this as the initiative's main repository. Delivery planning can assign another onboarded repository to individual work items."
-                    : repositoriesCurrent ? "Choose an onboarded repository. This does not create a new-repository request." : "Current repository Inventory is unavailable. Refresh before selecting a repository."
+                    : repositoriesLoading ? "Wait for the current search results."
+                      : repositoriesCurrent ? "Choose an onboarded repository." : "Registered repositories are unavailable. Retry the search."
                 }
                 label={routeSelectionDraft.routeTarget === "Prototype" ? "Incubation repository" : "Main implementation repository"}
                 onValueChange={onRegisteredRepoSelect}
-                options={proposalRegisteredRepoSelectOptions(routeSelectionDraft.routeTarget === "Prototype"
-                  ? registeredRepositories?.filter(repo => repo.value !== prototypeStudioRepositoryRef && (!repositorySearch?.query || repo.label.includes(repositorySearch.query))) : registeredRepositories?.filter(repo => !repositorySearch?.query || repo.label.includes(repositorySearch.query)))}
+                options={proposalRegisteredRepoSelectOptions(registeredRepositories?.filter(repo =>
+                  routeSelectionDraft.routeTarget !== "Prototype" || repo.value !== prototypeStudioRepositoryRef))}
                 value={routeSelectionDraft.repoRef}
               />
-              {!repositoriesCurrent && onRefreshRepositories ? <TerasActionButton emphasis="secondary" onClick={onRefreshRepositories}>Refresh repository list</TerasActionButton> : null}
+              {!repositoriesLoading && (!repositoriesCurrent || selectedRepositoryError) && onRefreshRepositories ? <TerasActionButton emphasis="secondary" onClick={onRefreshRepositories}>Retry repository check</TerasActionButton> : null}
               </>
             ) : routeHasRepositoryGate &&
               routeSelectionDraft.repoMode === "new" ? (

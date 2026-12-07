@@ -3,6 +3,7 @@
 import styles from "./teras-patterns.module.css";
 import { TerasDialog } from "./teras-dialog";
 import { TerasMetadataList } from "./teras-metadata";
+import { TerasDialogMetadata } from "./teras-dialog-metadata";
 import type {
   TerasSurfaceStatusItem,
   TerasSurfaceStatusModel,
@@ -17,11 +18,15 @@ export function TerasStatusDetailDialog({
   model: TerasSurfaceStatusModel;
   onClose: () => void;
 }) {
+  const facts = activeStatus?.facts;
+  const compactFacts = facts?.flatMap(fact =>
+    typeof fact.label === "string" ? [{ label: fact.label, value: fact.value }] : [],
+  );
   return (
     <TerasDialog
       contentOverflow="auto"
       height="content"
-      width="standard"
+      width={model.detailWidth ?? "standard"}
       closeLabel={
         activeStatus
           ? `Close ${activeStatus.label} status details`
@@ -33,7 +38,14 @@ export function TerasStatusDetailDialog({
       open={Boolean(activeStatus)}
       title={activeStatus ? `${activeStatus.label} Status` : "Status"}
     >
-      {activeStatus ? (
+      {activeStatus && model.detailPresentation === "compact" && compactFacts?.length === facts?.length && compactFacts ? (
+        <div data-teras-surface-status-modal={activeStatus.id}>
+          <TerasDialogMetadata
+            ariaLabel={`${activeStatus.label} status facts`}
+            items={compactFacts}
+          />
+        </div>
+      ) : activeStatus ? (
         <TerasMetadataList
           className={styles.terasSurfaceStatusModalFacts}
           data-teras-surface-status-modal={activeStatus.id}

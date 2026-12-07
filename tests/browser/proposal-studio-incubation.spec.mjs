@@ -2,7 +2,8 @@ import {test,expect} from "@playwright/test";
 import {execFileSync} from "node:child_process";
 import {createRequire} from "node:module";
 import {page as nativePage, bind as nativeBind, promotionPreparation} from "../support/instance-inventory-fixture.mjs";
-const nativeRepoName=promotionPreparation().target.name;
+const nativePreparation=promotionPreparation();
+const nativeRepoName=nativePreparation.target.name;
 const {workspaceRegistryFixture}=createRequire(import.meta.url)("../../src/workspace-registry/fixtures/workspace-registry.fixture.ts");
 import {proposalCompletionRecord,proposalCompletionRoute} from "../support/proposal-completion-fixture.mjs";
 
@@ -32,6 +33,21 @@ async function open(page,{missing=false,unavailable=false,historical=false,hando
     }
     if(path==="/api/console/capabilities")return r.fulfill({json:f.capabilities});
     if(path==="/api/workspace-continuity"){await listGate;return fail?r.fulfill({status:503,json:{error:"Synthetic Inventory unavailable"}}):r.fulfill({json:f.continuity});}
+    if(path==="/api/workspace-registry/repository-status"){
+      if(fail)return r.fulfill({status:503,json:{error:"Synthetic registration unavailable"}});
+      const projected_at=new Date().toISOString();
+      if(!native)return r.fulfill({json:{schema_version:1,mode:"not-configured",projected_at}});
+      const names=new URL(req.url()).searchParams.getAll("name");
+      return r.fulfill({json:nativeBind({
+        schema_version:1,mode:"current",projected_at,
+        authority:{kind:"internal-instance-record",instance_id:nativePreparation.canonical_authority.instance_id},
+        record_ids:names.map(name=>`repo:${name}`),
+        records:names.includes(nativeRepoName)?[{
+          record_id:nativePreparation.target.record_id,version:2,record_digest:`sha256:${'d'.repeat(64)}`,
+          phase:"inventory",status:"active",provider_repository:nativePreparation.candidate.active_record.value.provider_repository,
+        }]:[],
+      },'projection_digest')});
+    }
     if(path==="/api/workspace-registry"){
       await listGate;if(fail)return r.fulfill({status:503,json:{error:"Synthetic Registry unavailable"}});
       if(!native)return r.fulfill({json:registry});
@@ -51,10 +67,15 @@ async function open(page,{missing=false,unavailable=false,historical=false,hando
   await page.locator('button[title="Open PROPOSAL"]').click();
   await page.getByRole('row').filter({hasText:record.projection.title}).click();
   await page.locator('[data-proposal-open-hub-action="true"]').click();
-  if(historical)await page.getByRole('dialog',{name:'Proposal Hub',exact:true}).getByRole('button',{name:/Disposition.*Archive/}).click();
-  else await page.locator('[data-proposal-hub-primary-action="true"]').click();
-  const dialog=page.getByRole('dialog',{name:handoff||correction?'Proposal Handoff':'Proposal Disposition',exact:true});
+  if(historical){
+    await page.getByRole('dialog',{name:'Proposal History',exact:true})
+      .getByRole('button',{name:'Back to Hub',exact:true}).click();
+    await page.getByRole('dialog',{name:'Proposal Hub',exact:true})
+      .getByRole('button',{name:/Disposition.*Archive/}).click();
+  }else await page.locator('[data-proposal-hub-primary-action="true"]').click();
+  const dialog=page.getByRole('dialog',{name:handoff?'Proposal Handoff':'Proposal Disposition',exact:true});
   await expect(dialog).toBeVisible();
+  if(!historical&&!handoff&&!correction)await dialog.getByRole('radio',{name:'Accept',exact:true}).click();
   return {dialog,writes,recover:()=>{fail=false;},setUnavailable:value=>{fail=value;},releaseList,record};
 }
 
@@ -96,7 +117,7 @@ test('failed automatic repository checks close the recording gate and recover wi
   await expect(h.dialog.getByText('Incubate in Prototype Studio',{exact:true})).toBeVisible();
   await h.dialog.getByRole('textbox',{name:'Decision notes',exact:true}).fill('Keep exploring this idea.');
   await h.dialog.getByLabel('Route rationale',{exact:true}).fill('Use Studio for the experiment.');
-  const submit=h.dialog.locator('[data-proposal-disposition-primary-action="true"]');
+  const submit=h.dialog.getByRole('button',{name:'Record decision',exact:true});
   await expect(submit).toBeEnabled();h.setUnavailable(true);
   await page.clock.fastForward(16000);
   await expect(h.dialog.getByRole('button',{name:'Refresh repository list',exact:true})).toBeVisible();
@@ -114,7 +135,7 @@ test('Prototype offers Studio incubation without a project repository and sends 
   await expect(dialog).toContainText('A dedicated product repository can wait');
   await dialog.getByRole('textbox',{name:'Decision notes',exact:true}).fill('Explore the idea before deciding on a product repository.');
   await dialog.getByLabel('Route rationale',{exact:true}).fill('Keep source in the existing Studio repository.');
-  const submit=dialog.locator('[data-proposal-disposition-primary-action="true"]');
+  const submit=dialog.getByRole('button',{name:'Record decision',exact:true});
   await expect(submit).toBeEnabled();
   for(const width of [1280,1700]) {
     await page.setViewportSize({width,height:1000});
@@ -150,57 +171,33 @@ for(const unavailable of [false,true])test(`Unavailable Studio blocks recording 
   const h=await open(page,{missing:!unavailable,unavailable});await choosePrototype(h.dialog);
   await h.dialog.getByRole('textbox',{name:'Decision notes',exact:true}).fill('Review this incubation decision.');
   await h.dialog.getByLabel('Route rationale',{exact:true}).fill('Experiment in Studio.');
-  await expect(h.dialog).toContainText('Prototype Studio is not available');
-  await expect(h.dialog.locator('[data-proposal-disposition-primary-action="true"]')).toBeDisabled();
-  if(unavailable){h.recover();await h.dialog.getByRole('button',{name:'Refresh repository list',exact:true}).click();await expect(h.dialog.locator('[data-proposal-disposition-primary-action="true"]')).toBeEnabled();}
+  await expect(h.dialog).toContainText(unavailable ? 'could not be loaded' : 'could not be verified as active');
+  await expect(h.dialog.getByRole('button',{name:'Record decision',exact:true})).toBeDisabled();
+  if(unavailable){h.recover();await h.dialog.getByRole('button',{name:'Refresh repository list',exact:true}).click();await expect(h.dialog.getByRole('button',{name:'Record decision',exact:true})).toBeEnabled();}
   expect(h.writes).toEqual([]);
 });
 
 test('Historical Prototype no-repository decisions remain unchanged and read-only',async({page})=>{
   const {dialog,writes}=await open(page,{historical:true});
   await expect(dialog.getByRole('radiogroup',{name:'Proposal repository requirement',exact:true}).getByRole('radio',{name:'Not Required, confirmed',exact:true})).toBeChecked();
-  await expect(dialog.locator('[data-proposal-disposition-primary-action="true"]')).toBeDisabled();
+  await expect(dialog.getByRole('button',{name:'Record decision',exact:true})).toHaveCount(0);
   expect(writes).toEqual([]);
 });
 
 test('Recorded Studio incubation reaches Handoff without a repository-creation detour',async({page})=>{
   const {dialog,writes}=await open(page,{handoff:true});
-  await expect(dialog.getByRole('heading',{name:'Incubate in Prototype Studio',exact:true})).toBeVisible();
-  await expect(dialog).toContainText('This handoff does not request a separate project repository');
-  await expect(dialog).toContainText('repo://workspace-prototype-studio');
-  await expect(dialog.getByRole('button',{name:'Open Repository Control',exact:true})).toHaveCount(0);
+  const destination=dialog.getByRole('table',{name:'Handoff destination and source'});
+  await expect(destination).toBeVisible();
+  await expect(destination.getByRole('cell',{name:'Prototype Studio',exact:false}).first()).toBeVisible();
+  await expect(dialog.getByRole('button',{name:'Open repository request',exact:true})).toHaveCount(0);
   expect(writes).toEqual([]);
 });
 
-for(const prepared of [false,true])test(`An active accepted no-source Proposal has a version-bound correction (${prepared?'saved Handoff preserved':'no saved Handoff'})`,async({page})=>{
-  const {dialog:handoff,writes,record}=await open(page,{correction:true,prepared});
-  await expect(handoff.getByRole('heading',{name:'Prototype source home missing',exact:true})).toBeVisible();
-  await expect(handoff).toContainText('No source home recorded');
-  await handoff.getByRole('button',{name:'Open source-home decision',exact:true}).click();
-  if(prepared) {
-    const guard=page.getByRole('alertdialog',{name:'Leave Handoff Draft?',exact:true});
-    await expect(guard).toBeVisible();
-    await guard.getByRole('button',{name:'Back to Hub',exact:true}).click();
-  }
-  const dialog=page.getByRole('dialog',{name:'Proposal Disposition',exact:true});
-  await expect(dialog.locator('[data-proposal-disposition-primary-action="true"]')).toBeDisabled();
+test("An invalid active Prototype source cannot reopen the retired correction flow",async({page})=>{
+  const {dialog,writes}=await open(page,{correction:true,prepared:true});
+  await expect(dialog.getByRole('button',{name:'Change source home',exact:true})).toHaveCount(0);
+  await expect(dialog.getByRole('button',{name:'Record decision',exact:true})).toHaveCount(0);
   expect(writes).toEqual([]);
-  await dialog.getByRole('button',{name:'Change source home',exact:true}).click();
-  await expect(dialog.getByText('Source-home change draft',{exact:true})).toBeVisible();
-  await expect(dialog.getByRole('radio',{name:'Prototype Studio',exact:true})).toBeChecked();
-  await expect(dialog.getByRole('textbox',{name:'Decision notes',exact:true})).toHaveValue('Review the source home for this accepted Prototype proposal. Preserve the original decision in History.');
-  await expect(dialog.getByLabel('Route rationale',{exact:true})).toHaveValue('');
-  await expect(dialog.getByRole('radiogroup',{name:'Proposal route target',exact:true}).getByRole('radio').first()).toBeDisabled();
-  await expect(dialog.locator('[data-proposal-disposition-primary-action="true"]')).toBeDisabled();
-  expect(writes).toEqual([]);
-  await dialog.getByRole('textbox',{name:'Decision notes',exact:true}).fill('Use Studio for incubation; keep the original decision in history.');
-  await dialog.getByLabel('Route rationale',{exact:true}).fill('No separate product repository is needed for this experiment.');
-  await dialog.locator('[data-proposal-disposition-primary-action="true"]').click();
-  await expect.poll(()=>writes.length).toBe(1);
-  expect(writes[0].body.source).toMatchObject({recordVersion:record.projection.record_version,status:'accepted'});
-  expect(writes[0].body.payload.route).toMatchObject({repoMode:'existing',repoRef:'repo://workspace-prototype-studio',routeTarget:'Prototype'});
-  expect(writes[0].body.payload.decision.outcome).toBe('accepted');
-  expect(writes[0].body.payload.decision).not.toHaveProperty('sourceHomeCorrection');
 });
 
 test('Studio source verification shows loading until Inventory responds, without claiming absence or enabling submission',async({page})=>{
@@ -208,7 +205,7 @@ test('Studio source verification shows loading until Inventory responds, without
   await choosePrototype(dialog);
   await expect(dialog.getByText('Checking repository list…',{exact:true})).toBeVisible();
   await expect(dialog).not.toContainText('Prototype Studio is not available');
-  await expect(dialog.locator('[data-proposal-disposition-primary-action="true"]')).toBeDisabled();
+  await expect(dialog.getByRole('button',{name:'Record decision',exact:true})).toBeDisabled();
   releaseList();
   await expect(dialog).toContainText("Explore in Studio's existing repository.");
   await expect(dialog.getByText('Checking repository list…',{exact:true})).toHaveCount(0);
@@ -223,9 +220,12 @@ test('Proposal reuse searches current internal Registry repositories and sends t
  await dialog.getByRole('textbox',{name:'Search onboarded repositories',exact:true}).fill('synthetic');
  await dialog.getByRole('button',{name:'Main implementation repository',exact:true}).click();
  await page.getByRole('option',{name:new RegExp(nativeRepoName)}).click();
+ await dialog.getByRole('textbox',{name:'Search onboarded repositories',exact:true}).fill('unmatched-project');
+ await expect(dialog.getByText('No repositories match this search',{exact:true})).toBeVisible();
+ await expect(dialog.getByRole('button',{name:'Main implementation repository',exact:true})).toContainText(nativeRepoName);
  await dialog.getByRole('textbox',{name:'Decision notes',exact:true}).fill('Use this onboarded internal source repository for Delivery.');
  await dialog.getByLabel('Route rationale',{exact:true}).fill('Keep internal source under its current registered identity.');
- await dialog.locator('[data-proposal-disposition-primary-action="true"]').click();
+ await dialog.getByRole('button',{name:'Record decision',exact:true}).click();
  await expect.poll(()=>writes.filter(x=>x.path.includes('/commands')).length).toBe(1);
  const request=writes.find(x=>x.path.includes('/commands'));
  expect(request.body.payload.route.repoOwner).toBe(nativeRepoName);

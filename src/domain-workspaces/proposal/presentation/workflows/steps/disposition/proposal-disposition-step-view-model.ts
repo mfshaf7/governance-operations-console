@@ -73,7 +73,7 @@ export function proposalRegisteredRepoSelectOptions(repositories = proposalRegis
   return [
     { label: "Select repository", value: "" },
     ...repositories.map((repo) => ({
-      label: `${repo.label} / ${repo.owner}`,
+      label: repo.label,
       value: repo.value,
     })),
   ];
@@ -214,14 +214,12 @@ export function proposalDispositionStepProjection({
         : "Complete Required Fields";
   const advisorDraft = decisionDraft.advisorDraft ?? "";
   const advisorPrompt = decisionDraft.advisorPrompt ?? "";
-  const decisionDescription = decisionDraft.sourceHomeCorrection && !dispositionCompleted
-    ? "Record a new source-home decision. The original remains in History."
-    : proposalWorkflowClosed(proposal)
+  const decisionDescription = proposalWorkflowClosed(proposal)
     ? "Read the recorded decision. This Proposal workflow is closed."
     : sourceParkedRevisit
       ? "Choose whether to accept, reject, or keep this proposal parked. Decision notes are required."
       : "Choose the proposal outcome and record the required decision notes.";
-  const decisionTitle = decisionDraft.sourceHomeCorrection && !dispositionCompleted ? "Review source-home change" : dispositionRecorded
+  const decisionTitle = dispositionRecorded
     ? "Receipt Recorded"
     : dispositionReadModelReadOnly
       ? "Disposition Complete"

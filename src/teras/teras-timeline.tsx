@@ -9,6 +9,7 @@ export type TerasTimelineItemProps = TerasDataAttributes & {
   displayTimestamp: ReactNode;
   evidence?: ReactNode;
   label: ReactNode;
+  selection?: { label: string; onSelect: () => void; selected: boolean; controls?: string };
   status: ReactNode;
   timestamp?: string;
   tone: TerasTone;
@@ -25,6 +26,7 @@ export function TerasTimelineItem({
   displayTimestamp,
   evidence,
   label,
+  selection,
   status,
   timestamp,
   tone,
@@ -34,6 +36,8 @@ export function TerasTimelineItem({
     <li
       {...dataAttributes}
       className={styles.terasTimelineItem}
+      data-selectable={selection ? "true" : undefined}
+      data-selected={selection?.selected}
       data-tone={tone}
     >
       <div>
@@ -45,6 +49,16 @@ export function TerasTimelineItem({
         <p>{detail}</p>
         {evidence}
       </section>
+      {selection ? (
+        <button
+          aria-controls={selection.controls}
+          aria-label={selection.label}
+          aria-pressed={selection.selected}
+          className={styles.terasTimelineSelection}
+          onClick={selection.onSelect}
+          type="button"
+        />
+      ) : null}
     </li>
   );
 }

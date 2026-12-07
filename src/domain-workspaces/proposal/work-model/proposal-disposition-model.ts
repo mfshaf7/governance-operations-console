@@ -8,7 +8,7 @@ import type { ProposalWorkflowSourceStampedDraft } from "./proposal-source-proje
 export type ProposalDecisionOutcome = "accepted" | "parked" | "rejected";
 
 export type ProposalDecisionDraft = ProposalWorkflowSourceStampedDraft & {
-  sourceHomeCorrection?: boolean;
+  outcomeChosen?: boolean;
   advisorDraft?: string;
   advisorPrompt?: string;
   notes: string;
@@ -33,13 +33,6 @@ export function proposalStudioSelection(repositories: readonly { label: string; 
   const studio = repositories.find(repo => repo.value === prototypeStudioRepositoryRef);
   return { repoMode: "existing" as const, repoRef: prototypeStudioRepositoryRef,
     repoOwner: studio?.label ?? "" };
-}
-
-export function proposalCanReviewSourceHome(proposal: ProposalWorkspaceScenario, draft: ProposalRouteSelectionDraft) {
-  return proposal.sourceStatus === "accepted" && proposal.projectionState === "current" &&
-    proposal.status !== "done" && proposal.status !== "retired" && proposal.routeTarget === "Prototype" &&
-    proposal.repoGate.mode === "not-required" && draft.routeTarget === "Prototype" && draft.repoMode === "not-required" &&
-    (!draft.sourceRecordVersion || draft.sourceRecordVersion === proposal.recordVersion);
 }
 
 const proposalRouteSelectionTargets = [

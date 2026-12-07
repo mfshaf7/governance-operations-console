@@ -28,12 +28,13 @@ export function ProposalWorkflowProgressPanel({
   const historyActive = steps.some(
     (step) => step.id === "history" && step.current,
   );
+  const recorded = historyActive || steps.every(step => step.stateLabel === "Archive");
 
   return (
     <TerasPanel frame="padded" treatment="rail" tone="info">
       <TerasPanelHeader
         description={description}
-        kicker={historyActive ? "Receipt Archive" : "Current Required Move"}
+        kicker={recorded ? "Recorded steps" : "Workflow steps"}
         statusLabel={statusLabel}
         statusTone={statusTone}
         title={title}

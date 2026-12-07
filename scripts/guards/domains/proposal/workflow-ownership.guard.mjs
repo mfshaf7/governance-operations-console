@@ -102,7 +102,6 @@ export const guard = {
       `${proposalRoot}/presentation/workflows/steps/disposition/proposal-disposition-route-panel.tsx`,
       `${proposalRoot}/presentation/workflows/steps/disposition/proposal-disposition-step.tsx`,
       `${proposalRoot}/presentation/workflows/steps/handoff/proposal-handoff-apply-panel.tsx`,
-      `${proposalRoot}/presentation/workflows/steps/handoff/proposal-handoff-repository-gate-panel.tsx`,
       `${proposalRoot}/presentation/workflows/steps/handoff/proposal-handoff-route-state-panel.tsx`,
       `${proposalRoot}/presentation/workflows/steps/handoff/proposal-handoff-step.tsx`,
       `${proposalRoot}/presentation/workflows/steps/history/proposal-history-step.tsx`,

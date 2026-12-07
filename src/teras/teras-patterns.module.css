@@ -2485,6 +2485,11 @@
   line-height: 1.38;
 }
 
+.recordCellMeta[data-tone="danger"] {
+  color: #ff5058;
+  font-weight: 650;
+}
+
 .recordCellMetaInline {
   margin: 0.18rem 0 0;
   color: var(--muted);
@@ -7520,6 +7525,50 @@
   color: rgba(245, 239, 226, 0.58);
   font-size: 0.62rem;
   line-height: 1.34;
+}
+
+.terasTimelineItem[data-selectable="true"] {
+  position: relative;
+  grid-template-columns: minmax(8rem, 10rem) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.65rem 0.8rem;
+}
+
+.terasTimelineItem[data-selectable="true"] time {
+  font-size: 0.65rem;
+}
+
+.terasTimelineItem[data-selectable="true"] strong {
+  font-size: 0.82rem;
+}
+
+.terasTimelineItem[data-selectable="true"] p {
+  color: rgba(245, 239, 226, 0.72);
+  font-size: 0.75rem;
+}
+
+.terasTimelineItem[data-selectable="true"]:is(:hover, :focus-within) {
+  border-color: rgba(139, 181, 255, 0.36);
+}
+
+.terasTimelineItem[data-selected="true"] {
+  border-color: rgba(139, 181, 255, 0.56);
+  background: linear-gradient(90deg, rgba(139, 181, 255, 0.12), transparent 78%);
+}
+
+.terasTimelineSelection {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.terasTimelineSelection:focus-visible {
+  outline: 2px solid rgba(139, 181, 255, 0.75);
+  outline-offset: -2px;
 }
 
 .terasTimeline {

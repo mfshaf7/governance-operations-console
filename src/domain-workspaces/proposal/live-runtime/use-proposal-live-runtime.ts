@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
-  assertProposalLiveSnapshot,
+  assertProposalOosHistory,
+  assertProposalOosProjection,
   assertProposalOosCommandResult,
   assertProposalOosHandoffApplicationResult,
   assertProposalTargetApplicationResult,
@@ -21,6 +22,7 @@ import type {
   ProposalTargetApplicationResult,
 } from "./proposal-live-types.ts";
 
+import { ProposalUpdateFailure } from "./proposal-update-failure.ts";
 import { useProposalSourceRead } from "./use-proposal-source-read.ts";
 
 function targetApplicationPath(proposalId: string) {
@@ -107,20 +109,40 @@ export function useProposalLiveRuntime(selection: ProposalRegisterSelection = {q
 
   const command = useCallback(
     async (request: ProposalLiveCommandRequest): Promise<ProposalOosCommandResult> => {
-      const response = await fetch(
-        `/api/proposals/${encodeURIComponent(request.proposalId)}/commands`,
-        {
-          body: JSON.stringify(request),
-          headers: { "Content-Type": "application/json" },
-          method: "POST",
-        },
-      );
-      const body: unknown = await response.json().catch(() => null);
-      if (!response.ok) {
-        await refresh();
-        throw proposalClientError(body);
-      }
-      const result = assertProposalOosCommandResult(body);
+      const path = `/api/proposals/${encodeURIComponent(request.proposalId)}`;
+      const checkOriginal = async () => {
+        const record = await readExactProposal(path, request.proposalId, request.source.recordRef);
+        let history = assertProposalOosHistory(record.history);
+        const seen = new Set<string>();
+        for (;;) {
+          if (history.proposal_id !== request.proposalId ||
+            history.record_version !== record.projection.record_version) {
+            throw new Error("The proposal changed while its history was checked. Check again.");
+          }
+          if (history.events.some(event => event.command_id === request.commandId && event.receipt_refs.length > 0)) {
+            await refreshSelected();
+            await refresh();
+            return true;
+          }
+          if (!history.next_cursor) break;
+          if (seen.has(history.next_cursor)) throw new Error("The original update could not be checked in the complete history.");
+          seen.add(history.next_cursor);
+          const query = new URLSearchParams({ cursor: history.next_cursor });
+          const response = await fetch(`${path}/history?${query}`, { cache: "no-store" });
+          if (!response.ok) throw new Error("The original update could not be checked in the complete history.");
+          history = assertProposalOosHistory(await response.json());
+        }
+        if (record.projection.record_version !== request.source.recordVersion) {
+          await refreshSelected();
+          await refresh();
+          throw new ProposalUpdateFailure(
+            "The source has changed. Review the current proposal and compare your original input before sending another update.",
+            "source-changed",
+          );
+        }
+        return false;
+      };
+      const result = await submitProposalUpdate(`${path}/commands`, request, assertProposalOosCommandResult, checkOriginal);
       await refreshSelected();
       await refresh();
       return result;
@@ -129,23 +151,21 @@ export function useProposalLiveRuntime(selection: ProposalRegisterSelection = {q
   );
 
   const applyDeliveryHandoff = useCallback(
-    async (
-      request: ProposalLiveHandoffApplicationRequest,
-    ): Promise<ProposalOosHandoffApplicationResult> => {
-      const response = await fetch(
-        `/api/proposals/${encodeURIComponent(request.proposalId)}/handoff/apply`,
-        {
-          body: JSON.stringify(request),
-          headers: { "Content-Type": "application/json" },
-          method: "POST",
-        },
-      );
-      const body: unknown = await response.json().catch(() => null);
-      if (!response.ok) {
+    async (request: ProposalLiveHandoffApplicationRequest): Promise<ProposalOosHandoffApplicationResult> => {
+      const path = `/api/proposals/${encodeURIComponent(request.proposalId)}`;
+      const checkOriginal = async () => {
+        const { projection } = await readExactProposal(path, request.proposalId, request.source.recordRef);
+        if (projection.route?.target !== "delivery" || projection.handoff.packet_ref !== request.source.handoffPacketRef) {
+          throw new ProposalUpdateFailure("The handoff changed. Review the current proposal before continuing.", "source-changed");
+        }
+        if (projection.handoff.state !== "applied" || !projection.handoff.target_receipt_ref || !projection.handoff.target_record_ref) {
+          return false;
+        }
+        await refreshSelected();
         await refresh();
-        throw proposalClientError(body);
-      }
-      const result = assertProposalOosHandoffApplicationResult(body);
+        return true;
+      };
+      const result = await submitProposalUpdate(`${path}/handoff/apply`, request, assertProposalOosHandoffApplicationResult, checkOriginal);
       await refreshSelected();
       await refresh();
       return result;
@@ -205,7 +225,19 @@ export function useProposalLiveRuntime(selection: ProposalRegisterSelection = {q
           ...current,
           [proposalId]: message,
         }));
-        throw error;
+        if (!recoverable) {
+          throw new ProposalUpdateFailure(message, "rejected");
+        }
+        throw new ProposalUpdateFailure(message, "unconfirmed", async () => {
+          const result = await checkTargetApplication(proposalId);
+          if (!result) throw new Error("The original Prototype handoff could not be checked.");
+          retainTargetApplication(proposalId, result);
+          if (result.status === "succeeded") {
+            await refreshSelected();
+            await refresh();
+          }
+          return result.status === "succeeded";
+        });
       } finally {
         setTargetApplicationPending((current) => ({
           ...current,
@@ -252,4 +284,46 @@ function proposalClientError(value: unknown) {
   return new Error(
     isProposalLiveApiError(value) ? value.error : "Proposal command failed.",
   );
+}
+
+async function readExactProposal(path: string, proposalId: string, recordRef: string) {
+  const response = await fetch(path, { cache: "no-store" });
+  if (!response.ok) throw new Error("The current proposal could not be checked.");
+  const record = await response.json();
+  const projection = assertProposalOosProjection(record.projection);
+  if (projection.proposal_id !== proposalId || projection.record_ref !== recordRef ||
+    projection.projection_state !== "current" || record.summaryOnly) {
+    throw new Error("The owner did not return the current original proposal.");
+  }
+  return { history: record.history as unknown, projection };
+}
+
+async function submitProposalUpdate<T>(
+  path: string,
+  request: ProposalLiveCommandRequest | ProposalLiveHandoffApplicationRequest,
+  verify: (value: unknown) => T,
+  checkOriginal: () => Promise<boolean>,
+) {
+  const unconfirmed = () => new ProposalUpdateFailure(
+    "The owner has not confirmed this update. Check the original request before retrying.", "unconfirmed", checkOriginal,
+  );
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      body: JSON.stringify(request),
+      headers: { "Content-Type": "application/json" },
+      method: "POST",
+    });
+  } catch {
+    throw unconfirmed();
+  }
+  const value: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (!isProposalLiveApiError(value) || response.status >= 500 || [408, 429].includes(response.status)) {
+      throw unconfirmed();
+    }
+    const changed = /version_stale|application_stale|source_stale|handoff_source_changed/.test(value.code);
+    throw new ProposalUpdateFailure(value.error, changed ? "source-changed" : "rejected");
+  }
+  try { return verify(value); } catch { throw unconfirmed(); }
 }

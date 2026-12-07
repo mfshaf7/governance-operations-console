@@ -109,7 +109,7 @@ async function setup(page,{empty=false,lifecycle="unavailable",posture="active",
  else if(internalRegistration==='unavailable')await expect(page.getByRole('button',{name:'Retry loading repositories',exact:true})).toBeVisible();
  else if(!empty)await expect(page.getByRole("row").filter({hasText:"synthetic-source"})).toBeVisible({timeout:60000});
  await expect(page.getByRole("radio",{name:/^Requests/})).toBeVisible();
- return {...f,writes};
+ return {...f,writes,resolution};
 }
 
 test("Repository keeps the shared two-panel overview and its register/selected layout at supported widths",async({page})=>{
@@ -261,18 +261,46 @@ test("Repository filters, details and posture inspection use the same selected o
  await page.keyboard.press("Escape");await expect(details).toBeVisible();expect(writes).toEqual([]);
 });
 
-test("Proposal handoff navigation opens the exact canonical repository gate in its dialog",async({page})=>{
- const {writes}=await setup(page);
+test("Proposal returns to the same handoff only after exact repository confirmation",async({page})=>{
+ const {writes,gate:source,resolution}=await setup(page);
  await page.getByRole("dialog",{name:"Repository Control",exact:true}).getByRole("button",{name:"Close modal",exact:true}).click();
  await page.locator('button[title="Open PROPOSAL"]').click();
  await page.getByRole("row").filter({hasText:"Synthetic pending repository gate"}).click();
  await page.locator('[data-proposal-open-hub-action="true"]').click();
  await page.locator('[data-proposal-hub-primary-action="true"]').click();
- await page.getByRole("dialog",{name:"Proposal Handoff",exact:true}).getByRole("button",{name:"Open Repository Control",exact:true}).click();
+ await page.getByRole("dialog",{name:"Proposal Handoff",exact:true}).getByRole("button",{name:"Open repository request",exact:true}).click();
  const gate=page.getByRole("dialog",{name:"Repository request",exact:true});
  await expect(gate.getByRole("heading",{name:"Synthetic pending repository gate",exact:true})).toBeVisible();
  await gate.getByText("Technical details",{exact:true}).click();
- await expect(gate).toContainText("idea-851 / version-17");expect(writes).toEqual([]);
+ await expect(gate).toContainText("idea-851 / version-17");
+ await expect(gate.getByRole("button",{name:"Return to Handoff",exact:true})).toHaveCount(0);
+ let confirmations=0;
+ await page.route("**/api/proposals/idea-851/repository-resolution", async route=>{
+  const intent=route.request().postDataJSON();
+  expect(intent.proposalId).toBe("idea-851");
+  expect(intent.recordVersion).toBe("version-17");
+  confirmations++;
+  const at="2026-06-21T09:00:00Z";
+  const proof={...resolution,source_version:"version-17",notes:intent.notes};
+  const event={event_id:"proposal-event:idea-851:owner-confirmed",event_type:"repository-gate-resolved",occurred_at:at,
+    actor:{id:"operator:repository-test",kind:"operator"},command_id:proof.resolution_id,receipt_refs:[proof.receipt_ref],
+    proposal_id:"idea-851",record_version:"version-18",schema_version:1,status_after:"accepted",status_before:"accepted",
+    summary:intent.notes,repository_resolution:proof};
+  Object.assign(source.projection,{record_version:"version-18",repository_resolution:proof,repository_resolution_history_pending:false});
+  Object.assign(source.projection.route.source_custody,{repository_gate_state:"resolved",owner:proof.resolved_owner,source_ref:proof.resolved_repo_ref});
+  Object.assign(source.history,{record_version:"version-18",events:[...source.history.events,event]});
+  await route.fulfill({json:{schema_version:1,command_id:proof.resolution_id,event,history:source.history,projection:source.projection,replayed:false,
+    receipt:{owner:"operator-orchestration-service",receipt_ref:proof.receipt_ref,recorded_at:at,record_ref:source.projection.record_ref,record_version:"version-18"}}});
+ });
+ await gate.getByRole("textbox",{name:"Repository resolution notes",exact:true}).fill("This verified repository fulfils this request.");
+ await gate.getByRole("button",{name:"Confirm repository",exact:true}).click();
+ await gate.getByRole("button",{name:"Return to Handoff",exact:true}).click();
+ const handoff=page.getByRole("dialog",{name:"Proposal Handoff",exact:true});
+ await expect(handoff).toContainText("Synthetic pending repository gate");
+ await expect(handoff).toContainText(resolution.resolved_repo_ref);
+ await expect(handoff.getByRole("button",{name:"Open repository request",exact:true})).toHaveCount(0);
+ expect(confirmations).toBe(1);
+ expect(writes).toEqual([]);
 });
 
 test("retired Repository details preserve read-only inspection and offer only the restore boundary",async({page})=>{

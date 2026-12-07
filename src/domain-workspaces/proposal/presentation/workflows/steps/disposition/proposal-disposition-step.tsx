@@ -3,16 +3,15 @@
 import { proposalWorkflowTextLimit } from "../../../../work-model/proposal-text-limits.ts";
 
 import { useProposalExistingRepositories } from "../../../../../operation-integrations/use-proposal-existing-repositories.ts";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, type FormEvent } from "react";
 import { useDraftAdvisor, advisorWorkContext } from "@/agent-console";
 
 import {
   TerasAdvisorPanel,
   TerasActionButton,
-  TerasContentTray,
   TerasContentFrame,
   TerasEmptyState,
-  TerasPanelStack,
+  TerasContentRegion,
   TerasSubjectHero,
   TerasZone,
   TerasZoneLayout,
@@ -23,7 +22,6 @@ import {
   proposalRouteSelectionSupportsRepository,
   proposalStudioSelection,
   proposalUsesPrototypeStudio,
-  proposalCanReviewSourceHome,
   type ProposalRepositoryChoice,
   type ProposalDecisionDraft,
   type ProposalDecisionOutcome,
@@ -45,7 +43,7 @@ import {
 
 export function ProposalDispositionStep({
   decisionDraft,
-  onApplyDraft,
+  onReadinessChange,
   onChangeDecisionDraft,
   onChangeRouteSelectionDraft,
   onOpenDetails,
@@ -56,7 +54,7 @@ export function ProposalDispositionStep({
   routeSelectionDraft,
 }: {
   decisionDraft: ProposalDecisionDraft;
-  onApplyDraft: () => void;
+  onReadinessChange: (ready: boolean) => void;
   onChangeDecisionDraft: (draft: ProposalDecisionDraft) => void;
   onChangeRouteSelectionDraft: (draft: ProposalRouteSelectionDraft) => void;
   onOpenDetails: () => void;
@@ -66,14 +64,13 @@ export function ProposalDispositionStep({
   readOnly?: boolean;
   routeSelectionDraft: ProposalRouteSelectionDraft;
 }) {
-  const repositories = useProposalExistingRepositories();
+  const repositories = useProposalExistingRepositories(routeSelectionDraft.repoMode === "existing" ? routeSelectionDraft.repoRef : "");
   const decisionDraftRef = useRef(decisionDraft);
   const routeDraftRef = useRef(routeSelectionDraft);
   decisionDraftRef.current = decisionDraft;
   routeDraftRef.current = routeSelectionDraft;
   const {
-    accepting,
-    actionLabel,
+    accepting: acceptingOutcome,
     advisorPrompt,
     advisorStatusLabel,
     advisorStatusTitle,
@@ -96,22 +93,25 @@ export function ProposalDispositionStep({
     readOnly,
     routeSelectionDraft,
   });
+  const outcomeChosen = Boolean(decisionDraft.outcomeChosen || decisionDraft.appliedAt ||
+    routeSelectionDraft.appliedAt);
+  const accepting = acceptingOutcome && outcomeChosen;
   const canApply = draftCanApply && (!accepting || routeSelectionDraft.repoMode !== "existing" ||
-    (repositories.ready && repositories.options.some(repo => repo.value === routeSelectionDraft.repoRef)));
+    repositories.selectedReady);
+  useEffect(() => {
+    onReadinessChange(outcomeChosen && canApply);
+    return () => onReadinessChange(false);
+  }, [canApply, onReadinessChange, outcomeChosen]);
   useEffect(() => {
     const current = routeDraftRef.current;
-    if (dispositionCompleted || !accepting || !repositories.ready ||
+    if (dispositionCompleted || !accepting || !repositories.selectedReady ||
         !proposalUsesPrototypeStudio(current) || current.repoOwner) return;
     const selected = proposalStudioSelection(repositories.options);
     if (!selected.repoOwner) return;
     const next = { ...current, ...selected };
     routeDraftRef.current = next;
     onChangeRouteSelectionDraft(next);
-  }, [accepting, dispositionCompleted, repositories.ready, repositories.options, onChangeRouteSelectionDraft]);
-  const [advisorCollapsed, setAdvisorCollapsed] = useState(true);
-  const decisionPanelCollapsed = !advisorCollapsed;
-  const toggleAdvisorCollapsed = () =>
-    setAdvisorCollapsed((current) => !current);
+  }, [accepting, dispositionCompleted, repositories.selectedReady, repositories.options, onChangeRouteSelectionDraft]);
 
   function updateDecisionDraft(patch: Partial<ProposalDecisionDraft>) {
     if (dispositionCompleted) {
@@ -136,11 +136,11 @@ export function ProposalDispositionStep({
   }
 
   function selectOutcome(outcome: ProposalDecisionOutcome) {
-    if (dispositionCompleted || decisionDraft.sourceHomeCorrection) {
+    if (dispositionCompleted) {
       return;
     }
 
-    updateDecisionDraft({ outcome });
+    updateDecisionDraft({ outcome, outcomeChosen: true });
 
     if (outcome === "accepted") {
       const routeTarget =
@@ -182,7 +182,6 @@ export function ProposalDispositionStep({
   }
 
   function selectRouteTarget(routeTarget: ProposalRouteSelectionTarget) {
-    if (decisionDraft.sourceHomeCorrection) return;
     if (routeTarget === "Prototype" && (routeSelectionDraft.repoMode === "not-required" ||
         (routeSelectionDraft.repoMode === "existing" && !routeSelectionDraft.repoRef))) {
       updateRouteSelectionDraft({ routeTarget, ...proposalStudioSelection(repositories.ready ? repositories.options : []) });
@@ -251,18 +250,6 @@ export function ProposalDispositionStep({
       repoOwner: repo?.label ?? "",
       repoRef: repo?.value ?? "",
     });
-  }
-
-  function startSourceHomeCorrection() {
-    if (!dispositionCompleted || !proposalCanReviewSourceHome(proposal, routeDraftRef.current)) return;
-    // New local decision, submitted later through the unchanged version-bound
-    // Disposition command. Canonical receipts and source history remain intact.
-    onChangeDecisionDraft({ ...decisionDraftRef.current, appliedAt: undefined,
-      appliedReceiptId: undefined,
-      notes: "Review the source home for this accepted Prototype proposal. Preserve the original decision in History.",
-      sourceHomeCorrection: true, outcome: "accepted" });
-    onChangeRouteSelectionDraft({ ...routeDraftRef.current, appliedAt: undefined,
-      appliedReceiptId: undefined, rationale: "", ...proposalStudioSelection(repositories.ready ? repositories.options : []) });
   }
 
   const advisor = useDraftAdvisor({
@@ -336,14 +323,23 @@ export function ProposalDispositionStep({
               title: proposal.title,
             }}
           />
-          {dispositionCompleted && proposalCanReviewSourceHome(proposal, routeSelectionDraft) ? <TerasContentTray
-            kicker="Prototype source home missing"
-            description="This accepted decision has no source home. Review a new source-home decision; the original remains in History and nothing changes until you record the new decision."
-            actions={<TerasActionButton onClick={startSourceHomeCorrection}>Change source home</TerasActionButton>} /> : null}
-          {decisionDraft.sourceHomeCorrection && !dispositionCompleted ? <TerasContentTray
-            kicker="Source-home change draft"
-            description="Review the source home and explain your choice. The accepted Prototype outcome stays the same; the original decision remains in History. Nothing is recorded until submission." /> : null}
-          <ProposalDispositionRoutePanel
+          <TerasContentRegion fill scroll gap="normal">
+            {proposalWorkflowClosed(proposal) && !decisionDraft.appliedAt ? (
+              <TerasEmptyState>No decision notes were recorded for this completed proposal.</TerasEmptyState>
+            ) : (
+              <ProposalDispositionDecisionPanel
+                decisionDraft={decisionDraft}
+                description={decisionDescription}
+                decisionTitle={decisionTitle}
+                dispositionCompleted={dispositionCompleted}
+                dispositionTone={dispositionTone}
+                onNotesChange={(notes) => updateDecisionDraft({ notes })}
+                onSelectOutcome={selectOutcome}
+                outcomeChosen={outcomeChosen}
+                statusLabel={statusLabel}
+              />
+            )}
+          {outcomeChosen && (accepting || dispositionCompleted) ? <ProposalDispositionRoutePanel
             accepting={accepting}
             historicalRouteMissing={proposalWorkflowClosed(proposal) && !routeSelectionDraft.appliedAt}
             decisionDraft={decisionDraft}
@@ -360,39 +356,18 @@ export function ProposalDispositionStep({
             repositorySearch={repositories.search}
             repositoriesCurrent={repositories.ready}
             repositoriesLoading={repositories.loading}
+            selectedRepositoryReady={repositories.selectedReady}
+            selectedRepositoryLoading={repositories.selectedLoading}
+            selectedRepositoryError={repositories.selectedError}
             onRefreshRepositories={() => { void repositories.refresh().catch(() => undefined); }}
-          />
+          /> : null}
+          </TerasContentRegion>
         </TerasZone>
 
         <TerasZone fit="fill">
-          <TerasPanelStack fill={decisionPanelCollapsed ? "last" : "first"}>
-            {proposalWorkflowClosed(proposal) && !decisionDraft.appliedAt ? (
-              <TerasEmptyState>
-                No decision notes were recorded for this completed proposal.
-              </TerasEmptyState>
-            ) : (
-              <ProposalDispositionDecisionPanel
-              actionLabel={actionLabel}
-              canApply={canApply}
-              collapsed={decisionPanelCollapsed}
-              decisionDraft={decisionDraft}
-              description={decisionDescription}
-              decisionTitle={decisionTitle}
-              dispositionCompleted={dispositionCompleted}
-              dispositionTone={dispositionTone}
-              onApplyDraft={() => { if (canApply) onApplyDraft(); }}
-              onNotesChange={(notes) => updateDecisionDraft({ notes })}
-              onSelectOutcome={selectOutcome}
-              onToggleCollapsed={toggleAdvisorCollapsed}
-              statusLabel={statusLabel}
-              />
-            )}
-
             <TerasAdvisorPanel
-              collapsed={advisorCollapsed}
               density="compact"
               fill
-              onToggleCollapsed={toggleAdvisorCollapsed}
               profileLabel="Proposal Disposition Advisor"
               draftControls={advisor.panelControls}
               prompt={{
@@ -401,7 +376,7 @@ export function ProposalDispositionStep({
                 onChange: (value) =>
                   updateDecisionDraft({ advisorPrompt: value }),
                 onSubmit: runAdvisor,
-                placeholder: "Ask the advisor to challenge outcome or route...",
+                placeholder: "Ask for help weighing the decision or choosing a route.",
                 readOnly: dispositionCompleted,
                 rows: 3,
                 value: advisorPrompt,
@@ -411,7 +386,6 @@ export function ProposalDispositionStep({
               statusTone={advisorStatusTone}
               transcript={advisorTranscript}
             />
-          </TerasPanelStack>
         </TerasZone>
       </TerasZoneLayout>
     </TerasContentFrame>

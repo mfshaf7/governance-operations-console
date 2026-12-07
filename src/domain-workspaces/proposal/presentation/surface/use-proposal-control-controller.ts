@@ -1,7 +1,7 @@
 "use client";
 import { useWorkspaceViewState } from "../../../../console-integration/registers/workspace-view-state.ts";
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import type { ConsoleSurfaceEntryIntent } from "../../../../console-architecture.ts";
 import {
@@ -26,7 +26,10 @@ import {
   projectProposalLiveRecords,
   proposalLiveWorkspaceStatus,
 } from "../../live-runtime/proposal-live-projection.ts";
+import { useProposalCaptureRecovery } from "../../local-runtime/use-proposal-capture-recovery.ts";
+import type { ConfirmedProposalHandoff } from "../../live-runtime/proposal-live-types.ts";
 import { useProposalLiveRuntime } from "../../live-runtime/use-proposal-live-runtime.ts";
+import { proposalHandoffDraftFromProposal } from "../../work-model/proposal-handoff-model.ts";
 import type { ProposalWorkflowApplyPayload } from "../../work-model/proposal-workflow-command-model.ts";
 import type { ProposalWorkflowSourceSnapshot } from "../../work-model/proposal-source-projection-model.ts";
 import {
@@ -55,8 +58,10 @@ import type { ProposalControlController } from "./proposal-control-types.ts";
 
 export function useProposalControlController({
   entryIntent = null,
+  returningHandoffNotes,
 }: {
   entryIntent?: ConsoleSurfaceEntryIntent | null;
+  returningHandoffNotes?: string;
 } = {}): ProposalControlController {
   const [selectedProposalId, setSelectedProposalId] = useWorkspaceViewState('proposal:selectedProposalId',
     proposalWorkspaceReadModel.proposals[1]?.id ??
@@ -69,6 +74,7 @@ export function useProposalControlController({
   const [proposalStatusFilter, setProposalStatusFilter] =
     useWorkspaceViewState<ProposalStatusFilter>('proposal:proposalStatusFilter', "all");
   const [hubProposalId, setHubProposalId] = useState<string | null>(null);
+  const [hubInitialStep, setHubInitialStep] = useState<"hub" | "history" | "handoff">("hub");
   const [inspectedProposalId, setInspectedProposalId] = useState<string | null>(
     null,
   );
@@ -152,12 +158,24 @@ export function useProposalControlController({
   const [capturePending, setCapturePending] = useState(false);
   const [captureCanRetry, setCaptureCanRetry] = useState(false);
   const [captureOutcomeUnknown, setCaptureOutcomeUnknown] = useState(false);
-  const [captureResult, setCaptureResult] = useState<string | null>(null);
+  const [captureResult, setCaptureResult] = useState<{ id: string; title: string } | null>(null);
   const [captureError, setCaptureError] = useState<string | null>(null);
   const [captureRequestId, setCaptureRequestId] = useState(
     createProposalCaptureRequestId,
   );
   const [captureTitle, setCaptureTitle] = useState("");
+  const captureRunning = useRef(false);
+  const {initialRequest, ready: captureRecoveryReady, failure: captureRecoveryFailure, retain, clear} =
+    useProposalCaptureRecovery(liveSnapshot?.mode === "live");
+
+  useEffect(() => {
+    if (!initialRequest) return;
+    setCaptureRequestId(initialRequest.requestId);
+    setCaptureTitle(initialRequest.title);
+    setCaptureContext(initialRequest.body);
+    setCaptureOutcomeUnknown(true);
+    setCaptureOpen(true);
+  }, [initialRequest]);
 
 
   const {
@@ -318,9 +336,8 @@ export function useProposalControlController({
   const selectedProposal = useMemo(
     () =>
       proposals.find((proposal) => proposal.id === selectedProposalId) ??
-      proposals[0] ??
-      null,
-    [proposals, selectedProposalId],
+      (entryIntent?.subjectRef === selectedProposalId ? null : proposals[0] ?? null),
+    [entryIntent, proposals, selectedProposalId],
   );
   const proposalStatusOptions = useMemo(
     () => previewMode ? proposalStatusFilterOptions(proposals) : [
@@ -350,10 +367,19 @@ export function useProposalControlController({
         : null,
     [hubProposalId, proposals],
   );
+  const currentHandoff = liveSnapshot?.status === "current" ? liveSnapshot.records.find(record =>
+    !record.summaryOnly && record.projection.proposal_id === hubProposalId &&
+    record.projection.projection_state === "current")?.projection : undefined;
+  const handoff = currentHandoff?.handoff;
+  const confirmedHandoff: ConfirmedProposalHandoff | null = currentHandoff?.route &&
+    handoff?.state === "applied" && handoff.target_record_ref && handoff.target_receipt_ref && handoff.packet_ref
+    ? { target: currentHandoff.route.target, recordRef: handoff.target_record_ref,
+        receiptRef: handoff.target_receipt_ref, packetRef: handoff.packet_ref }
+    : null;
   const canSubmitCapture =
     (previewMode
       ? runtimeCapabilities.canSubmit
-      : liveSnapshot?.status === "current") &&
+      : liveSnapshot?.status === "current" && captureRecoveryReady) &&
     captureTitle.trim().length > 0 &&
     captureContext.trim().length > 0;
   const selectedProposalHubProjection = selectedProposal
@@ -377,52 +403,77 @@ export function useProposalControlController({
     setProposalSearch("");
     setProposalStatusFilter("all");
     setSelectedProposalId(entryIntent.subjectRef);
+    if (entryIntent.requiredMoveRef === "proposal.return-to-handoff") {
+      setHubInitialStep("handoff");
+      setHubProposalId(entryIntent.subjectRef);
+    }
   }, [entryIntent]);
 
+  const restoredHandoff = useRef<ConsoleSurfaceEntryIntent | null>(null);
+  useEffect(() => {
+    if (!entryIntent || entryIntent.requiredMoveRef !== "proposal.return-to-handoff" ||
+      restoredHandoff.current === entryIntent || returningHandoffNotes === undefined ||
+      !hubProposal || hubProposal.id !== entryIntent.subjectRef) return;
+    const route = routeSelectionDrafts[hubProposal.id];
+    const resolution = effectiveRepositoryGateResolutions[hubProposal.id];
+    const existing = handoffDrafts[hubProposal.id];
+    if (hubProposal.projectionState !== "current" || route?.repoMode !== "new" || !resolution || existing?.appliedAt) return;
+    restoredHandoff.current = entryIntent;
+    saveHandoffDraft({
+      ...proposalHandoffDraftFromProposal(hubProposal, route, null, resolution),
+      notes: returningHandoffNotes,
+    }, hubProposal);
+  }, [entryIntent, returningHandoffNotes, hubProposal, routeSelectionDrafts,
+    effectiveRepositoryGateResolutions, handoffDrafts, saveHandoffDraft]);
+
   async function submitCapturedProposal() {
-    if (!canSubmitCapture || capturePending) {
-      return;
-    }
+    if (!canSubmitCapture || captureRunning.current) return;
+
+    const request = { body: captureContext.trim(), requestId: captureRequestId, title: captureTitle.trim() };
+    captureRunning.current = true;
     setCapturePending(true);
     setCaptureError(null);
     try {
-    let recoveredCaptureId:string|null=null;
-    if(captureOutcomeUnknown && !captureCanRetry){
-      const result=await proposalLiveRuntime.checkCapture({body:captureContext.trim(),requestId:captureRequestId,title:captureTitle.trim()});
-      recoveredCaptureId=result.proposalId;
-      if(result.status==="not-found"){
-        setCaptureCanRetry(true);setCaptureError("No saved proposal was found for this capture. You can retry the original request with the same details and identity.");return;
+      let recoveredCaptureId: string | null = null;
+      if (captureOutcomeUnknown && !captureCanRetry) {
+        const result = await proposalLiveRuntime.checkCapture(request);
+        recoveredCaptureId = result.proposalId;
+        if (result.status === "not-found") {
+          setCaptureCanRetry(true);
+          setCaptureError("No saved proposal was found for this capture. You can retry with the same details.");
+          return;
+        }
       }
-    }
-    setCaptureCanRetry(false);
-    const capturedProposalId = recoveredCaptureId ?? (previewMode
-      ? (
-          await submitProposalCaptureCommand({
-            bodyPreview: captureContext.trim(),
-            captureRequestId,
-            title: captureTitle.trim(),
-          })
-        ).record.id
-      : await proposalLiveRuntime.capture({
-          body: captureContext.trim(),
-          requestId: captureRequestId,
-          title: captureTitle.trim(),
-        }));
-
-    if (!capturedProposalId) {
-      setCaptureError("The result is still unconfirmed. Check the backlog or check this result again. No additional proposal was sent.");return;
-    }
-    setCaptureOutcomeUnknown(false);setCaptureResult("Proposal created. Open its Hub to review the idea and choose its next step.");
-    setProposalIngressFilter("all");setProposalStatusFilter("all");setProposalSearch("");
-    setSelectedProposalId(capturedProposalId);
-    setCaptureContext("");
-    setCaptureRequestId(createProposalCaptureRequestId());
-    setCaptureTitle("");
-    setCaptureOpen(false);
+      setCaptureCanRetry(false);
+      let capturedProposalId = recoveredCaptureId;
+      if (!capturedProposalId) {
+        if (!previewMode) retain(request);
+        capturedProposalId = previewMode
+          ? (await submitProposalCaptureCommand({
+              bodyPreview: request.body, captureRequestId: request.requestId, title: request.title,
+            })).record.id
+          : await proposalLiveRuntime.capture(request);
+      }
+      if (!previewMode) clear(request.requestId);
+      setCaptureOutcomeUnknown(false);
+      setCaptureResult({ id: capturedProposalId, title: request.title });
+      setProposalIngressFilter("all");
+      setProposalStatusFilter("all");
+      setProposalSearch("");
+      setSelectedProposalId(capturedProposalId);
+      setCaptureContext("");
+      setCaptureRequestId(createProposalCaptureRequestId());
+      setCaptureTitle("");
+      setCaptureOpen(false);
     } catch (error) {
-      setCaptureOutcomeUnknown(captureOutcomeUnknown || Boolean(error && typeof error === "object" && "outcomeUnknown" in error && error.outcomeUnknown));
+      const interrupted = Boolean(error && typeof error === "object" && "outcomeUnknown" in error && error.outcomeUnknown);
+      if (!previewMode && !captureOutcomeUnknown && !interrupted && captureRecoveryReady) clear(request.requestId);
+      setCaptureOutcomeUnknown(captureOutcomeUnknown || interrupted);
       setCaptureError(error instanceof Error ? error.message : "Proposal capture was not confirmed. Your draft is retained.");
-    } finally { setCapturePending(false); }
+    } finally {
+      captureRunning.current = false;
+      setCapturePending(false);
+    }
   }
 
   function inspectProposal(proposal: ProposalWorkspaceScenario) {
@@ -430,13 +481,23 @@ export function useProposalControlController({
     setInspectedProposalId(proposal.id);
   }
 
+  const inspectedRecord = liveSnapshot?.records.find(row => row.projection.proposal_id === inspectedProposalId);
+  const draftState = capturePending ? "pending" : (
+    (!captureOutcomeUnknown && (captureTitle.trim() || captureContext.trim())) ||
+    Object.values(localTriageDrafts).some(draft => !draft.appliedAt && draft.summary.trim()) ||
+    Object.values(localDecisionDrafts).some(draft => !draft.appliedAt && draft.savedAt) ||
+    Object.values(localRouteSelectionDrafts).some(draft => !draft.appliedAt && draft.savedAt) ||
+    Object.values(localHandoffDrafts).some(draft => !draft.appliedAt && draft.notes.trim())
+  ) ? "edited" : "clean";
+
   return {
+    draftState,
     capture: {
       previewMode,
       pending: capturePending,
       outcomeUnknown: captureOutcomeUnknown,
       canRetry: captureCanRetry,
-      error: captureError,
+      error: captureError ?? captureRecoveryFailure,
       available: previewMode || liveSnapshot?.status === "current",
       canSubmit: canSubmitCapture,
       close: () => { if (!capturePending) setCaptureOpen(false); },
@@ -447,16 +508,29 @@ export function useProposalControlController({
       openModal: () => setCaptureOpen(true),
       submit: submitCapturedProposal,
       title: captureTitle,
+      result: captureResult,
+      dismissResult: () => setCaptureResult(null),
+      openResultHub: () => {
+        if (!captureResult) return;
+        setHubInitialStep("hub");
+        setHubProposalId(captureResult.id);
+        setCaptureResult(null);
+      },
     },
     source: { loading: liveSnapshot === null, error: liveSnapshot?.error ?? null,
       page: liveSnapshot?.page ?? null, pagePending: proposalLiveRuntime.pagePending, pageError: proposalLiveRuntime.pageError,
+      pageRecovery: proposalLiveRuntime.pageRecovery,
       hasPrevious:proposalLiveRuntime.hasPrevious,onNext:proposalLiveRuntime.loadMore,onPrevious:proposalLiveRuntime.previousPage,
       pageOffset:proposalLiveRuntime.pageOffset,pageNumber:proposalLiveRuntime.pageNumber,
-      onRefresh:()=>void proposalLiveRuntime.refresh(true),result:captureResult },
+      onRefresh:()=>void proposalLiveRuntime.refresh(true) },
     details: {
       close: () => setInspectedProposalId(null),
       inspect: inspectProposal,
       proposal: inspectedProposal,
+      open: inspectedProposalId !== null,
+      loading: !previewMode && inspectedProposalId !== null && (!inspectedRecord || inspectedRecord.summaryOnly === true),
+      error: inspectedProposalId === null ? null : proposalLiveRuntime.detailError,
+      onRetry: () => void proposalLiveRuntime.refreshSelected(),
     },
     filters: {
       ingress: proposalIngressFilter,
@@ -468,8 +542,13 @@ export function useProposalControlController({
       statusOptions: proposalStatusOptions,
     },
     hub: {
-      previewMode, sourceLoading: !previewMode && Boolean(liveSnapshot?.records.find(record=>record.projection.proposal_id===hubProposalId)?.summaryOnly),
-      sourceError:proposalLiveRuntime.detailError,onRetrySource:()=>void proposalLiveRuntime.refreshSelected(),
+      initialStep: hubInitialStep,
+      confirmedHandoff,
+      previewMode,
+      sourceLoading: Boolean(hubProposalId && !previewMode &&
+        (!hubProposal || liveSnapshot?.records.find(record => record.projection.proposal_id === hubProposalId)?.summaryOnly)),
+      sourceError: hubProposalId ? proposalLiveRuntime.detailError ?? liveSnapshot?.error ?? null : null,
+      onRetrySource: () => void proposalLiveRuntime.refresh().then(() => proposalLiveRuntime.refreshSelected()),
       sourceHistory:liveSnapshot?.records.find(record=>record.projection.proposal_id===hubProposalId)?.history ?? null,
       historyPending:proposalLiveRuntime.historyPending,historyError:proposalLiveRuntime.historyError,onLoadHistory:proposalLiveRuntime.loadHistory,
       close: () => setHubProposalId(null),
@@ -510,8 +589,9 @@ export function useProposalControlController({
         hubProposal && saveRouteSelectionDraft(draft, hubProposal),
       onChangeTriageDraft: (draft) =>
         hubProposal && saveTriageDraft(draft, hubProposal),
-      openSelected: () => {
+      openSelected: (step = "hub") => {
         if (selectedProposal) {
+          setHubInitialStep(step);
           setHubProposalId(selectedProposal.id);
         }
       },

@@ -1,11 +1,12 @@
 "use client";
-import {readRegisterWindow} from '../../../console-integration/registers/read-register-window.ts';
+import {readRegisterWindow, RegisterWindowPositionError} from '../../../console-integration/registers/read-register-window.ts';
 import {useRegisterPageSize} from '../../../console-integration/registers/use-register-page-size.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { assertProposalLiveSnapshot, assertProposalOosHistory, assertProposalOosProjection, isProposalLiveApiError } from "./proposal-live-contract.ts";
 import type { ProposalLiveRecord, ProposalLiveSnapshot, ProposalRegisterSelection } from "./proposal-live-types.ts";
 
 const proposalPollIntervalMs = 15_000;
+type PageRecovery = "next" | "previous" | "refresh";
 
 function message(value: unknown) { return isProposalLiveApiError(value) ? value.error : value instanceof Error ? value.message : "Proposal source is unavailable."; }
 function eventIdentity(value: unknown): string {
@@ -32,24 +33,35 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
   const [pageOffset, setPageOffset] = useState(0);
   const [pagePending, setPagePending] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
+  const [pageRecovery, setPageRecovery] = useState<PageRecovery>("refresh");
   const [historyPending, setHistoryPending] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const filterKey=JSON.stringify(selection),key=JSON.stringify([filterKey,pageSize]), keyRef = useRef(key), selectionRef = useRef(selection), sequence = useRef(0), detailSequence = useRef(0);
   const snapshotRef = useRef(snapshot), detailsRef = useRef(details), mounted = useRef(true);
   const reading = useRef<{key:string;promise:Promise<ProposalLiveSnapshot>} | null>(null);
+  const pageRead = useRef<AbortController | null>(null);
+  const pageErrorRef = useRef(pageError);
   keyRef.current = key; selectionRef.current = selection; snapshotRef.current = snapshot; detailsRef.current = details;
+  pageErrorRef.current = pageError;
 
   const readPage = useCallback(async (cursor: string | null = null) => {
     const q=selectionRef.current;let metadata:ProposalLiveSnapshot|null=null;
-    const window=await readRegisterWindow({cursor,pageSize,scope:JSON.stringify(q),identity:(row:ProposalLiveRecord)=>row.projection.proposal_id,readPage:async nativeCursor=>{
+    const signal = pageRead.current?.signal;
+    const window=await readRegisterWindow({cursor,pageSize,scope:JSON.stringify(q),signal,skipEmptyPages:true,identity:(row:ProposalLiveRecord)=>row.projection.proposal_id,readPage:async nativeCursor=>{
     const params = new URLSearchParams();
     if (q.query) params.set("query", q.query);
     if (q.status !== "all") params.set("status", q.status);
     if (q.ingress !== "all") params.set("ingress", q.ingress);
     if (nativeCursor) params.set("cursor", nativeCursor);
-    const response = await fetch(`/api/proposals${params.size ? `?${params}` : ""}`, {cache:"no-store"});
+    const response = await fetch(`/api/proposals${params.size ? `?${params}` : ""}`, {cache:"no-store", signal});
     const body:unknown = await response.json().catch(()=>null);
-    if (!response.ok) throw Object.assign(new Error(message(body)),{status:response.status});
+    if (!response.ok) {
+      if (isProposalLiveApiError(body) && (body.code === "proposal_register_changed" ||
+        (nativeCursor && body.code === "proposal_register_query_invalid"))) {
+        throw new RegisterWindowPositionError(message(body));
+      }
+      throw Object.assign(new Error(message(body)),{status:response.status});
+    }
     const next = assertProposalLiveSnapshot(body);
     if (next.page && (next.page.selector.query !== q.query.trim().toLowerCase() || next.page.selector.status !== q.status || next.page.selector.ingress !== q.ingress)) throw new Error("Proposal search response belongs to another selection.");
       metadata=next;return {rows:next.records,nextCursor:next.page?.next_cursor??null};
@@ -91,10 +103,12 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
 
   const lastFilter=useRef(filterKey);
   useEffect(() => {
+    const controller = new AbortController();
+    pageRead.current = controller;
     mounted.current = true; cursorRef.current=null;setPreviousPages([]);setPageOffset(0);setSnapshot(null); if(lastFilter.current!==filterKey)setDetails(null);lastFilter.current=filterKey; setDetailError(null); setPageError(null);
     const debounce = window.setTimeout(()=>void refresh(), selection.query ? 350 : 0);
-    const timer = window.setInterval(()=>{if(document.visibilityState === "visible")void refresh();},proposalPollIntervalMs);
-    return ()=>{window.clearTimeout(debounce);window.clearInterval(timer);sequence.current++;detailSequence.current++;};
+    const timer = window.setInterval(()=>{if(document.visibilityState === "visible" && !pageErrorRef.current)void refresh();},proposalPollIntervalMs);
+    return ()=>{controller.abort();window.clearTimeout(debounce);window.clearInterval(timer);sequence.current++;detailSequence.current++;};
   }, [key,refresh]);
   useEffect(()=>()=>{mounted.current=false;},[]);
 
@@ -137,10 +151,11 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
       const next = await readPage(cursor);
       if (mounted.current && boundKey === keyRef.current && token===sequence.current) {
         const previousCursor=cursorRef.current;
-        setPreviousPages(previous=>[...previous,{cursor:previousCursor,offset:pageOffset}]);
-        setPageOffset(pageOffset+(snapshotRef.current?.records.length ?? 0));cursorRef.current=cursor;setSnapshot(next);
+        const visibleCount = snapshotRef.current?.records.length ?? 0;
+        if (visibleCount > 0) setPreviousPages(previous=>[...previous,{cursor:previousCursor,offset:pageOffset}]);
+        setPageOffset(pageOffset+visibleCount);cursorRef.current=cursor;setSnapshot(next);
       }
-    } catch(error) {if(mounted.current && boundKey===keyRef.current && token===sequence.current){clearDeniedSource(error);setPageError(message(error));}}
+    } catch(error) {if(mounted.current && boundKey===keyRef.current && token===sequence.current){clearDeniedSource(error);setPageRecovery(denied(error) || error instanceof RegisterWindowPositionError ? "refresh" : "next");setPageError(message(error));}}
     finally {pageBusyRef.current=false;if(mounted.current)setPagePending(false);}
   }, [readPage,clearDeniedSource,pageOffset]);
 
@@ -150,7 +165,7 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
     const target=previousPages.at(-1)!,boundKey=keyRef.current;
     setPagePending(true);setPageError(null);
     try{const next=await readPage(target.cursor);if(mounted.current && boundKey===keyRef.current && token===sequence.current){cursorRef.current=target.cursor;setPageOffset(target.offset);setPreviousPages(values=>values.slice(0,-1));setSnapshot(next);}}
-    catch(error){if(mounted.current && boundKey===keyRef.current && token===sequence.current){clearDeniedSource(error);setPageError(message(error));}}finally{pageBusyRef.current=false;if(mounted.current)setPagePending(false);}
+    catch(error){if(mounted.current && boundKey===keyRef.current && token===sequence.current){clearDeniedSource(error);setPageRecovery(denied(error) || error instanceof RegisterWindowPositionError ? "refresh" : "previous");setPageError(message(error));}}finally{pageBusyRef.current=false;if(mounted.current)setPagePending(false);}
   },[previousPages,readPage,clearDeniedSource]);
 
   const loadHistory = useCallback(async () => {
@@ -182,5 +197,5 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
     if(!row && currentId===details.projection.proposal_id)return {...snapshot,records:[...snapshot.records,{...details,selectedOnly:true}]};
     return snapshot;
   },[snapshot,details,currentId]);
-  return {snapshot:effectiveSnapshot,refresh,refreshSelected,detailLoading,detailError,loadMore,previousPage,hasPrevious:previousPages.length>0,pageOffset,pageNumber:previousPages.length+1,pagePending,pageError,loadHistory,historyPending,historyError};
+  return {snapshot:effectiveSnapshot,refresh,refreshSelected,detailLoading,detailError,loadMore,previousPage,hasPrevious:previousPages.length>0,pageOffset,pageNumber:previousPages.length+1,pagePending,pageError,pageRecovery,loadHistory,historyPending,historyError};
 }

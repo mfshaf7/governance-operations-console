@@ -31,11 +31,13 @@ export function ProposalControlOverviewPanel({
   workspaceStatus: OperationSurfaceStatusModel;
 }) {
   const status=projectOperationSurfaceStatusModel(workspaceStatus);
+  status.detailPresentation = "compact";
+  status.detailWidth = "compact";
   status.items=status.items.map(item=>({...item,stateLabel:item.stateLabel==="current"?"Online":item.stateLabel==="local"?"Preview":item.stateLabel==="syncing"?"Loading":item.stateLabel}));
   return (
     <TerasRecordControlOverviewGrid>
       <TerasRecordControlSummaryPanel
-        description={paged ? "Counts describe this page of results. Search and filters check the full backlog." : status.items.some(item=>item.stateLabel === "offline") ? "Proposal data is unavailable. Retry the failed read in the register." : workspaceStatus.summary}
+        description={paged ? "Counts cover this page and exclude retired Delivery work." : status.items.some(item=>item.stateLabel === "offline") ? "Proposal data is unavailable. Retry the failed read in the register." : "Overview counts exclude retired Delivery work."}
         kicker={paged ? "Current Page" : "Proposal Summary"}
         metrics={summary}
         statusButtonAttribute="data-proposal-status-button"

@@ -45,9 +45,10 @@ test("proposal applied drafts and history are reconstructed from immutable recei
     receipt.receiptId,
   );
   assert.equal(history.timelineRows[1].timestamp, receipt.recordedAt);
-  assert.match(history.receiptRows[0].detail, /proposal-triage-receipt/);
+  assert.deepEqual(history.timelineRows[1].references, [
+    { label: "Receipt", value: receipt.receiptId },
+  ]);
   assert.equal(history.timelineRows.some((row) => row.timestamp === "Pending"), false);
-  assert.equal(history.receiptRows.some((row) => row.value === "Pending"), false);
 });
 
 test("proposal history does not manufacture events or receipts for future gates", () => {
@@ -62,8 +63,7 @@ test("proposal history does not manufacture events or receipts for future gates"
 
   assert.equal(history.timelineRows.length, 1);
   assert.equal(history.timelineRows[0].label, "Proposal captured");
-  assert.deepEqual(history.receiptRows, []);
-  assert.equal(history.receiptStatusLabel, "empty");
+  assert.deepEqual(history.timelineRows[0].references, []);
 });
 
 test("proposal receipt restoration and history use receipt chronology instead of storage order", () => {
@@ -99,7 +99,7 @@ test("proposal receipt restoration and history use receipt chronology instead of
     "Newest receipt-backed summary.",
   );
   assert.deepEqual(
-    history.receiptRows.map((row) => row.id),
+    history.timelineRows.slice(1).map((row) => row.id),
     [olderReceipt.receiptId, newerReceipt.receiptId],
   );
 });

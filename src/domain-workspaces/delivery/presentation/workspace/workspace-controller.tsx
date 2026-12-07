@@ -165,7 +165,8 @@ function AvailableDeliveryWorkspaceController({
     if (!allowLocalProjection) {
       const target = relatedPackage;
       const source = completeModel.intake_sources.find(s => s.accepted_source_id === entryIntent.subjectRef);
-      if ((target && ["done", "retired", "parked"].includes(target.backend_status)) || source?.intake_status === "consumed") {
+      if (entryIntent.requiredMoveRef === "delivery.intake.history" ||
+        (target && ["done", "retired", "parked"].includes(target.backend_status)) || source?.intake_status === "consumed") {
         setRecordScope("history");
       }
     }

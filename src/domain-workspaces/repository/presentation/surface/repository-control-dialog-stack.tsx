@@ -13,8 +13,10 @@ import type { RepositoryControlController } from "./use-repository-control-contr
 
 export function RepositoryControlDialogStack({
   controller,
+  onReturnToProposalHandoff,
 }: {
   controller: RepositoryControlController;
+  onReturnToProposalHandoff?: (proposalId: string) => void;
 }) {
   return (
     <>
@@ -76,7 +78,7 @@ export function RepositoryControlDialogStack({
           onCreateRepository:controller.request.openForProposal, creationAvailable:controller.request.creationAvailable,
           onAttachRepository:controller.proposalGate.attach, attachmentAvailable:controller.proposalGate.attachmentAvailable,
           custodyCurrent:controller.proposalGate.custodyCurrent,custodyResults:controller.proposalGate.custodyResults,
-          onFindByProvider:controller.proposalGate.findByProvider, historyPage:controller.proposalGate.historyPage}} /> : null}
+          onFindByProvider:controller.proposalGate.findByProvider, onReturnToHandoff:onReturnToProposalHandoff, historyPage:controller.proposalGate.historyPage}} /> : null}
       <RepositoryGateResolutionDialog
         key={
           controller.gateResolution.repository?.id ??

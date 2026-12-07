@@ -7,6 +7,7 @@ import {
   type ProposalRouteSelectionDraft,
 } from "../../work-model/proposal-disposition-model.ts";
 import {
+  proposalHandoffRepositoryGateLocked,
   proposalHandoffResultCopy,
   type ProposalHandoffDraft,
 } from "../../work-model/proposal-handoff-model.ts";
@@ -95,6 +96,20 @@ export function proposalHubProjection(
   } else if (proposalWorkflowClosed(proposal)) {
     progressDescription =
       "This Proposal workflow is closed. Recorded steps remain available for read-only inspection; missing historical details do not require new work.";
+  } else if (routeSelectionDraft?.appliedAt && proposalHandoffRepositoryGateLocked(routeSelectionDraft, repositoryGateResolution)) {
+    const sourceMissing = routeSelectionDraft.routeTarget === "Prototype" && routeSelectionDraft.repoMode === "not-required";
+    const message = sourceMissing
+      ? "Review the recorded source choice before handing off to Prototype Studio."
+      : "Confirm the repository request before handing off.";
+    progressDescription = message;
+    currentMove = {
+      buttonLabel: sourceMissing ? "Review source choice" : "Open Handoff",
+      description: message,
+      statusTitle: sourceMissing ? "Source location needs review" : "Waiting for repository setup",
+      target: sourceMissing ? "disposition" : "handoff",
+      title: sourceMissing ? "Review the source location" : "Confirm the repository",
+      tone: "warn",
+    };
   } else if (handoffDraft) {
     const handoffCopy = proposalHandoffResultCopy(handoffDraft.result);
     progressDescription =

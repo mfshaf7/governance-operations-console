@@ -130,6 +130,12 @@ export function DeliveryIntakeSurface({
       return;
     }
 
+    if (nativeHistory && /^delivery-[1-9][0-9]*$/.test(focusSourceId)) {
+      handledFocusTokenRef.current = focusToken;
+      setNativeHistoryId(focusSourceId);
+      return;
+    }
+
     const focusedSource = sources.find(
       (source) => source.accepted_source_id === focusSourceId,
     );
@@ -157,7 +163,7 @@ export function DeliveryIntakeSurface({
     setReturnToFocusedSourceAfterConsumedSummary(false);
     setReturnToFocusedSourceAfterConsume(true);
     if (model.history_scope !== "history") setConsumeSourceId(focusedSource.accepted_source_id);
-  }, [focusSourceId, focusToken, sources]);
+  }, [focusSourceId, focusToken, model.history_scope, model.source_truth, nativeHistory, sources]);
 
   function openSourceAction(source: DeliveryIntakeSource) {
     setSelectedSourceId(source.accepted_source_id);

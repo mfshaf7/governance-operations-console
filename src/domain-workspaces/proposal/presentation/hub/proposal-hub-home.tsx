@@ -1,5 +1,6 @@
 import {
   TerasActionButton,
+  TerasDialogMetadata,
   TerasMetadataList,
   TerasHubFrame,
   TerasHubPanel,
@@ -7,6 +8,7 @@ import {
   TerasPanelActionLayout,
   TerasPanelHeader,
   TerasProgressStepSelector,
+  TerasTrayStack,
 } from "@/teras";
 
 import type { ProposalWorkflowNavigationTarget } from "../../work-model/proposal-workflow-navigation.ts";
@@ -59,7 +61,7 @@ export function ProposalHubHome({
             header={
               <TerasPanelHeader
                 description={currentMove.description}
-                kicker="Current Required Move"
+                kicker={currentMove.target === "history" ? "History" : "Next step"}
                 title={currentMove.title}
               />
             }
@@ -75,7 +77,9 @@ export function ProposalHubHome({
             statusTone={hubProjection.status.tone}
             title={hubProjection.status.title}
           />
-          <TerasMetadataList items={hubProjection.status.facts} />
+          <TerasTrayStack topOffset="normal">
+            <TerasDialogMetadata ariaLabel="Current proposal status facts" items={hubProjection.status.facts} />
+          </TerasTrayStack>
         </TerasHubPanel>
       }
       progress={

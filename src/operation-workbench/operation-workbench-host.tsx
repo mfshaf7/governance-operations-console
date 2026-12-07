@@ -20,6 +20,7 @@ import {
   ProposalWorkspace,
   getProposalOperationWorkbenchContract,
   type ProposalCollectionRead,
+  type ConfirmedProposalHandoff,
 } from "../domain-workspaces/proposal";
 import {
   PrototypeWorkspace,
@@ -43,7 +44,10 @@ export function OperationWorkbenchHost({
   onClose,
   onOpenDeliveryCatalog,
   onOpenRepositorySurface,
+  onOpenHandoffDestination,
   onOpenProposalSurface,
+  onReturnToProposalHandoff,
+  returningHandoffNotes,
   onOpenWorkspace,
   proposalCollection,
   selected,
@@ -52,8 +56,11 @@ export function OperationWorkbenchHost({
   entryIntent: ConsoleSurfaceEntryIntent | null;
   onClose: () => void;
   onOpenDeliveryCatalog: (repositoryId: string) => void;
-  onOpenRepositorySurface: (proposalId: string) => void;
+  onOpenHandoffDestination: (handoff: ConfirmedProposalHandoff, view?: "intake") => void;
+  onOpenRepositorySurface: (proposalId: string, notes?: string) => void;
   onOpenProposalSurface: (proposalId: string) => void;
+  onReturnToProposalHandoff: (proposalId: string) => void;
+  returningHandoffNotes?: string;
   onOpenWorkspace: (workspaceId: ConsoleWorkspaceId, entryIntent: ConsoleSurfaceEntryIntent) => void;
   proposalCollection: ProposalCollectionRead;
   selected: OperationWorkbenchSelectorEntry;
@@ -71,6 +78,8 @@ export function OperationWorkbenchHost({
             entryIntent={entryIntent}
             onClose={onClose}
             onOpenRepositorySurface={onOpenRepositorySurface}
+        onOpenHandoffDestination={onOpenHandoffDestination}
+            returningHandoffNotes={returningHandoffNotes}
           />
         </OperationWorkbench>
       );
@@ -87,6 +96,7 @@ export function OperationWorkbenchHost({
             onOpenDeliveryCatalog={onOpenDeliveryCatalog}
             onOpenWorkspaceRegistration={providerId => onOpenWorkspace("workspace-registry", {mode: "resolve", subjectRef: providerId, requiredMoveRef: "workspace-registry.repository-onboarding"})}
             onOpenProposalSurface={onOpenProposalSurface}
+            onReturnToProposalHandoff={onReturnToProposalHandoff}
             proposalCollection={proposalCollection}
           />
         </OperationWorkbench>

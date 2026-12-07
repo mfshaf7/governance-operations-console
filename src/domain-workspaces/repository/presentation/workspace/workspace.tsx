@@ -19,6 +19,7 @@ export type RepositoryWorkspaceProps = {
   onOpenDeliveryCatalog?: (repositoryId: string) => void;
   onOpenWorkspaceRegistration?: (providerId: string) => void;
   onOpenProposalSurface?: (proposalId: string) => void;
+  onReturnToProposalHandoff?: (proposalId: string) => void;
   proposalCollection: ProposalCollectionRead;
 };
 
@@ -29,6 +30,7 @@ export function RepositoryWorkspace({
   onOpenDeliveryCatalog,
   onOpenWorkspaceRegistration,
   onOpenProposalSurface,
+  onReturnToProposalHandoff,
   proposalCollection,
 }: RepositoryWorkspaceProps) {
   const controller = useRepositoryControlController({ entryIntent, onOpenDeliveryCatalog, onOpenWorkspaceRegistration, proposalCollection });
@@ -53,7 +55,7 @@ export function RepositoryWorkspace({
     >
       {controller.navigation.view === "requests" ? <RepositoryRequestsSurface controller={controller}
         onOpenProposal={onOpenProposalSurface} /> : <RepositoryControlSurface entryIntent={entryIntent} controller={controller} />}
-      <RepositoryControlDialogStack controller={controller} />
+      <RepositoryControlDialogStack controller={controller} onReturnToProposalHandoff={onReturnToProposalHandoff} />
     </TerasModalShell>
   );
 }

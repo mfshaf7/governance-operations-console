@@ -1,6 +1,8 @@
 "use client";
 
-import { TerasModalShell } from "@/teras";
+import { useState } from "react";
+import { TerasDraftCloseGuardDialog, TerasModalShell } from "@/teras";
+import type { ConfirmedProposalHandoff } from "../../live-runtime/proposal-live-types.ts";
 import type { ConsoleSurfaceEntryIntent } from "../../../../console-architecture.ts";
 import {
   getOperationWorkbenchSurfaceAttributes,
@@ -11,32 +13,59 @@ import { ProposalControlSurface } from "../surface/proposal-control-surface.tsx"
 export type ProposalWorkspaceProps = {
   contract: OperationWorkbenchDomainContract;
   entryIntent?: ConsoleSurfaceEntryIntent | null;
+  returningHandoffNotes?: string;
   onClose: () => void;
-  onOpenRepositorySurface?: (proposalId: string) => void;
+  onOpenHandoffDestination?: (handoff: ConfirmedProposalHandoff, view?: "intake") => void;
+  onOpenRepositorySurface?: (proposalId: string, notes?: string) => void;
 };
 
 export function ProposalWorkspace({
   contract,
   entryIntent = null,
+  returningHandoffNotes,
   onClose,
   onOpenRepositorySurface,
+  onOpenHandoffDestination,
 }: ProposalWorkspaceProps) {
+  const [draftState, setDraftState] = useState<"clean" | "edited" | "pending">("clean");
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  function requestClose() {
+    if (draftState === "pending") return;
+    if (draftState === "edited") setConfirmDiscard(true);
+    else onClose();
+  }
+
   return (
+    <>
     <TerasModalShell
       bodyLayout="fill"
-      description="Focused proposal workflow control for proposal records and console capture."
-      kicker="Proposal Control"
+      description="Capture a new idea or select a proposal to see its status and next step."
+      kicker="Workspace"
       modalAttributes={getOperationWorkbenchSurfaceAttributes(contract)}
-      onClose={onClose}
+      onClose={requestClose}
       height="fill"
       surfaceId="proposal-control"
-      title="Proposal Control"
+      title="Proposals"
       width="large"
     >
       <ProposalControlSurface
         entryIntent={entryIntent}
+        returningHandoffNotes={returningHandoffNotes}
         onOpenRepositorySurface={onOpenRepositorySurface}
+        onOpenHandoffDestination={onOpenHandoffDestination}
+        onDraftStateChange={setDraftState}
       />
     </TerasModalShell>
+    <TerasDraftCloseGuardDialog
+      description="Closing Proposals discards the edits you haven’t submitted."
+      kicker="Proposals"
+      leaveLabel="Discard drafts"
+      onKeepEditing={() => setConfirmDiscard(false)}
+      onLeave={onClose}
+      open={confirmDiscard}
+      title="Discard proposal edits?"
+    />
+    </>
   );
 }

@@ -137,10 +137,9 @@ export function proposalSelectedPanelMetadata(
 ): TerasMetadataItem[] {
   return [
     { label: "Proposal", value: proposal.id },
-    { label: "Source", value: proposalIngressLabel(proposal.ingress) },
-    { label: "Route", value: proposalRouteLabel(proposal) },
-    { label: "Repo Gate", value: proposalRepoGateLabel(proposal) },
-    { label: "Version", value: proposal.recordVersion },
+    ...(proposal.routeTarget === "Workspace Proposals"
+      ? []
+      : [{ label: "Destination", value: proposalRouteLabel(proposal) }]),
   ];
 }
 
@@ -188,7 +187,7 @@ export function proposalWorkspaceSummaryMetrics(
       id: "total",
       label: "Total",
       tone: "info",
-      value: String(proposals.length),
+      value: String(proposals.length - retiredCount),
     },
     { id: "review", label: "Review", tone: "warn", value: String(reviewCount) },
     {

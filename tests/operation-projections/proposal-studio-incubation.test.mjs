@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { proposalStudioSelection, proposalUsesPrototypeStudio, proposalRouteSelectionComplete,
-  proposalRouteSelectionSourceCustody, proposalCanReviewSourceHome } from "../../src/domain-workspaces/proposal/work-model/proposal-disposition-model.ts";
+  proposalRouteSelectionSourceCustody } from "../../src/domain-workspaces/proposal/work-model/proposal-disposition-model.ts";
 import { proposalHandoffRepositoryGateLocked } from "../../src/domain-workspaces/proposal/work-model/proposal-handoff-model.ts";
 import { proposalDispositionApplyPayload } from "../../src/domain-workspaces/proposal/work-model/proposal-workflow-command-model.ts";
 import { projectProposalLiveRecords, projectProposalCanonicalDrafts } from "../../src/domain-workspaces/proposal/live-runtime/proposal-live-projection.ts";
@@ -62,16 +62,13 @@ test("Studio choice carries into the Prototype entry and Landing's Studio folder
   assert.equal(record.preview.proofState,"not-started");
 });
 
-test("Only the current active accepted Prototype no-source decision can be explicitly reviewed; owner history stays recorded", () => {
+test("A retained invalid Prototype source preserves its recorded decision and cannot hand off", () => {
   const record=proposalCompletionRecord({status:"accepted",route:{target:"prototype",rationale:"Original decision",source_custody:{classification:"non-source-work",repository_mode:"not-required",repository_gate_state:"not-required",owner:"prototype",source_ref:null,rationale:"Original source handling"}}});
   const [proposal]=projectProposalLiveRecords([record]);
   const draft=projectProposalCanonicalDrafts([record]).routeSelectionDrafts[proposal.id];
   assert.ok(draft.appliedAt);
   assert.equal(draft.repoRef,"");
-  assert.equal(proposalCanReviewSourceHome(proposal,draft),true);
-  for(const changed of [{status:"done"},{status:"retired"},{sourceStatus:"implemented"},{projectionState:"stale"},{routeTarget:"Delivery"}])
-    assert.equal(proposalCanReviewSourceHome({...proposal,...changed},draft),false);
-  assert.equal(proposalCanReviewSourceHome(proposal,{...draft,sourceRecordVersion:"version-999"}),false);
-  assert.equal(proposalCanReviewSourceHome(proposal,{...draft,...proposalStudioSelection([{label:"workspace-prototype-studio",value:"repo://workspace-prototype-studio"}])}),false);
-  assert.ok(draft.appliedAt,"Inspecting eligibility must not reopen or rewrite the canonical decision");
+  assert.equal(draft.rationale,"Original decision");
+  assert.equal(proposalRouteSelectionComplete(draft),false);
+  assert.equal(proposalHandoffRepositoryGateLocked(draft),true);
 });

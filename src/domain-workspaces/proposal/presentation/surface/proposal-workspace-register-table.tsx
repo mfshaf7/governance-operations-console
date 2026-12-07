@@ -4,6 +4,7 @@ import {
   TerasRecordTable,
   type TerasRecordTableColumn,
   TerasStatusPill,
+  TerasWorkReference,
 } from "@/teras";
 
 import type { ProposalWorkspaceScenario } from "../../read-model/proposal-workspace-read-model.ts";
@@ -34,6 +35,14 @@ export function ProposalWorkspaceRegisterTable({
       render: (_proposal, index) => String(rowOffset + index + 1).padStart(2, "0"),
     },
     {
+      header: "ID",
+      intent: "index",
+      key: "id",
+      render: (proposal) => (
+        <TerasWorkReference>{proposal.id.replace(/^idea-(\d+)$/, "#$1")}</TerasWorkReference>
+      ),
+    },
+    {
       header: "Proposal",
       intent: "primary",
       key: "proposal",
@@ -49,10 +58,7 @@ export function ProposalWorkspaceRegisterTable({
       intent: "secondary",
       key: "route",
       render: (proposal) => (
-        <TerasRecordCellText
-          description={proposal.routeTarget === "Workspace Proposals" || proposal.owner === proposal.routeTarget ? undefined : proposal.owner}
-          title={proposalRouteLabel(proposal)}
-        />
+        <TerasRecordCellText title={proposalRouteLabel(proposal)} />
       ),
     },
     {

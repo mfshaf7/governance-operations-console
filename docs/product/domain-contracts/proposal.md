@@ -213,6 +213,25 @@ Proposal active workflow steps:
      route using one stable application identity
    - records a clearly local receipt in disconnected preview
    - does not choose a new route or create/mutate a repository
+   - opens the exact Repository request where a new repository is required.
+     Return to Handoff requires the current confirmation receipt. The Console
+     keeps Handoff draft notes during the round trip and reads the original
+     proposal again before enabling submission.
+   - offers Work Design and Intake History for the exact Delivery work after
+     owner acknowledgement. The current Prototype handoff shows its reviewed
+     pull request and opens the exact Studio entry after Studio confirms it.
+
+An interrupted Capture retains the exact request for the verified operator in
+the current Console browser tab. Reopening Proposals or refreshing the tab
+recovers that input. Check the original Capture and reuse its request identity
+when the owner finds no saved result. This recovery applies to submitted
+captures. Unsent text is handled by the draft-loss guard.
+
+For Proposal updates, show definite input rejection, a changed source, or an
+unconfirmed outcome as distinct states. A source-version conflict retains
+the submitted input for comparison. An interrupted update checks the original
+owner record or target receipt before offering an exact repeat. Triage,
+Disposition and Handoff always use the current owner admission rules.
 
 History is available as read-only archive. It is not a progress step in the
 Hub and does not advance workflow.
@@ -220,9 +239,9 @@ Hub and does not advance workflow.
 Workflow step modal bodies use `TerasZoneLayout variant="main-aside"` with
 `TerasZone` as the direct children. Step-specific stacked content or
 scroll regions belong inside a zone, not as a replacement for the zone
-column itself. This keeps Triage, Disposition, Handoff, and History from
-resizing or behaving like separate implementations of the same workflow
-surface.
+column itself. Read-only History keeps the timeline in the main zone and a
+single event details panel in the aside zone. Selecting a timeline entry shows
+its recorded notes and evidence in place.
 
 ## Route Targets
 
@@ -241,6 +260,10 @@ Landing/maturity/graduation boundaries apply. Historical decisions are not rewri
 Repository is a gate selected during
 Disposition and reviewed during Handoff. A proposal waiting on repository keeps
 its selected Delivery or Prototype route while Handoff remains blocked.
+The Handoff view shows the repository request, recorded destination and
+repository confirmation state. Repository Control shows creation and attachment
+progress. The Handoff view keeps the notes draft out of view until Repository
+Control confirms the request.
 
 Delivery and Prototype handoff packets must carry source-custody
 classification, not only route intent. The classification must identify

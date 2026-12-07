@@ -1,9 +1,12 @@
 "use client";
 
+import { useEffect } from "react";
+
 import {
   TerasActionButton,
   TerasActionRow,
-  TerasContentTray,
+  TerasDialog,
+  TerasDialogMetadata,
   TerasEmptyState,
   TerasLoadingState,
   TerasFilterBar,
@@ -13,7 +16,9 @@ import {
   TerasRegisterPagination,
   TerasSelectedPanel,
 } from "@/teras";
+import type { ConfirmedProposalHandoff } from "../../live-runtime/proposal-live-types.ts";
 import type { ConsoleSurfaceEntryIntent } from "../../../../console-architecture.ts";
+import { proposalWorkflowClosed } from "../../domain/proposal-types.ts";
 import { ProposalCaptureModal } from "../dialogs/capture/proposal-capture-modal.tsx";
 import { ProposalDetailModal } from "../dialogs/details/proposal-detail-modal.tsx";
 import { ProposalHubModal } from "../hub/proposal-hub-modal.tsx";
@@ -29,22 +34,37 @@ import { useProjectContextChoices } from "@/agent-console";
 
 export function ProposalControlSurface({
   entryIntent = null,
+  returningHandoffNotes,
   onOpenRepositorySurface,
+  onOpenHandoffDestination,
+  onDraftStateChange,
 }: {
   entryIntent?: ConsoleSurfaceEntryIntent | null;
-  onOpenRepositorySurface?: (proposalId: string) => void;
+  returningHandoffNotes?: string;
+  onOpenHandoffDestination?: (handoff: ConfirmedProposalHandoff, view?: "intake") => void;
+  onOpenRepositorySurface?: (proposalId: string, notes?: string) => void;
+  onDraftStateChange: (state: "clean" | "edited" | "pending") => void;
 }) {
-  const controller = useProposalControlController({ entryIntent });
+  const controller = useProposalControlController({ entryIntent, returningHandoffNotes });
+  useEffect(() => onDraftStateChange(controller.draftState), [controller.draftState, onDraftStateChange]);
   const selectedProposal = controller.selectedProposal;
   useProjectContextChoices(selectedProposal?.projectionState === "current" && !controller.capture.previewMode
     ? [{ kind: "proposal", id: selectedProposal.id, title: selectedProposal.title }] : []);
   const selectedProposalHubProjection =
     controller.selectedProposalHubProjection;
   const selectedProposalMove = selectedProposalHubProjection?.currentMove;
+  const viewingHistory = selectedProposal ? proposalWorkflowClosed(selectedProposal) : false;
 
   const sourceFailure = controller.source.pageError ?? controller.source.error;
-  const sourceErrorContent = sourceFailure ? <TerasContentTray kicker={controller.source.pageError ? "Page unavailable" : "Unable to load proposals"} description={sourceFailure}
-    actions={<TerasActionButton emphasis="secondary" onClick={controller.source.onRefresh}>{controller.source.pageError ? "Refresh first page" : "Retry"}</TerasActionButton>} /> : null;
+  const recovery = controller.source.pageError ? controller.source.pageRecovery : null;
+  const retryRead = recovery === "next"
+    ? controller.source.onNext
+    : recovery === "previous" ? controller.source.onPrevious : controller.source.onRefresh;
+  const pageRecovery = controller.source.pageError ? {
+    label: recovery === "refresh" ? "Refresh first page" : "Retry",
+    message: controller.source.pageError,
+    onRetry: () => void retryRead(),
+  } : undefined;
 
   return (
     <>
@@ -69,7 +89,15 @@ export function ProposalControlSurface({
             }}
             density="compact-control"
             footer={controller.source.page ? <div data-proposal-pagination="true"><TerasRegisterPagination label="Proposal" offset={controller.source.pageOffset} count={controller.proposals.filtered.length} page={controller.source.pageNumber}
-              pending={controller.source.pagePending} unavailable={Boolean(controller.source.pageError)} hasPrevious={controller.source.hasPrevious} hasNext={Boolean(controller.source.page.next_cursor)} onPrevious={()=>void controller.source.onPrevious()} onNext={()=>void controller.source.onNext()} nextLabel={controller.proposals.filtered.length?"Next page":"Continue search"}/></div> : undefined}
+              pending={controller.source.pagePending} unavailable={Boolean(pageRecovery)} recovery={pageRecovery} hasPrevious={controller.source.hasPrevious} hasNext={Boolean(controller.source.page.next_cursor)} onPrevious={()=>void controller.source.onPrevious()} onNext={()=>void controller.source.onNext()} nextLabel="Next"/></div>
+              : sourceFailure && !controller.source.loading ? (
+                <TerasActionRow layout="split">
+                  <TerasActionRow>
+                    <TerasActionButton emphasis="secondary" onClick={() => void retryRead()}>{pageRecovery?.label ?? "Retry"}</TerasActionButton>
+                    <div role="alert"><TerasRecordMetaText tone="danger">{sourceFailure}</TerasRecordMetaText></div>
+                  </TerasActionRow>
+                </TerasActionRow>
+              ) : undefined}
             description={controller.source.page ? `Search covers all proposals. ${controller.source.page.source_total} proposals in the backlog; this page shows ${controller.proposals.filtered.length}.` : "Review ideas, decide a direction and follow their handoff."}
             filterBar={
               <TerasFilterBar
@@ -102,7 +130,6 @@ export function ProposalControlSurface({
             title="Proposal register"
           >
 
-            {controller.source.result ? <TerasContentTray kicker="Proposal saved" description={controller.source.result} /> : null}
             {controller.source.loading ? <TerasLoadingState fill label="Loading proposals…" /> : controller.proposals.filtered.length > 0 ? (
               <ProposalWorkspaceRegisterTable
                 onInspectProposal={controller.register.inspect}
@@ -113,24 +140,25 @@ export function ProposalControlSurface({
               />
             ) : (
               <TerasEmptyState fill>
-                {sourceErrorContent ?? "No proposal records match the current search and filters."}
+                {sourceFailure ? "No proposals are available to display." : controller.source.page?.next_cursor
+                  ? "More results may be available. Select Next to continue searching."
+                  : "No proposal records match the current search and filters."}
               </TerasEmptyState>
             )}
-            {controller.proposals.filtered.length > 0 ? sourceErrorContent : null}
           </TerasRegisterPanel>
         }
         selected={selectedProposal && selectedProposalHubProjection && selectedProposalMove ? (
           <TerasSelectedPanel
             action={{
               description: selectedProposalMove.description,
-              kicker: "Required Action",
+              kicker: viewingHistory ? "History" : "Next step",
               node: (
                 <TerasActionButton
                   data-proposal-open-hub-action="true"
-                  onClick={controller.hub.openSelected}
+                  onClick={() => controller.hub.openSelected(viewingHistory ? "history" : "hub")}
                   emphasis="primary"
                 >
-                  Open Proposal Hub
+                  {viewingHistory ? "View History" : "Open Proposal Hub"}
                 </TerasActionButton>
               ),
               title: selectedProposalMove.title,
@@ -157,6 +185,8 @@ export function ProposalControlSurface({
         }}
       />
       <ProposalHubModal
+        initialStep={controller.hub.initialStep}
+        confirmedHandoff={controller.hub.confirmedHandoff}
         previewMode={controller.hub.previewMode}
         sourceLoading={controller.hub.sourceLoading} sourceError={controller.hub.sourceError} onRetrySource={controller.hub.onRetrySource}
         sourceHistory={controller.hub.sourceHistory} historyPending={controller.hub.historyPending} historyError={controller.hub.historyError} onLoadHistory={controller.hub.onLoadHistory}
@@ -172,6 +202,7 @@ export function ProposalControlSurface({
         onChangeTriageDraft={controller.hub.onChangeTriageDraft}
         onInspectProposal={controller.details.inspect}
         onOpenRepositorySurface={onOpenRepositorySurface}
+        onOpenHandoffDestination={onOpenHandoffDestination}
         proposal={controller.hub.proposal}
         repositoryGateResolution={controller.hub.repositoryGateResolution}
         handoffDraft={controller.hub.handoffDraft}
@@ -185,7 +216,34 @@ export function ProposalControlSurface({
       <ProposalDetailModal
         onClose={controller.details.close}
         proposal={controller.details.proposal}
+        open={controller.details.open}
+        loading={controller.details.loading}
+        error={controller.details.error}
+        onRetry={controller.details.onRetry}
       />
+      <TerasDialog
+        open={Boolean(controller.capture.result)}
+        kicker="Proposals"
+        title="Proposal saved"
+        description="Your idea is now in the proposal register."
+        width="compact"
+        height="content"
+        contentOverflow="auto"
+        onClose={controller.capture.dismissResult}
+        actions={(
+          <TerasActionRow>
+            <TerasActionButton emphasis="secondary" onClick={controller.capture.dismissResult}>Back to Register</TerasActionButton>
+            <TerasActionButton onClick={controller.capture.openResultHub}>Open Proposal Hub</TerasActionButton>
+          </TerasActionRow>
+        )}
+      >
+        {controller.capture.result ? (
+          <TerasDialogMetadata ariaLabel="Saved proposal" items={[
+            { label: "Proposal", value: controller.capture.result.title },
+            { label: "Proposal ID", value: controller.capture.result.id },
+          ]} />
+        ) : null}
+      </TerasDialog>
       <ProposalCaptureModal
         pending={controller.capture.pending}
         outcomeUnknown={controller.capture.outcomeUnknown} canRetry={controller.capture.canRetry}
