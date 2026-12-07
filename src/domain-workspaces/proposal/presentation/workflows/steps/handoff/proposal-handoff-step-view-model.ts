@@ -1,102 +1,140 @@
 import { proposalWorkflowTextValid } from "../../../../work-model/proposal-text-limits.ts";
-import type { TerasTone } from "@/teras";
-import type { ProposalTargetApplicationResult } from "../../../../live-runtime/proposal-live-types.ts";
+import type { ConfirmedProposalHandoff, ProposalTargetApplicationResult } from "../../../../live-runtime/proposal-live-types.ts";
 
 import type { ProposalRepositoryGateResolution } from "../../../../../operation-integrations/proposal-repository-request-projection.ts";
+import type { ProposalRepositoryFulfilment } from "../../../../../operation-integrations/use-proposal-repository-fulfilment.ts";
 import {
-  proposalRouteSelectionHasRepositoryGate,
   proposalUsesPrototypeStudio,
+  type ProposalDecisionDraft,
   type ProposalRouteSelectionDraft,
 } from "../../../../work-model/proposal-disposition-model.ts";
 import {
   proposalHandoffRepositoryGateLocked,
-  proposalHandoffResultCopy,
   type ProposalHandoffDraft,
 } from "../../../../work-model/proposal-handoff-model.ts";
+import type { ProposalWorkflowConfirmation } from "../../session/proposal-workflow-confirmation-panel.tsx";
 
 export type ProposalHandoffStepProjection = {
   canApply: boolean;
-  handoffActionDescription: string;
-  handoffPanelTitle: string;
+  confirmation: ProposalWorkflowConfirmation;
   handoffRecorded: boolean;
-  handoffStatusLabel: string;
-  handoffTone: TerasTone;
   primaryActionLabel: string;
   repositoryGateBlocked: boolean;
-  repositoryGateRef: string;
-  repositoryGateResolved: boolean;
   targetApplicationCanCancel: boolean;
   workflowBlocked: boolean;
 };
 
-export function proposalHandoffRouteStateMetadata({
-  repositoryGateRef,
-  repositoryGateResolved,
-  routeSelectionDraft,
-}: {
-  repositoryGateRef?:string;
-  repositoryGateResolved: boolean;
-  routeSelectionDraft: ProposalRouteSelectionDraft;
-}) {
-  const repository = repositoryGateResolved ? repositoryGateRef : routeSelectionDraft.repoRef;
-  const repositoryName = repository && !repository.startsWith("repo-request:")
+function handoffRepositoryName(ref?: string | null) {
+  const repository = ref?.trim();
+  return repository && !repository.startsWith("repo-request:")
     ? repository.replace(/^repo:(?:\/\/)?/, "")
     : null;
-  const awaitingRepository = routeSelectionDraft.repoMode === "new" && !repositoryGateResolved;
-  const source = proposalUsesPrototypeStudio(routeSelectionDraft)
+}
+
+export function proposalHandoffReceivedRecord(handoff: ConfirmedProposalHandoff | null) {
+  if (!handoff) return null;
+
+  if (handoff.target === "delivery") {
+    const id = /^openproject:\/\/work_packages\/([1-9][0-9]*)$/.exec(handoff.recordRef)?.[1];
+    return id ? { label: `Epic #${id}`, actionLabel: "Open Work Design" } : null;
+  }
+
+  const id = /^record:\/\/prototype-captures\/([a-z0-9-]+)$/.exec(handoff.recordRef)?.[1];
+  return id ? { label: `Prototype entry · ${id}`, actionLabel: "Open Prototype" } : null;
+}
+
+export function proposalHandoffSummaryFacts({
+  decisionDraft,
+  receivedRecord,
+  repositoryFulfilment,
+  repositoryGateResolution,
+  routeSelectionDraft,
+}: {
+  decisionDraft: ProposalDecisionDraft;
+  receivedRecord: ReturnType<typeof proposalHandoffReceivedRecord>;
+  repositoryFulfilment: ProposalRepositoryFulfilment | null;
+  repositoryGateResolution?: ProposalRepositoryGateResolution | null;
+  routeSelectionDraft: ProposalRouteSelectionDraft;
+}) {
+  const routeRecorded = Boolean(routeSelectionDraft.appliedAt);
+  const awaitingRepository = routeRecorded && routeSelectionDraft.repoMode === "new" && !repositoryGateResolution;
+  const readyToConfirm = awaitingRepository && repositoryFulfilment?.status === "confirmation-pending";
+  const repositoryName = handoffRepositoryName(repositoryGateResolution?.resolvedRepoRef ?? routeSelectionDraft.repoRef) ??
+    (readyToConfirm ? repositoryFulfilment.repositoryName : null);
+  const source = !routeRecorded ? "Not recorded" : proposalUsesPrototypeStudio(routeSelectionDraft)
     ? "Prototype Studio"
     : repositoryName ?? (awaitingRepository
-      ? "New repository required"
+      ? readyToConfirm ? "Repository ready to confirm" : "New repository required"
       : routeSelectionDraft.routeTarget === "Delivery" && routeSelectionDraft.repoMode === "not-required"
         ? "No repository needed"
         : "Source location needs review");
-  return [
+  const outcomes = { accepted: "Accepted", parked: "Parked", rejected: "Rejected" };
+  const facts = [
+    {
+      label: "Decision",
+      value: decisionDraft.appliedAt ? outcomes[decisionDraft.outcome] : "Not recorded",
+    },
     {
       label: "Destination",
-      value: routeSelectionDraft.routeTarget === "Prototype" ? "Prototype Studio" : routeSelectionDraft.routeTarget,
+      value: !routeRecorded ? "Not recorded" : routeSelectionDraft.routeTarget === "Prototype" ? "Prototype Studio" : routeSelectionDraft.routeTarget,
     },
     {
       label: "Source",
       value: source,
-      detail: awaitingRepository
-        ? repositoryName ? "This repository is recorded. Confirmation is still pending." : "No repository has been confirmed for this proposal yet."
-        : undefined,
+      detail: awaitingRepository && repositoryName ? "Confirmation pending" : undefined,
     },
   ];
+  if (receivedRecord) facts.push({ label: "Received as", value: receivedRecord.label });
+  return facts;
+}
+
+function repositoryHandoffBlockDescription(route: ProposalRouteSelectionDraft, fulfilment: ProposalRepositoryFulfilment | null) {
+  if (route.routeTarget === "Prototype" && route.repoMode === "not-required") {
+    return "The recorded decision needs a Prototype source location before handoff.";
+  }
+  if (route.repoMode !== "new") return "Confirm the selected repository before handing off.";
+
+  const name = handoffRepositoryName(route.repoRef) ??
+    (fulfilment?.status === "confirmation-pending" ? fulfilment.repositoryName : null);
+  if (name) return `Confirm ${name} in Repository Control to continue.`;
+
+  switch (fulfilment?.status) {
+    case "checking": return "Checking the repository request for this proposal.";
+    case "confirmation-pending": return "A repository is ready to confirm. Open the request to review it.";
+    case "in-progress": return "The repository request is in progress. Open it to check the result.";
+    case "needs-review": return "The repository request needs attention. Open it to review the existing attempt.";
+    case "needs-repository": return "A repository is required. Open the request to create or attach one, then confirm it.";
+    default: return "A repository must be confirmed before handoff. Open the request to check its progress.";
+  }
 }
 
 export function proposalHandoffStepProjection({
   draft,
   readOnly,
   repositoryGateResolution,
+  repositoryFulfilment = null,
   routeSelectionDraft,
   targetApplication,
+  targetApplicationError,
   targetApplicationPending = false,
   workflowReady,
 }: {
   draft: ProposalHandoffDraft;
   readOnly: boolean;
   repositoryGateResolution?: ProposalRepositoryGateResolution | null;
+  repositoryFulfilment?: ProposalRepositoryFulfilment | null;
   routeSelectionDraft: ProposalRouteSelectionDraft;
   targetApplication?: ProposalTargetApplicationResult | null;
+  targetApplicationError?: string | null;
   targetApplicationPending?: boolean;
   workflowReady: boolean;
 }): ProposalHandoffStepProjection {
   const handoffRecorded = Boolean(draft.appliedAt);
   const sourceReviewBlocked = readOnly && !handoffRecorded;
-  const handoffCopy = proposalHandoffResultCopy(draft.result);
-  const routeHasRepositoryGate =
-    proposalRouteSelectionHasRepositoryGate(routeSelectionDraft);
-  const repositoryGateResolved = Boolean(repositoryGateResolution);
   const repositoryGateBlocked = proposalHandoffRepositoryGateLocked(
     routeSelectionDraft,
     repositoryGateResolution,
   );
-  const repositoryGateRef =
-    repositoryGateResolution?.resolvedRepoRef ||
-    routeSelectionDraft.repoRef ||
-    (routeSelectionDraft.routeTarget === "Prototype" && routeSelectionDraft.repoMode === "not-required"
-      ? "No source home recorded" : routeHasRepositoryGate ? "Not resolved" : "Not required");
   const workflowBlocked = !workflowReady || sourceReviewBlocked;
   const handoffNotesReady =
     !workflowBlocked && !repositoryGateBlocked && proposalWorkflowTextValid(draft.notes);
@@ -113,54 +151,32 @@ export function proposalHandoffStepProjection({
     proposalWorkflowTextValid(draft.notes) &&
     !targetApplicationPending &&
     !(prototypeTarget && targetTerminalFailure);
-  const handoffTone: TerasTone = handoffRecorded
-    ? handoffCopy.tone
-    : workflowBlocked
-      ? "warn"
-      : repositoryGateBlocked
-        ? "warn"
-        : handoffNotesReady
-          ? "ok"
-          : "warn";
-  const handoffPanelTitle = handoffRecorded
-    ? draft.result === "blocked"
-      ? "Handoff Block Recorded"
-      : "Handoff Review Recorded"
-    : sourceReviewBlocked
-      ? "Source Review Required"
-      : workflowBlocked
-        ? "Previous Step Incomplete"
-        : prototypeTarget && routeSelectionDraft.repoMode === "not-required"
-          ? "Prototype source is missing"
-        : repositoryGateBlocked
-          ? "Waiting for repository setup"
-          : handoffNotesReady ? "Ready to hand off" : "Add handoff notes";
-  const handoffStatusLabel = handoffRecorded
-    ? handoffCopy.statusLabel
-    : sourceReviewBlocked
-      ? "source review"
-      : workflowBlocked
-        ? "locked"
-        : repositoryGateBlocked
-          ? "locked"
-          : handoffNotesReady
-            ? "ready to apply"
-            : "notes needed";
-  const handoffActionDescription = handoffRecorded
-    ? draft.result === "blocked"
-      ? "Handoff block is recorded. Reopen History for review."
-      : "Handoff review is recorded. Reopen History for review."
-    : sourceReviewBlocked
-      ? "Review the source proposal before applying Handoff."
-      : workflowBlocked
-        ? "Complete Triage and Disposition before applying handoff."
-        : prototypeTarget && routeSelectionDraft.repoMode === "not-required"
-          ? "The recorded decision has no source location. Handoff is unavailable until the proposal owner corrects the record."
-        : repositoryGateBlocked
-          ? "Confirm the repository for this proposal before handing it off."
-          : handoffNotesReady
-            ? "Record the handoff and continue to the selected destination."
-            : "Add handoff notes before applying the handoff.";
+  let confirmation: ProposalWorkflowConfirmation = {
+    title: "Add handoff notes", description: "Add notes for the receiving workspace before sending the handoff.",
+    statusLabel: "Notes needed", tone: "warn",
+  };
+  if (handoffRecorded) {
+    confirmation = draft.result === "blocked"
+      ? { title: "Handoff block recorded", description: "Review the recorded blocker in History.", statusLabel: "Blocked", tone: "warn" }
+      : { title: "Handoff recorded", description: "The receiving workspace has confirmed the handoff.", statusLabel: "Recorded", tone: "ok" };
+  } else if (sourceReviewBlocked) {
+    confirmation = { title: "Source review required", description: "Review the current proposal before handing it off.", statusLabel: "Locked", tone: "warn" };
+  } else if (workflowBlocked) {
+    confirmation = { title: "Previous step incomplete", description: "Complete Triage and Disposition before handing off.", statusLabel: "Locked", tone: "warn" };
+  } else if (repositoryGateBlocked) {
+    confirmation = {
+      title: "Handoff blocked", statusLabel: "Blocked", tone: "warn",
+      description: repositoryHandoffBlockDescription(routeSelectionDraft, repositoryFulfilment),
+    };
+  } else if (targetApplicationError || targetTerminalFailure) {
+    confirmation = { title: "Handoff needs attention", description: "Check the existing Prototype handoff and its current result.", statusLabel: "Action needed", tone: "warn" };
+  } else if (targetApplication?.status === "review-required") {
+    confirmation = { title: "Waiting for Prototype review", description: "Check handoff status after the pull request is reviewed and merged.", statusLabel: "In review", tone: "warn" };
+  } else if (targetApplicationPending || targetApplication) {
+    confirmation = { title: "Handoff in progress", description: "Confirmation appears when the receiving workspace records the handoff.", statusLabel: "Pending", tone: "info" };
+  } else if (handoffNotesReady) {
+    confirmation = { title: "Ready to hand off", description: "Send the handoff to the selected workspace.", statusLabel: "Ready", tone: "info" };
+  }
   const primaryActionLabel = !prototypeTarget
     ? "Hand off to Delivery"
     : targetApplicationPending
@@ -175,15 +191,10 @@ export function proposalHandoffStepProjection({
 
   return {
     canApply,
-    handoffActionDescription,
-    handoffPanelTitle,
+    confirmation,
     handoffRecorded,
-    handoffStatusLabel,
-    handoffTone,
     primaryActionLabel,
     repositoryGateBlocked,
-    repositoryGateRef,
-    repositoryGateResolved,
     targetApplicationCanCancel:
       prototypeTarget &&
       !targetApplicationPending &&

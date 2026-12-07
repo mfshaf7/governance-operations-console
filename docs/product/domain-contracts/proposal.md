@@ -141,6 +141,18 @@ Proposal Control uses:
 The selected-record launcher is only orientation plus a first-class action to
 open Proposal Hub. It must not become the hub itself.
 
+Triage, Disposition, and Handoff show a content-sized confirmation panel at the
+top of the right zone. Use the Teras rail treatment and a written status. Green
+confirms the recorded result for that step. A ready draft, pending review, or
+read-only view with missing details uses its own status. The Handoff summary
+shows the recorded triage summary, decision, route rationale, destination, and
+source. When the receiving workspace confirms the result, Handoff remains
+available with the exact receiving record and the prepared notes available from
+owner history. A capped note summary is labeled as an excerpt. The triage
+summary and the Handoff notes fill their available reading or editing area.
+Recorded Handoff and History notes use the shared dark readout treatment with
+internal scrolling for long text.
+
 ## Source Structure
 
 Proposal is a compact operation domain, but it uses the same ownership-layer
@@ -260,10 +272,11 @@ Landing/maturity/graduation boundaries apply. Historical decisions are not rewri
 Repository is a gate selected during
 Disposition and reviewed during Handoff. A proposal waiting on repository keeps
 its selected Delivery or Prototype route while Handoff remains blocked.
-The Handoff view shows the repository request, recorded destination and
-repository confirmation state. Repository Control shows creation and attachment
-progress. The Handoff view keeps the notes draft out of view until Repository
-Control confirms the request.
+The Handoff summary shows the recorded destination and source status. The
+Handoff Gate reads one page of Repository Control results for the exact request,
+shows the available creation or confirmation status, and opens that request for
+resolution. Handoff keeps the notes draft hidden until Repository Control
+confirms the request.
 
 Delivery and Prototype handoff packets must carry source-custody
 classification, not only route intent. The classification must identify

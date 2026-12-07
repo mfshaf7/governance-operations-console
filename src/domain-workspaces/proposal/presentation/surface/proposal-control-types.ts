@@ -17,7 +17,7 @@ import {
   type ProposalStatusFilter,
 } from "../shared/proposal-display-model.ts";
 import type { OperationSurfaceStatusModel } from "../../../operation-contracts/surface-status.ts";
-import type { ConfirmedProposalHandoff, ProposalTargetApplicationResult } from "../../live-runtime/proposal-live-types.ts";
+import type { ConfirmedProposalHandoff, PreparedProposalHandoff, ProposalTargetApplicationResult } from "../../live-runtime/proposal-live-types.ts";
 
 export type ProposalControlController = {
   draftState: "clean" | "edited" | "pending";
@@ -64,6 +64,7 @@ export type ProposalControlController = {
   hub: {
     initialStep: "hub" | "history" | "handoff";
     confirmedHandoff: ConfirmedProposalHandoff | null;
+    preparedHandoff: PreparedProposalHandoff | null;
     previewMode:boolean;sourceLoading:boolean;sourceError:string|null;onRetrySource:()=>void;
     sourceHistory:import("../../live-runtime/proposal-live-types.ts").ProposalOosHistory|null;
     historyPending:boolean;historyError:string|null;onLoadHistory:()=>Promise<void>;

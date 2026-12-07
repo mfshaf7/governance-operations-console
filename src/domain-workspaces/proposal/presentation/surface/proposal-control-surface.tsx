@@ -88,7 +88,7 @@ export function ProposalControlSurface({
               "data-proposal-register": "standard",
             }}
             density="compact-control"
-            footer={controller.source.page ? <div data-proposal-pagination="true"><TerasRegisterPagination label="Proposal" offset={controller.source.pageOffset} count={controller.proposals.filtered.length} page={controller.source.pageNumber}
+            footer={controller.source.page ? <div data-proposal-pagination="true"><TerasRegisterPagination density="compact" label="Proposal" offset={controller.source.pageOffset} count={controller.proposals.filtered.length} page={controller.source.pageNumber}
               pending={controller.source.pagePending} unavailable={Boolean(pageRecovery)} recovery={pageRecovery} hasPrevious={controller.source.hasPrevious} hasNext={Boolean(controller.source.page.next_cursor)} onPrevious={()=>void controller.source.onPrevious()} onNext={()=>void controller.source.onNext()} nextLabel="Next"/></div>
               : sourceFailure && !controller.source.loading ? (
                 <TerasActionRow layout="split">
@@ -187,6 +187,7 @@ export function ProposalControlSurface({
       <ProposalHubModal
         initialStep={controller.hub.initialStep}
         confirmedHandoff={controller.hub.confirmedHandoff}
+        preparedHandoff={controller.hub.preparedHandoff}
         previewMode={controller.hub.previewMode}
         sourceLoading={controller.hub.sourceLoading} sourceError={controller.hub.sourceError} onRetrySource={controller.hub.onRetrySource}
         sourceHistory={controller.hub.sourceHistory} historyPending={controller.hub.historyPending} historyError={controller.hub.historyError} onLoadHistory={controller.hub.onLoadHistory}

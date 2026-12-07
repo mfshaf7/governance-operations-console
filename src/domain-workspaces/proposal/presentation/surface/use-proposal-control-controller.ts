@@ -24,6 +24,7 @@ import { proposalWorkflowDraftsFromReceipts } from "../../local-runtime/proposal
 import {
   projectProposalCanonicalDrafts,
   projectProposalLiveRecords,
+  projectPreparedProposalHandoff,
   proposalLiveWorkspaceStatus,
 } from "../../live-runtime/proposal-live-projection.ts";
 import { useProposalCaptureRecovery } from "../../local-runtime/use-proposal-capture-recovery.ts";
@@ -367,10 +368,12 @@ export function useProposalControlController({
         : null,
     [hubProposalId, proposals],
   );
-  const currentHandoff = liveSnapshot?.status === "current" ? liveSnapshot.records.find(record =>
+  const currentHandoffRecord = liveSnapshot?.status === "current" ? liveSnapshot.records.find(record =>
     !record.summaryOnly && record.projection.proposal_id === hubProposalId &&
-    record.projection.projection_state === "current")?.projection : undefined;
+    record.projection.projection_state === "current") : undefined;
+  const currentHandoff = currentHandoffRecord?.projection;
   const handoff = currentHandoff?.handoff;
+  const preparedHandoff = currentHandoffRecord ? projectPreparedProposalHandoff(currentHandoffRecord) : null;
   const confirmedHandoff: ConfirmedProposalHandoff | null = currentHandoff?.route &&
     handoff?.state === "applied" && handoff.target_record_ref && handoff.target_receipt_ref && handoff.packet_ref
     ? { target: currentHandoff.route.target, recordRef: handoff.target_record_ref,
@@ -544,6 +547,7 @@ export function useProposalControlController({
     hub: {
       initialStep: hubInitialStep,
       confirmedHandoff,
+      preparedHandoff,
       previewMode,
       sourceLoading: Boolean(hubProposalId && !previewMode &&
         (!hubProposal || liveSnapshot?.records.find(record => record.projection.proposal_id === hubProposalId)?.summaryOnly)),

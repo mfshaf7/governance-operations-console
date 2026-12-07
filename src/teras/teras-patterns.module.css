@@ -2086,6 +2086,10 @@
   padding-top: 0.72rem;
 }
 
+.terasRegisterPanelFooter:has(.registerPagination[data-density="compact"]) {
+  padding-top: 0.36rem;
+}
+
 @media (max-width: 1120px) {
   .terasRecordControlSummaryGrid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -7773,7 +7777,29 @@
 }
 
 .registerPageSize { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; white-space: nowrap; }
-.registerPageSize > button { width: 72px; min-height: 32px; padding: 6px 10px; font-size: 11px; }
+
+.registerPagination[data-density="compact"] .actionRow,
+.registerPagination[data-density="compact"] .actionRowStart,
+.registerPagination[data-density="compact"] .actionRowEnd,
+.registerPagination[data-density="compact"] .registerPageSize {
+  gap: 0.36rem;
+}
+
+.registerPagination[data-density="compact"] .actionButton {
+  min-height: 1.625rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.55rem;
+  font-size: 0.54rem;
+}
+
+.registerPagination[data-density="compact"] .registerPageSize .filterSelectButton {
+  width: 3.5rem;
+  min-height: 1.625rem;
+  gap: 0.25rem;
+  padding: 0.25rem 0.45rem;
+  border-radius: 0.55rem;
+  font-size: 0.65rem;
+}
 
 /* Explicit widths keep primary content legible and column resizing predictable. */
 .recordTableShell[data-column-sizing="ready"] .recordTable {

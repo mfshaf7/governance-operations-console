@@ -19,6 +19,7 @@ import {
   type ProposalRouteSelectionTarget,
 } from "../../../../work-model/proposal-disposition-model.ts";
 import type { ProposalWorkspaceScenario } from "../../../../read-model/proposal-workspace-read-model.ts";
+import type { ProposalWorkflowConfirmation } from "../../session/proposal-workflow-confirmation-panel.tsx";
 
 export type ProposalDispositionChoiceOption<TId extends string> = {
   id: TId;
@@ -147,12 +148,14 @@ export function proposalDispositionRoutePanelProjection(accepting: boolean) {
 }
 
 export function proposalDispositionStepProjection({
+  existingRepositoryReady,
   registeredRepositories = proposalRegisteredRepoOptions,
   decisionDraft,
   proposal,
   readOnly,
   routeSelectionDraft,
 }: {
+  existingRepositoryReady: boolean;
   registeredRepositories?: ProposalRegisteredRepoOption[];
   decisionDraft: ProposalDecisionDraft;
   proposal: ProposalWorkspaceScenario;
@@ -167,6 +170,7 @@ export function proposalDispositionStepProjection({
   const dispositionCompleted =
     dispositionRecorded || dispositionReadModelReadOnly;
   const accepting = decisionDraft.outcome === "accepted";
+  const outcomeChosen = Boolean(decisionDraft.outcomeChosen || decisionDraft.appliedAt || routeSelectionDraft.appliedAt);
   const routeSupportsRepository =
     accepting &&
     proposalRouteSelectionSupportsRepository(routeSelectionDraft.routeTarget);
@@ -181,8 +185,41 @@ export function proposalDispositionStepProjection({
   const notesComplete = proposalWorkflowTextValid(decisionDraft.notes);
   const sourceParkedRevisit =
     proposal.status === "parked" && !dispositionRecorded;
-  const canApply = !dispositionCompleted && routeComplete && notesComplete;
+  const repositoryReady = !accepting || routeSelectionDraft.repoMode !== "existing" || existingRepositoryReady;
+  const canApply = !dispositionCompleted && outcomeChosen && routeComplete && notesComplete && repositoryReady;
   const decisionCopy = proposalDecisionOutcomeCopy(decisionDraft.outcome);
+  const confirmation: ProposalWorkflowConfirmation = dispositionRecorded
+    ? {
+        title: "Decision recorded",
+        statusLabel: "Recorded",
+        tone: "ok",
+        description: accepting
+          ? `The decision and route to ${routeSelectionDraft.routeTarget === "Prototype" ? "Prototype Studio" : "Delivery"} are recorded.`
+          : `The proposal was ${decisionCopy.label}.`,
+      }
+    : dispositionReadModelReadOnly
+      ? {
+          title: "Review decision",
+          statusLabel: "Read-only",
+          tone: "muted",
+          description: proposalWorkflowClosed(proposal)
+            ? "Review the decision details available for this closed workflow."
+            : "Review the current proposal before recording a decision.",
+        }
+      : {
+          title: canApply ? "Ready to record" : "Decision needed",
+          statusLabel: canApply ? "Ready" : "Pending",
+          tone: canApply ? "info" : "warn",
+          description: !outcomeChosen
+            ? "Choose an outcome and add decision notes."
+            : !routeComplete
+              ? "Complete the destination and source choices for this decision."
+              : !notesComplete
+                ? "Complete the required decision notes."
+                : !repositoryReady
+                  ? "Verify the selected repository before recording the decision."
+                  : "Use Record decision to save the outcome.",
+        };
   const dispositionTone: TerasTone = proposalWorkflowClosed(proposal)
     ? proposal.tone
     : dispositionCompleted
@@ -197,12 +234,16 @@ export function proposalDispositionStepProjection({
   const statusLabel = dispositionRecorded
     ? "recorded"
     : dispositionReadModelReadOnly
-      ? "complete"
-      : !routeComplete
-        ? "route needed"
-        : !notesComplete
-          ? "notes needed"
-          : "ready";
+      ? "read-only"
+      : !outcomeChosen
+        ? "outcome needed"
+        : !routeComplete
+          ? "route needed"
+          : !notesComplete
+            ? "notes needed"
+            : !repositoryReady
+              ? "repository check needed"
+              : "ready";
   const actionLabel = dispositionRecorded
     ? "Disposition Recorded"
     : dispositionReadModelReadOnly
@@ -253,6 +294,7 @@ export function proposalDispositionStepProjection({
       proposal,
     }),
     canApply,
+    confirmation,
     decisionCopy,
     decisionDescription,
     decisionTitle,
@@ -261,6 +303,7 @@ export function proposalDispositionStepProjection({
     dispositionRecorded,
     dispositionTone,
     notesComplete,
+    outcomeChosen,
     routeComplete,
     routeHasRepositoryGate,
     routeSupportsRepository,

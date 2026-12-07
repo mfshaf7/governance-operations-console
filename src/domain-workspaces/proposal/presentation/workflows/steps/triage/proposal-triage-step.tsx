@@ -23,6 +23,7 @@ import type { ProposalWorkflowNavigationTarget } from "../../../../work-model/pr
 import type { ProposalWorkflowStepProjection } from "../../../../work-model/proposal-workflow-step-model.ts";
 import type { ProposalWorkspaceScenario } from "../../../../read-model/proposal-workspace-read-model.ts";
 import { ProposalWorkflowProgressPanel } from "../../session/proposal-workflow-progress-panel.tsx";
+import { ProposalWorkflowConfirmationPanel } from "../../session/proposal-workflow-confirmation-panel.tsx";
 import { proposalSubjectMetadata } from "../../../shared/proposal-display-model.ts";
 import {
   proposalTriageStepProjection,
@@ -54,6 +55,7 @@ export function ProposalTriageStep({
     advisorTranscript,
     gateStatusLabel,
     gateTitle,
+    gateTone,
     progressStatusLabel,
     progressTitle,
     triageActionDescription,
@@ -172,20 +174,10 @@ export function ProposalTriageStep({
         </TerasZone>
 
         <TerasZone fit="fill">
-          <TerasPanel
-            frame="padded"
-            treatment="rail"
-            spacing="normal"
-            tone={triageTone}
-          >
-            <TerasPanelHeader
-              description={triageActionDescription}
-              kicker="Triage Gate"
-              statusLabel={gateStatusLabel}
-              statusTone={triageTone}
-              title={gateTitle}
-            />
-          </TerasPanel>
+          <ProposalWorkflowConfirmationPanel
+            confirmation={{ description: triageActionDescription, statusLabel: gateStatusLabel, title: gateTitle, tone: gateTone }}
+            kicker="Triage Gate"
+          />
 
           <TerasAdvisorPanel
             fill

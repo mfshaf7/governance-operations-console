@@ -35,6 +35,7 @@ export function proposalTriageStepProjection({
   const triageLocked = triageCompleted || triageSourceBlocked;
   const canApply = !triageLocked && proposalWorkflowTextValid(draft.summary);
   const triageTone: TerasTone = triageCompleted ? "ok" : "warn";
+  const gateTone: TerasTone = triageReceiptRecorded ? "ok" : triageReadModelReadOnly ? "muted" : "warn";
   const triageActionLabel = triageReceiptRecorded
     ? "Triage Recorded"
     : triageSourceBlocked
@@ -49,7 +50,7 @@ export function proposalTriageStepProjection({
     : triageSourceBlocked
       ? "Source data is not current yet. Review only; record triage after the source refreshes."
       : triageReadModelReadOnly
-        ? "Summary is already available for Disposition."
+        ? normalizedSummary ? "Review the available summary." : "No recorded summary is available for this proposal."
         : canApply
           ? "Summary is ready to record."
           : "Add a summary to continue.";
@@ -74,7 +75,7 @@ export function proposalTriageStepProjection({
       : triageSourceBlocked
         ? "source"
         : triageReadModelReadOnly
-          ? "complete"
+          ? "read-only"
           : canApply
             ? "ready"
             : "summary needed",
@@ -83,8 +84,9 @@ export function proposalTriageStepProjection({
       : triageSourceBlocked
         ? "Source Update Required"
         : triageReadModelReadOnly
-          ? "Triage Complete"
+          ? "Review Triage"
           : "Triage Review",
+    gateTone,
     progressStatusLabel: triageReceiptRecorded
       ? "recorded"
       : triageSourceBlocked

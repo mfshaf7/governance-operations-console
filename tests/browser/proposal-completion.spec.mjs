@@ -45,6 +45,9 @@ test("historical implementation stays Done through Hub, locked Disposition and H
   const hub = page.getByRole("dialog", {name:"Proposal Hub",exact:true});
   await expect(hub.getByRole("button",{name:/Handoff/})).toBeDisabled();
   await hub.getByRole("button",{name:/Disposition.*Archive/}).click();
+  const confirmation = page.getByRole("region", {name:"Disposition Gate", exact:true});
+  await expect(confirmation).toContainText("Read-only");
+  await expect(confirmation).toHaveCSS("--panel-rgb", "245, 239, 226");
   await expect(page.getByText("No route details were recorded for this completed proposal. No new route is required.",{exact:true})).toBeVisible();
   await expect(page.getByRole("radiogroup",{name:"Proposal route target",exact:true})).toHaveCount(0);
   await expect(page.getByRole('button', {name:'Record decision', exact:true})).toHaveCount(0);
@@ -55,15 +58,84 @@ test("historical implementation stays Done through Hub, locked Disposition and H
 });
 
 for (const target of ["delivery", "prototype"]) test(`completed ${target} handoff retains read-only inspection`, async ({page}) => {
-  const record = proposalCompletionRecord({status:"accepted",route:proposalCompletionRoute(target),handoff:{state:"applied",packet_ref:"proposal-handoff:example",target_receipt_ref:"receipt:example",target_record_ref:"record:example"}});
+  const targetRecord = target === "delivery" ? "openproject://work_packages/901" : "record://prototype-captures/proposal-851";
+  const record = proposalCompletionRecord({status:"accepted",record_version:"version-19",route:proposalCompletionRoute(target),handoff:{state:"applied",packet_ref:"proposal-handoff:idea-851:version-17",target_receipt_ref:"receipt:example",target_record_ref:targetRecord}});
+  const preparedEvent = {
+    schema_version:1, event_id:"proposal-event:851:prepared", event_type:"handoff-prepared",
+    proposal_id:"idea-851", record_version:"version-18", status_before:"accepted", status_after:"accepted",
+    actor:{kind:"operator",id:"operator:fixture"}, command_id:"command:prepare", receipt_refs:["receipt:prepare"],
+    summary:"Keep the first release limited to the original pilot.", occurred_at:"2026-06-21T06:00:00Z",
+  };
+  record.history.events = [preparedEvent, {...preparedEvent,event_id:"proposal-event:851:applied",event_type:"handoff-applied",
+    record_version:"version-19",command_id:"command:apply",receipt_refs:["receipt:example"],summary:"Applied the prepared Proposal handoff.",occurred_at:"2026-06-21T07:00:00Z"}];
   const writes = await openProposal(page, record);
   await expect(page.getByRole("heading",{name:"Proposal Complete",exact:true})).toBeVisible();
   await page.getByRole("dialog",{name:"Proposal Hub",exact:true}).getByRole("button",{name:/Handoff.*Archive/}).click();
   await expect(page.getByRole("dialog",{name:"Proposal Handoff",exact:true})).toBeVisible();
+  const confirmation = page.getByRole("region", {name:"Handoff Gate", exact:true});
+  await expect(confirmation.getByRole("heading", {name:"Handoff recorded", exact:true})).toBeVisible();
+  await expect(confirmation).toHaveCSS("--panel-rgb", "130, 236, 151");
+  const summary = page.getByRole("region", {name:"Handoff summary", exact:true});
+  await expect(summary).toContainText(record.projection.triage_summary);
+  await expect(summary).toContainText(record.projection.decision_notes);
+  await expect(summary).toContainText(record.projection.route.rationale);
+  await expect(summary.getByRole("table", {name:"Handoff summary facts"})).toContainText(target === "delivery" ? "Epic #901" : "proposal-851");
+  await expect(page.getByRole("article", {name:"Handoff notes", exact:true})).toHaveText(preparedEvent.summary);
+  await expect(confirmation.getByRole("button", {name:target === "delivery" ? "Open Work Design" : "Open Prototype", exact:true})).toBeEnabled();
   await expect(page.locator('[data-proposal-workflow-action="view-history"]')).toBeEnabled();
   expect(await page.getByRole("dialog",{name:"Proposal Handoff",exact:true}).locator('textarea:not([readonly]):not([disabled])').count()).toBe(0);
   await page.locator('[data-proposal-workflow-action="view-history"]').click();
   await expect(page.getByRole("dialog",{name:"Proposal History",exact:true})).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test("confirmed Delivery handoff keeps the reviewed summary open", async ({page}) => {
+  const record = proposalCompletionRecord({
+    status: "accepted", record_version: "version-18", route: proposalCompletionRoute(),
+    handoff: { state: "ready", packet_ref: "proposal-handoff:idea-851:version-17", target_receipt_ref: null, target_record_ref: null },
+  });
+  const prepared = {
+    schema_version: 1, event_id: "proposal-event:851:prepared", event_type: "handoff-prepared",
+    proposal_id: "idea-851", record_version: "version-18", status_before: "accepted", status_after: "accepted",
+    actor: { kind: "operator", id: "operator:fixture" }, command_id: "command:prepare", receipt_refs: ["receipt:prepare"],
+    summary: "Review the pilot results before extending the work.", occurred_at: "2026-06-21T06:00:00Z",
+  };
+  record.history.events = [prepared];
+  const writes = await openProposal(page, record);
+  await page.locator('[data-proposal-hub-primary-action="true"]').click();
+  const handoff = page.getByRole("dialog", { name: "Proposal Handoff", exact: true });
+  await expect(handoff.getByRole("article", { name: "Handoff notes", exact: true })).toHaveText(prepared.summary);
+  let applications = 0;
+  await page.route("**/api/proposals/idea-851/handoff/apply", async route => {
+    expect(route.request().postDataJSON()).toEqual({ proposalId: "idea-851", source: {
+      handoffPacketRef: "proposal-handoff:idea-851:version-17",
+      recordRef: "openproject://work_packages/851", recordVersion: "version-18", status: "accepted",
+    }});
+    applications++;
+    const event = { ...prepared, event_id: "proposal-event:851:applied", event_type: "handoff-applied",
+      record_version: "version-19", command_id: "command:apply", receipt_refs: ["receipt:target"],
+      summary: "Applied the prepared Proposal handoff to Delivery.", occurred_at: "2026-06-21T07:00:00Z" };
+    const targetRef = "openproject://work_packages/901";
+    record.projection = { ...record.projection, record_version: "version-19", handoff: { ...record.projection.handoff,
+      state: "applied", target_receipt_ref: "receipt:target", target_record_ref: targetRef } };
+    record.history = { ...record.history, record_version: "version-19", events: [prepared, event] };
+    await route.fulfill({ status: 201, json: {
+      schema_version: 1, application_id: "application:fixture", replayed: false, event,
+      projection: record.projection, history: record.history,
+      receipt: { owner: "operator-orchestration-service", receipt_ref: "receipt:target", recorded_at: event.occurred_at,
+        source_record_ref: record.projection.record_ref, source_record_version: "version-19", target_record_ref: targetRef,
+        target_record_system: "openproject" },
+    } });
+  });
+  await handoff.getByRole("button", { name: "Hand off to Delivery", exact: true }).click();
+  const result = page.getByRole("dialog", { name: "Handed off to Delivery", exact: true });
+  await expect(result).toContainText("Epic #901");
+  await page.keyboard.press("Escape");
+  await expect(result).toBeHidden();
+  await expect(handoff.getByRole("table", { name: "Handoff summary facts" })).toContainText("Epic #901");
+  await expect(handoff.getByRole("article", { name: "Handoff notes", exact: true })).toHaveText(prepared.summary);
+  await expect(handoff.getByRole("button", { name: "Hand off to Delivery", exact: true })).toHaveCount(0);
+  expect(applications).toBe(1);
   expect(writes).toEqual([]);
 });
 

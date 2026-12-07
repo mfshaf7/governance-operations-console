@@ -208,9 +208,6 @@ export function useProposalWorkflowSessionController({
     }
 
     const result = await onApplyHandoffDraft(activeHandoffDraft);
-    if (result.complete) {
-      setActiveWorkflowStep("hub");
-    }
     return result.complete;
   };
   const runFooterMove = async () => {

@@ -268,7 +268,12 @@ test("Proposal returns to the same handoff only after exact repository confirmat
  await page.getByRole("row").filter({hasText:"Synthetic pending repository gate"}).click();
  await page.locator('[data-proposal-open-hub-action="true"]').click();
  await page.locator('[data-proposal-hub-primary-action="true"]').click();
- await page.getByRole("dialog",{name:"Proposal Handoff",exact:true}).getByRole("button",{name:"Open repository request",exact:true}).click();
+ const handoff=page.getByRole("dialog",{name:"Proposal Handoff",exact:true});
+ const handoffGate=handoff.getByRole("region",{name:"Handoff Gate",exact:true});
+ await expect(handoffGate).toContainText("Confirm synthetic-workspace/synthetic-source in Repository Control to continue.");
+ await expect(handoff.getByRole("table",{name:"Handoff summary facts"})).toContainText("synthetic-workspace/synthetic-source");
+ await expect(handoff.getByRole("textbox",{name:"Handoff notes",exact:true})).toHaveCount(0);
+ await handoffGate.getByRole("button",{name:"Open repository request",exact:true}).click();
  const gate=page.getByRole("dialog",{name:"Repository request",exact:true});
  await expect(gate.getByRole("heading",{name:"Synthetic pending repository gate",exact:true})).toBeVisible();
  await gate.getByText("Technical details",{exact:true}).click();
@@ -295,9 +300,9 @@ test("Proposal returns to the same handoff only after exact repository confirmat
  await gate.getByRole("textbox",{name:"Repository resolution notes",exact:true}).fill("This verified repository fulfils this request.");
  await gate.getByRole("button",{name:"Confirm repository",exact:true}).click();
  await gate.getByRole("button",{name:"Return to Handoff",exact:true}).click();
- const handoff=page.getByRole("dialog",{name:"Proposal Handoff",exact:true});
  await expect(handoff).toContainText("Synthetic pending repository gate");
- await expect(handoff).toContainText(resolution.resolved_repo_ref);
+ await expect(handoff.getByRole("table",{name:"Handoff summary facts"})).toContainText(resolution.resolved_repo_ref);
+ await expect(handoff.getByRole("textbox",{name:"Handoff notes",exact:true})).toBeEditable();
  await expect(handoff.getByRole("button",{name:"Open repository request",exact:true})).toHaveCount(0);
  expect(confirmations).toBe(1);
  expect(writes).toEqual([]);

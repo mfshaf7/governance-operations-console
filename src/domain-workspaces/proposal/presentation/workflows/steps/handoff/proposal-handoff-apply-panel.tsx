@@ -4,14 +4,16 @@ import { useState } from "react";
 import {
   TerasActionButton,
   TerasActionRow,
-  TerasContentRegion,
   TerasContentTray,
   TerasDialog,
+  TerasDocument,
   TerasNoteField,
   TerasPanel,
   TerasPanelHeader,
+  TerasPanelStack,
+  TerasReadoutField,
 } from "@/teras";
-import type { ProposalTargetApplicationResult } from "../../../../live-runtime/proposal-live-types.ts";
+import type { PreparedProposalHandoff, ProposalTargetApplicationResult } from "../../../../live-runtime/proposal-live-types.ts";
 import type { ProposalRouteSelectionDraft } from "../../../../work-model/proposal-disposition-model.ts";
 import type { ProposalHandoffDraft } from "../../../../work-model/proposal-handoff-model.ts";
 import { proposalWorkflowTextLabel, proposalWorkflowTextLength, proposalWorkflowTextLimit } from "../../../../work-model/proposal-text-limits.ts";
@@ -23,95 +25,91 @@ export function ProposalHandoffApplyPanel({
   onApplyDraft,
   onNotesChange,
   previewMode,
+  preparedHandoff,
   projection,
   routeSelectionDraft,
   targetApplication,
-  targetApplicationError,
-  waitingForRepository,
 }: {
   draft: ProposalHandoffDraft;
   onCancelTargetApplication: () => void;
   onApplyDraft: () => void;
   onNotesChange: (notes: string) => void;
   previewMode: boolean;
+  preparedHandoff: PreparedProposalHandoff | null;
   projection: ProposalHandoffStepProjection;
   routeSelectionDraft: ProposalRouteSelectionDraft;
   targetApplication?: ProposalTargetApplicationResult | null;
-  targetApplicationError?: string | null;
-  waitingForRepository: boolean;
 }) {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const {
-    canApply, handoffActionDescription, handoffPanelTitle, handoffRecorded, handoffStatusLabel,
-    handoffTone, primaryActionLabel, repositoryGateBlocked, targetApplicationCanCancel, workflowBlocked,
+    canApply, handoffRecorded, primaryActionLabel, repositoryGateBlocked, targetApplicationCanCancel, workflowBlocked,
   } = projection;
   const readOnly = handoffRecorded || workflowBlocked || repositoryGateBlocked;
   const review = targetApplication?.review;
-  const notesReadOnly = readOnly || Boolean(targetApplication);
+  const notesReadOnly = readOnly || Boolean(preparedHandoff || targetApplication);
+  const noteLabel = preparedHandoff?.excerpt ? "Handoff note excerpt" : "Handoff notes";
+  const notes = preparedHandoff ? preparedHandoff.notes : handoffRecorded && !previewMode ? null : draft.notes;
   const reviewOpen = review?.state === "open" && review.repository === "workspace-prototype-studio";
   const invalidNotes = proposalWorkflowTextLength(draft.notes) > proposalWorkflowTextLimit;
   const guidance = routeSelectionDraft.routeTarget === "Delivery"
-    ? "Delivery records Intake automatically. The work then continues in Work Design."
+    ? "Delivery records Intake automatically. Continue in Work Design."
     : previewMode ? "Preview records the handoff locally." : "This opens a pull request for review in Prototype Studio.";
-
-  if (waitingForRepository) {
-    return (
-      <TerasPanel frame="padded" treatment="rail" fit="content" spacing="normal" tone="warn">
-        <TerasPanelHeader
-          description="Handoff can continue once the repository request is confirmed."
-          kicker="Readiness"
-          title="Handoff blocked"
-        />
-      </TerasPanel>
-    );
-  }
 
   return (
     <>
-      <TerasPanel frame="padded" treatment="rail" fit="fill" layout="header-body" overflow="hidden" spacing="normal" tone={handoffTone}>
+      <TerasPanel
+        density="compact"
+        frame="padded"
+        fit="fill"
+        layout={readOnly ? "header-body" : "header-body-footer"}
+        overflow="hidden"
+        spacing="tight"
+        treatment="neutral"
+      >
         <TerasPanelHeader
-          description={handoffActionDescription}
-          kicker="Handoff Gate"
-          statusLabel={handoffRecorded ? handoffStatusLabel : undefined}
-          statusTone={handoffTone}
-          title={handoffPanelTitle}
+          description={preparedHandoff?.excerpt ? "History provides the first 1,000 characters of these notes." : notesReadOnly ? "Review the available handoff notes." : guidance}
+          kicker={handoffRecorded ? "Recorded handoff" : preparedHandoff ? "Prepared handoff" : "Handoff draft"}
+          title="Handoff notes"
         />
-        <TerasContentRegion fill scroll gap="normal">
-          {!readOnly || draft.notes.trim() ? (
+        <TerasPanelStack fill="first">
+          {notesReadOnly ? (
+            <TerasReadoutField
+              label={noteLabel}
+              scrollHeight="fill"
+              value={notes?.trim() ? <TerasDocument ariaLabel={noteLabel} content={notes} /> : "No handoff notes are available in this record."}
+            />
+          ) : (
             <TerasNoteField
+              fill
               aria-label="Handoff notes"
               aria-invalid={invalidNotes}
               density="compact"
               label={proposalWorkflowTextLabel("Handoff notes", draft.notes)}
               onValueChange={onNotesChange}
               placeholder="Record any context the receiving workspace should know."
-              readOnly={notesReadOnly}
+              status={invalidNotes ? "Over limit" : undefined}
               value={draft.notes}
             />
-          ) : null}
-          {invalidNotes ? <TerasContentTray kicker="Shorten the handoff notes before submitting" /> : null}
-          {targetApplicationError ? (
-            <TerasContentTray kicker="The Prototype handoff needs attention" description="Check the existing handoff before sending another request." />
-          ) : null}
+          )}
           {reviewOpen ? (
-            <TerasContentTray kicker="Waiting for Prototype review" description="After the pull request is reviewed and merged, check its status here.">
+            <TerasContentTray kicker="Prototype pull request" description="Open the pull request to review the proposed changes.">
               <a href={`https://github.com/mfshaf7/workspace-prototype-studio/pull/${review.number}`} rel="noopener noreferrer" target="_blank">Open pull request #{review.number}</a>
             </TerasContentTray>
           ) : review?.merged && targetApplication?.status !== "succeeded" ? (
             <TerasContentTray kicker={targetApplication && projection.canApply ? "Review merged" : "Verifying the Prototype entry"}
               description="The handoff completes when Prototype Studio confirms the entry." />
-          ) : !readOnly && !targetApplication ? <TerasContentTray kicker="What happens next" description={guidance} /> : null}
-          {!readOnly ? (
-            <TerasActionRow>
-              <TerasActionButton data-proposal-handoff-primary-action="true" disabled={!canApply} onClick={onApplyDraft}>
-                {primaryActionLabel}
-              </TerasActionButton>
-              {targetApplicationCanCancel ? (
-                <TerasActionButton emphasis="secondary" onClick={() => setConfirmCancel(true)}>Cancel Prototype handoff</TerasActionButton>
-              ) : null}
-            </TerasActionRow>
           ) : null}
-        </TerasContentRegion>
+        </TerasPanelStack>
+        {!readOnly ? (
+          <TerasActionRow>
+            <TerasActionButton data-proposal-handoff-primary-action="true" disabled={!canApply} onClick={onApplyDraft}>
+              {primaryActionLabel}
+            </TerasActionButton>
+            {targetApplicationCanCancel ? (
+              <TerasActionButton emphasis="secondary" onClick={() => setConfirmCancel(true)}>Cancel Prototype handoff</TerasActionButton>
+            ) : null}
+          </TerasActionRow>
+        ) : null}
       </TerasPanel>
       <TerasDialog
         actions={(

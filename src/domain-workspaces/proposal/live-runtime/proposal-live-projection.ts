@@ -9,6 +9,7 @@ import type { ProposalHandoffDraft } from "../work-model/proposal-handoff-model.
 import type { ProposalTriageDraft } from "../work-model/proposal-triage-model.ts";
 import type { ProposalWorkflowLocalReceipt } from "../local-runtime/proposal-runtime-model.ts";
 import type {
+  PreparedProposalHandoff,
   ProposalLiveRecord,
   ProposalLiveSnapshot,
   ProposalOosEvent,
@@ -245,6 +246,23 @@ export function projectProposalCanonicalDrafts(
   }
 
   return projection;
+}
+
+export function projectPreparedProposalHandoff(record: ProposalLiveRecord): PreparedProposalHandoff | null {
+  const { handoff, proposal_id: proposalId } = record.projection;
+  if (!handoff.packet_ref) return null;
+
+  // The packet names the version submitted for preparation. Its event records the next version.
+  const packetPrefix = `proposal-handoff:${proposalId}:`;
+  const sourceVersion = handoff.packet_ref.startsWith(packetPrefix)
+    ? /^version-([1-9][0-9]*)$/.exec(handoff.packet_ref.slice(packetPrefix.length))?.[1]
+    : undefined;
+  const version = sourceVersion === undefined ? NaN : Number(sourceVersion);
+  const event = Number.isSafeInteger(version + 1) ? record.history.events.find(candidate =>
+    candidate.proposal_id === proposalId && candidate.event_type === "handoff-prepared" &&
+    candidate.record_version === `version-${version + 1}`) : undefined;
+  const notes = event?.summary.trim() || null;
+  return { notes, excerpt: (event?.summary.length ?? 0) >= 1_000 };
 }
 
 export function proposalLiveWorkspaceStatus(
