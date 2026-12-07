@@ -20,6 +20,12 @@ only product source allowed to read the governed OOS connection, Console
 operator binding, session-projection path, and repository authority-reference
 environment keys.
 
+A profile that omits the WGCF connection keeps its configured OOS-backed
+workspaces available, including Proposals and Delivery. Workspace Registry
+requires WGCF. Supplying part of that connection is an invalid configuration.
+The profile grants no Registry authority until its connection is configured
+and its source is verified.
+
 The same boundary resolves
 `GOVERNANCE_CONSOLE_RUNTIME_OBSERVATION_PATH` for the private Platform-owned
 runtime observation projection. The path remains server-only and must be an

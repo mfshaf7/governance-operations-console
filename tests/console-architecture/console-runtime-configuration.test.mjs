@@ -232,6 +232,19 @@ test("capability projection distinguishes disconnected, invalid, and live state"
     "disconnected",
   );
 
+  const { WGCF_BASE_URL, WGCF_CALLER_SECRET, ...oosOnly } = completeEnv;
+  const withoutContinuity = projectConsoleRuntimeCapabilities(oosOnly, new Date(0));
+  assert.equal(withoutContinuity.mode, "live");
+  assert.equal(withoutContinuity.capabilities.find(({ id }) => id === "proposal")?.source.state, "available");
+  assert.equal(withoutContinuity.capabilities.find(({ id }) => id === "delivery-work-design")?.source.state, "available");
+  assert.equal(withoutContinuity.capabilities.find(({ id }) => id === "workspace-registry")?.source.state, "disconnected");
+
+  for (const partial of [{ WGCF_BASE_URL }, { WGCF_CALLER_SECRET }]) {
+    const incompleteContinuity = projectConsoleRuntimeCapabilities({ ...oosOnly, ...partial }, new Date(0));
+    assert.equal(incompleteContinuity.mode, "invalid");
+    assert.equal(incompleteContinuity.capabilities.find(({ id }) => id === "workspace-registry")?.source.state, "invalid");
+  }
+
   const invalidPreview = projectConsoleRuntimeCapabilities(
     {
       ...completeEnv,
