@@ -26,7 +26,7 @@ async function openProposal(page, record, titleOverride) {
     return Boolean(key && n[key].onClick);
   }, null, {timeout: 60000});
   await page.locator('button[title="Open PROPOSAL"]').click();
-  const title = titleOverride ?? record?.projection.title ?? "Completed proposal — historical route unavailable";
+  const title = titleOverride ?? record?.projection.title ?? "Completed proposal";
   const row = page.getByRole("row").filter({hasText: title});
   await expect(row).toBeVisible({timeout:60000});
   await row.click();
@@ -156,12 +156,16 @@ test("retained route remains inspectable when historical decision notes are abse
   expect(writes).toEqual([]);
 });
 
-test("ordinary disconnected preview includes a completed historical example", async ({page}) => {
+test("ordinary disconnected preview includes the completed proposal's recorded route", async ({page}) => {
   const writes = await openProposal(page);
-  await expect(page.getByRole("heading",{name:"Proposal Complete",exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Delivery Complete",exact:true})).toBeVisible();
+  await expect(page.getByText("implemented",{exact:true})).toBeVisible();
   await expect(page.locator('[data-proposal-hub-primary-action="true"]')).toHaveText("Open History");
   await page.locator('[data-proposal-hub-primary-action="true"]').click();
-  await expect(page.getByRole("dialog",{name:"Proposal History",exact:true})).toBeVisible();
+  const history = page.getByRole("dialog",{name:"Proposal History",exact:true});
+  await expect(history.getByRole("button",{name:/^Handoff recorded,/})).toBeVisible();
+  await history.getByRole("button",{name:/^Decision recorded,/}).click();
+  await expect(history.getByText("governance-operations-console",{exact:true})).toBeVisible();
   expect(writes).toEqual([]);
 });
 

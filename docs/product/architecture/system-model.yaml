@@ -381,9 +381,7 @@ capabilities:
       live_adapter: connected
       delivery_phase: post-baseline
     post_baseline_work:
-      - Reconcile target-owned Delivery and Prototype application receipts.
-      - Add Repository Operation gate resolution after its owner contract is admitted.
-      - Keep proposal lifecycle separate from handoff and downstream completion state.
+      - Move Prototype target intake records and receipts to private installation storage for customer release.
 
   repository:
     label: Repository
@@ -779,7 +777,7 @@ transitions:
     source: proposal
     target: delivery
     business_trigger: An accepted proposal selects governed Delivery.
-    source_output: Versioned Delivery handoff packet with resolved source custody.
+    source_output: Versioned Delivery handoff packet with resolved repository custody or an explicit decision that the work needs no repository.
     validation_owner: workspace-governance-control-fabric
     admission_owner: operator-orchestration-service
     execution_owner: operator-orchestration-service
@@ -788,9 +786,9 @@ transitions:
     target_completion: A Delivery-owned ingress receipt creates an Intake source; Proposal remains accepted until downstream closeout.
     design_status: approved-target
     implementation:
-      console: prototype-only
+      console: implemented
       backend_support: implemented
-      live_adapter: missing
+      live_adapter: connected
       delivery_phase: post-baseline
 
   proposal-to-prototype:
@@ -807,28 +805,28 @@ transitions:
     target_completion: A Prototype-owned application receipt creates an exploring record with Landing required; Proposal remains accepted.
     design_status: approved-target
     implementation:
-      console: prototype-only
-      backend_support: missing
-      live_adapter: missing
+      console: implemented
+      backend_support: implemented
+      live_adapter: connected
       delivery_phase: post-baseline
 
   proposal-repository-gate:
     label: Proposal Repository Gate
     source: proposal
     target: repository
-    business_trigger: A selected Delivery or Prototype route requires new or clarified source custody.
-    source_output: Repository request packet; the selected route remains unchanged.
-    validation_owner: workspace-governance
-    admission_owner: workspace-governance
-    execution_owner: owner-repositories
-    mutation_owner: workspace-governance
-    receipt_owner: workspace-governance
-    target_completion: An active workspace repository reference resolves the gate and returns control to Proposal handoff.
+    business_trigger: The accepted Delivery or Prototype route records a new repository request.
+    source_output: A request tied to the exact Proposal. Repository Control can create the repository or attach a matching one.
+    validation_owner: workspace-governance-control-fabric
+    admission_owner: operator-orchestration-service
+    execution_owner: operator-orchestration-service
+    mutation_owner: openproject
+    receipt_owner: operator-orchestration-service
+    target_completion: OOS verifies the matching custody receipt and repository readiness, records the source choice and its history, and returns to Proposal Handoff.
     design_status: approved-target
     implementation:
-      console: prototype-only
-      backend_support: missing
-      live_adapter: missing
+      console: implemented
+      backend_support: implemented
+      live_adapter: connected
       delivery_phase: post-baseline
 
   repository-request-provisioning:

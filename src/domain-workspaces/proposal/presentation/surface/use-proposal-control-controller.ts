@@ -8,6 +8,7 @@ import {
   proposalWorkspaceReadModel,
   type ProposalWorkspaceScenario,
 } from "../../read-model/proposal-workspace-read-model.ts";
+import { proposalPreviewHistoryReceipts } from "../../local-runtime/proposal-preview-history.ts";
 import {
   createProposalCaptureRequestId,
   getProposalRuntimeCapabilities,
@@ -130,9 +131,12 @@ export function useProposalControlController({
     [liveSnapshot?.records],
   );
   const proposals = previewMode ? effectiveProjection.records : liveProposals;
-  const effectiveWorkflowReceipts = previewMode
-    ? effectiveProjection.workflowReceiptsByProposal
-    : canonicalProjection.workflowReceipts;
+  const effectiveWorkflowReceipts = useMemo(
+    () => previewMode
+      ? { ...effectiveProjection.workflowReceiptsByProposal, ...proposalPreviewHistoryReceipts }
+      : canonicalProjection.workflowReceipts,
+    [previewMode, effectiveProjection.workflowReceiptsByProposal, canonicalProjection.workflowReceipts],
+  );
   const effectiveRepositoryGateResolutions = useMemo(
     () =>
       previewMode

@@ -322,7 +322,7 @@ async function submitProposalUpdate<T>(
     if (!isProposalLiveApiError(value) || response.status >= 500 || [408, 429].includes(response.status)) {
       throw unconfirmed();
     }
-    const changed = /version_stale|application_stale|source_stale|handoff_source_changed/.test(value.code);
+    const changed = /version_stale|application_stale|source_stale|handoff_(source|route)_changed/.test(value.code);
     throw new ProposalUpdateFailure(value.error, changed ? "source-changed" : "rejected");
   }
   try { return verify(value); } catch { throw unconfirmed(); }

@@ -332,6 +332,10 @@ does not create source or permanently assign the finished product's repository.
 Landing and the later Delivery handoff retain their existing custody checks.
 Disposition and Handoff must describe the same scope. Preserve canonical
 repository modes, gate states, references and historical decisions.
+Prototype needs Studio, an existing repository, or a new repository request
+when Disposition is recorded. Handoff uses the recorded route and requires
+resolved custody before preparing a Prototype target. Delivery may record a
+no-repository route for genuine non-source work.
 
 ## States
 
@@ -370,7 +374,7 @@ remain reviewable but read-only.
 
 Proposal must not:
 
-- mutate canonical proposal state before admitted OOS wiring exists
+- mutate canonical proposal state outside the admitted OOS workflow
 - directly create repositories
 - classify Workspace Intake or promote active Workspace inventory
 - directly create Product Portfolio entries or publication packets
@@ -378,7 +382,6 @@ Proposal must not:
 - perform Delivery planning
 - become a persistent agent console
 - add a left-nav workflow section model
-- treat legacy inline Proposal as the implementation baseline
 
 ## Sources
 

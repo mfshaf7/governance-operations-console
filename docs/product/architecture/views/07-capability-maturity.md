@@ -51,9 +51,9 @@ All capabilities and transitions in this view are `approved-target`.
 
 | Transition | Console | Backend | Adapter | Phase |
 | --- | --- | --- | --- | --- |
-| Proposal to Delivery | partial | implemented | partial | post-baseline |
-| Proposal to Prototype | partial | partial | partial | post-baseline |
-| Proposal Repository Gate | prototype-only | missing | missing | post-baseline |
+| Proposal to Delivery | implemented | implemented | connected | post-baseline |
+| Proposal to Prototype | implemented | implemented | connected | post-baseline |
+| Proposal Repository Gate | implemented | implemented | connected | post-baseline |
 | Repository Request and Provisioning | implemented | implemented | connected | dev-integration |
 | Prototype to Delivery | partial | implemented | partial | post-baseline |
 | Delivery Owner Repo Catalog Link | implemented | implemented | connected | dev-integration |

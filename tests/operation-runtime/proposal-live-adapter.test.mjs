@@ -15,7 +15,6 @@ import {
 import {
   applyProposalCommand,
   applyProposalDeliveryHandoff,
-  listProposalLiveRecords,
   listProposalRegister,
   readProposalLiveRecord,
   readProposalHistoryPage,
@@ -85,7 +84,7 @@ test("bounded register retains downstream Delivery truth without opening histori
     record_ref:`openproject://work_packages/${851+index}`,delivery_ref:`openproject://work_packages/${1901+index}`}),
     deliveryLink:{recordRef:`openproject://work_packages/${1901+index}`,sourceState,status:sourceState==="current"?(index<18?"done":"retired"):null}}));
   let calls=0;
-  const read=await listProposalLiveRecords({env,fetchImpl:async(url,init)=>{
+  const {records:read}=await listProposalRegister(undefined,null,{env,fetchImpl:async(url,init)=>{
     calls++;assert.equal(new URL(url).pathname,"/v1/proposals/register");assert.equal(init.method,"GET");assertCanonicalSourceRequest(init);
     return registerResponse(records);
   }});
@@ -94,7 +93,7 @@ test("bounded register retains downstream Delivery truth without opening histori
   assert.equal(surface.filter(row=>row.status==="retired").length,sourceState==="current"?3:0);
   assert.equal(surface.filter(row=>row.status==="ready-to-route").length,0);
  }
- await assert.rejects(listProposalLiveRecords({env,fetchImpl:async()=>jsonResponse({error:"forbidden",message:"Access denied."},403)}),error=>error.status===403);
+ await assert.rejects(listProposalRegister(undefined,null,{env,fetchImpl:async()=>jsonResponse({error:"forbidden",message:"Access denied."},403)}),error=>error.status===403);
 });
 
 test("register sends the exact scoped selection/cursor and rejects malformed or mixed pages",async()=>{
@@ -106,7 +105,7 @@ test("register sends the exact scoped selection/cursor and rejects malformed or 
  }});
  assert.equal(result.page.source_total,301);assert.equal(result.page.next_cursor,"opaque:page-3");
  for(const kind of ["duplicate","selector","history","version","oversize"]){
-  await assert.rejects(listProposalLiveRecords({env,fetchImpl:async()=>{
+  await assert.rejects(listProposalRegister(undefined,null,{env,fetchImpl:async()=>{
    const response=registerResponse([record]);const value=await response.json(),body=value.projection;
    if(kind==="duplicate")body.records.push(body.records[0]);
    if(kind==="selector")body.selector.query="another";
@@ -248,7 +247,7 @@ test("case:console-proposal-adapter-positive projects OOS truth and submits a ve
     throw new Error(`Unexpected request ${url}`);
   };
 
-  const liveRecords = await listProposalLiveRecords({ env, fetchImpl });
+  const { records: liveRecords } = await listProposalRegister(undefined, null, { env, fetchImpl });
   const [surfaceRecord] = projectProposalLiveRecords(liveRecords);
   const drafts = projectProposalCanonicalDrafts(liveRecords);
 
