@@ -77,26 +77,20 @@ cannot authorize a new unsupported handoff. Only new-repository requests expose
 the request-specific Repository Control action. Existing selections proceed to
 handoff review.
 
-For a current accepted Prototype decision recorded without a source home, use
-**Open source-home decision** in Handoff, then **Change source home**. This starts
-an explicit unrecorded draft through the existing Disposition command, retaining
-the original history. The outcome remains accepted and the route remains
-Prototype. Review the prefilled change note, select the actual source home and
-explain the choice before recording. The normal source version, pending/draft guards and
-interrupted-command identity still apply. Completed/applied, stale or unrelated
-decisions cannot use this correction. Opening/editing the draft does not change
-canonical state or restart the source workflow; recording creates the new
-versioned decision and resets handoff preparation under existing owner rules.
+Record the source home in Disposition before opening Handoff. Handoff uses the
+recorded route and its current repository confirmation. If the record changed
+during review, refresh the proposal and review the current choice before
+continuing. History keeps the original decisions and outcomes.
 A no-repository decision does not project a fabricated repository-request reference.
 
 ### Source and target commands
 
 1. The register reads `GET /v1/proposals/register`: at most 25 matching summaries
    per response, scanning at most four native 25-record collection pages. Search
-   and status/source filters apply across the source backlog through continuation,
-   not just the visible page. A sparse search can return no matches and a
-   **Continue search** action. It is a bounded scan, not an indexed search.
-2. **Previous** and **Next page** replace the visible register page.
+   and status/source filters apply across the source backlog through continuation.
+   A bounded scan can return an empty page with more results available. Use
+   **Next** to continue with the same search.
+2. **Previous** and **Next** replace the visible register page.
    Pagination stays in a separate fixed register footer, outside the scrolling
    table, with the current page and shown row range. Row numbers continue from
    the actual number of results on earlier pages, including sparse searches;

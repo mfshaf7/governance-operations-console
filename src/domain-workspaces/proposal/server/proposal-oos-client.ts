@@ -30,7 +30,6 @@ import type {
   ProposalLiveRecord,
   ProposalOosCommandResult,
   ProposalOosHandoffApplicationResult,
-  ProposalOosHistory,
   ProposalOosProjection,
   ProposalOosRoute,
   ProposalLiveTargetApplicationRequest,
@@ -123,11 +122,6 @@ export async function listProposalRegister(
     ids.add(record.projection.proposal_id);
   }
   return { records, page: { selector: {...selection,query:selection.query.trim().toLowerCase()}, source_total: Number(value.source_total), next_cursor: value.next_cursor as string | null } };
-}
-
-// Compatibility for existing engineering clients: one bounded register page.
-export async function listProposalLiveRecords(options: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch } = {}): Promise<ProposalLiveRecord[]> {
-  return (await listProposalRegister(undefined, null, options)).records;
 }
 
 export async function readProposalLiveRecord(proposalId: string, {env = process.env, fetchImpl = fetch}: {env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch} = {}): Promise<ProposalLiveRecord> {
@@ -424,21 +418,6 @@ export async function readProposalProjection(
     proposalSourceExpectation(proposalId),
   );
   return assertProposalOosProjection(value);
-}
-
-export async function readProposalHistory(
-  config: ProposalOosConfig,
-  proposalId: string,
-  fetchImpl: typeof fetch = fetch,
-): Promise<ProposalOosHistory> {
-  const value = await proposalOosRequest(
-    config,
-    `/v1/proposals/${encodeURIComponent(proposalId)}/history`,
-    { method: "GET" },
-    fetchImpl,
-    proposalSourceExpectation(proposalId),
-  );
-  return assertProposalOosHistory(value);
 }
 
 function proposalOosCommand(

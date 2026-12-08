@@ -85,7 +85,7 @@ The following state families are independent:
 
 | State family | Meaning |
 | --- | --- |
-| Proposal lifecycle | `captured`, `triaged`, `parked`, `owner-assigned`, `accepted`, `rejected`, `implemented`, `superseded`. |
+| Proposal lifecycle | `captured`, `triaged`, `parked`, `accepted`, `rejected`, `implemented`. |
 | Target handoff | Packet preparation, validation, target admission, execution, and receipt reconciliation. |
 | Prototype lifecycle | `exploring`, `candidate`, `baseline-approved`, `graduating`, `graduated`, `retired`. |
 | Delivery intake | `needs-consume`, `consume-failed`, `consumed`. |

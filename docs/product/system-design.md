@@ -172,7 +172,7 @@ silently become the authority for records it only displays.
 
 | Authority | Owns | Console posture |
 | --- | --- | --- |
-| Workspace Proposals / OOS | proposal intake and proposal workflow truth | read, draft local commands, and later dispatch through admitted adapter paths |
+| Workspace Proposals / OOS | Proposal intake, lifecycle, and recorded decisions | Read canonical projections, submit versioned commands through OOS, and reconcile the receiving workflow's receipts. |
 | Operator Orchestration Service | shared workflow requests, run-control adapters, receipts, and run projections | read, prepare prototype-local commands, and later dispatch only through admitted OOS paths |
 | Workspace Delivery ART / OpenProject | committed delivery work-state truth | read, prepare drafts, and route writes only through OOS-backed action paths |
 | Workspace Prototype Studio | prototype records, design baselines, prototype lifecycle records | source of truth while the item is still a prototype |
