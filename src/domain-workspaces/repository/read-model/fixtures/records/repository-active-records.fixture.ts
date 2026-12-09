@@ -428,7 +428,7 @@ export const repositoryActiveRecords: RepositoryWorkspaceRecord[] = [
     runtimeLane: runtimeLane(
       "dev-integration-required",
       "profile-managed",
-      "OOS dev-integration profiles are handled by the Devint/Profile Control path, not Repository Control.",
+      "OOS dev-integration profiles are handled by the Devint/Profile Control path, not Repositories.",
       "info",
       "accepted-idea-delivery",
     ),

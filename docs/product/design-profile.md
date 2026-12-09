@@ -733,8 +733,9 @@ health, product capability, release state and runtime observation remain distinc
 
 ### Repository request navigation (2026-11-03)
 
-Repository Control separates **Requests** from **Repositories**. Requests reads
-canonical Proposal repository requirements, not provisioning receipt history.
+The repository workspace uses **Workspace** as its kicker and **Repositories**
+as its title, matching the Proposals workspace. **Requests** reads canonical
+Proposal repository requirements. **Repositories** lists repository records.
 Its attention count includes unresolved requirements and interrupted confirmation;
 resolved requests remain inspectable in history and do not contribute to attention.
 Loading, unavailable or stale source counts are unknown, never a successful zero.
@@ -754,7 +755,7 @@ multiple matching results use a selector. Owner unavailability stays explicit.
 
 ### Adding repositories
 
-Repository Control's Add a repository panel offers separate **Create repository**
+The Add a repository panel in **Repositories** offers separate **Create repository**
 and **Link existing repository** entries. Standalone linking reuses the Proposal
 attachment form's verified lookup and explicit approval, without a Proposal
 association or fulfilment confirmation. It works before any record exists;

@@ -122,7 +122,7 @@ export function TerasRecordControlSummaryPanel({
                   current={activeStatusId === status.id}
                   data-teras-surface-status-signal={status.id}
                   key={status.id}
-                  label={status.label}
+                  label={status.signalLabel ?? status.label}
                   onSelect={() => setActiveStatusId(status.id)}
                   stateLabel={status.stateLabel}
                   tone={status.tone}

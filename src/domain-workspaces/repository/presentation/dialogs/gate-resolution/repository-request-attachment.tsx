@@ -1,5 +1,7 @@
 "use client";
 
+import { repositoryCustodyOutcomeUnconfirmed } from "../../../live-runtime/use-repository-custody-live-runtime.ts";
+import { RepositoryReference } from "../../../../operation-integrations/repository-reference.tsx";
 import { RepositoryDevelopmentScope } from "../../shared/repository-development-scope.tsx";
 import { repositoryDefaultWorkspaceReference } from "../../../work-model/request/repository-request-model.ts";
 import {repositoryWorkspaceName} from "../../../domain/repository-workspace-reference.ts";
@@ -7,18 +9,19 @@ import {isRepositoryUse} from "../../../domain/repository-use.ts";
 import {RepositoryAssociationFields} from "../../shared/repository-association-fields.tsx";
 
 import { useEffect, useRef, useState } from "react";
-import { TerasActionButton, TerasActionRow, TerasContentTray, TerasFieldStack, TerasMetadataList,
-  TerasNoteField, TerasSelectableRow, TerasSelectField, TerasTextField } from "@/teras";
+import { TerasActionButton, TerasActionRow, TerasContentTray, TerasFieldStack, TerasDialogMetadata,
+  TerasNoteField, TerasRecordMetaText, TerasSelectableRow, TerasSelectField, TerasTechnicalDetails, TerasTextField } from "@/teras";
 import { assertRepositoryProviderLookup, repositoryCoordinatesFromUrl, type RepositoryProviderLookup } from "../../../live-runtime/repository-provider-lookup.ts";
 import type { RepositoryCustodyLinkIntent, RepositoryCustodyKind, RepositoryCustodyWorkflowResult } from "../../../live-runtime/repository-custody-live-types.ts";
 
-export function RepositoryRequestAttachment({proposalId, results, enabled, attachmentAvailable, onAttach, onDirtyChange, onBusyChange, onAttached, onOpenExisting, onFindByProvider, preview = false, previewLookup}: {
+export function RepositoryRequestAttachment({proposalId, results, enabled, attachmentAvailable, onAttach, onDirtyChange, onBusyChange, onAttached, onOpenExisting, onFindByProvider, onReadResult, preview = false, previewLookup}: {
   proposalId?: string; results: RepositoryCustodyWorkflowResult[]; enabled: boolean; attachmentAvailable: boolean;
   onAttach: (intent: RepositoryCustodyLinkIntent) => Promise<RepositoryCustodyWorkflowResult>;
   onDirtyChange: (dirty: boolean) => void; onBusyChange: (busy: boolean) => void;
   onAttached: (notes: string, result: RepositoryCustodyWorkflowResult) => void;
   onOpenExisting?: (result: RepositoryCustodyWorkflowResult) => void;
   onFindByProvider?: (providerId: string) => Promise<RepositoryCustodyWorkflowResult[]>;
+  onReadResult?: (intent: { repositoryId: string; requestId: string }) => Promise<RepositoryCustodyWorkflowResult>;
   preview?: boolean; previewLookup?: RepositoryProviderLookup;
 }) {
   const [selectedId,setSelectedId] = useState("");
@@ -27,9 +30,13 @@ export function RepositoryRequestAttachment({proposalId, results, enabled, attac
   const defaultPreviewReference = previewLookup ? repositoryDefaultWorkspaceReference(previewLookup.owner,previewLookup.name) : "";
   const [owner,setOwner] = useState(preview ? defaultPreviewReference : "");
   const [custodyKind,setCustodyKind] = useState<RepositoryCustodyKind>("dedicated-owner-repo");
+  const [recordedUse, setRecordedUse] = useState<RepositoryCustodyKind | null>(null);
   const [approval,setApproval] = useState("");
   const [acknowledged,setAcknowledged] = useState(false);
-  const [pending,setPending] = useState(false);
+  const [pendingOperation, setPendingOperation] = useState<"lookup" | "link" | "check" | null>(null);
+  const pending = pendingOperation !== null;
+  const [outcomeUnconfirmed, setOutcomeUnconfirmed] = useState(false);
+  const [approvedLink, setApprovedLink] = useState<RepositoryCustodyLinkIntent | null>(null);
   const [error,setError] = useState<string | null>(null);
   const [result,setResult] = useState<RepositoryCustodyWorkflowResult | null>(null);
   const submitting = useRef(false);
@@ -42,7 +49,7 @@ export function RepositoryRequestAttachment({proposalId, results, enabled, attac
     .map(row => [row.provider_readback!.repository_identity.provider_repository_id,row])).values()];
   const manual = !proposalId || selectedId === "manual" || (!selectedId && (!known.length || Boolean(url)));
   const alreadyLinked = !proposalId && lookup ? known.find(row => row.provider_readback!.repository_identity.provider_repository_id === lookup.provider_repository_id) : undefined;
-  const readOnly = !enabled || pending;
+  const readOnly = !enabled || pending || outcomeUnconfirmed;
   function select(value: string) {
     setSelectedId(value);setError(null);setResult(null);setAcknowledged(false);
     const original = known.find(row => row.request.request_id === value);
@@ -52,13 +59,16 @@ export function RepositoryRequestAttachment({proposalId, results, enabled, attac
       canonical_url:record.canonical_url,visibility:record.visibility,provider_lifecycle_state:record.provider_lifecycle_state,
       observed_at:record.observed_at} : null;
     setLookup(next);setOwner(original?.request.requested_custody.workspace_owner_ref ?? (next ? repositoryDefaultWorkspaceReference(next.owner, next.name) : ""));
+    const knownUse = original?.request.requested_custody.custody_kind;
+    setRecordedUse(knownUse && isRepositoryUse(knownUse) ? knownUse : null);
+    if (knownUse && isRepositoryUse(knownUse)) setCustodyKind(knownUse);
   }
   async function check() {
     if (readOnly || submitting.current) return;
     setError(null);setLookup(null);setResult(null);setAcknowledged(false);
     try {
       const coordinates = repositoryCoordinatesFromUrl(url);
-      submitting.current=true;setPending(true);
+      submitting.current=true;setPendingOperation("lookup");
       const response = await fetch(`/api/repositories/custody/provider-repository?${new URLSearchParams(coordinates)}`,{cache:"no-store",signal:AbortSignal.timeout(15_000)});
       const body: unknown = await response.json().catch(()=>null);
       if (!response.ok) throw new Error(body && typeof body === "object" && "error" in body ? String(body.error) : "Repository verification is unavailable.");
@@ -67,60 +77,112 @@ export function RepositoryRequestAttachment({proposalId, results, enabled, attac
       const matches = onFindByProvider ? await onFindByProvider(next.provider_repository_id) : known;
       const existing = matches.find(row => row.provider_readback?.repository_identity.provider_repository_id === next.provider_repository_id);
       setLookup(next);setOwner(existing?.request.requested_custody.workspace_owner_ref ?? repositoryDefaultWorkspaceReference(next.owner, next.name));
+      const knownUse = existing?.request.requested_custody.custody_kind;
+      setRecordedUse(knownUse && isRepositoryUse(knownUse) ? knownUse : null);
+      if (knownUse && isRepositoryUse(knownUse)) setCustodyKind(knownUse);
     }catch(failure){setError(failure instanceof Error && ["TimeoutError","AbortError"].includes(failure.name)?"Repository lookup timed out. Check the connection and try again.":failure instanceof Error?failure.message:"Repository verification failed.");}
-    finally{submitting.current=false;setPending(false);}
+    finally{submitting.current=false;setPendingOperation(null);}
   }
-  const canAttach = Boolean(isRepositoryUse(custodyKind) && !preview && enabled && attachmentAvailable && !pending && !alreadyLinked && lookup?.provider_lifecycle_state === "active" && repositoryWorkspaceName(owner) && (!proposalId || acknowledged) && approval.trim().length>=12);
+  const canAttach = Boolean(isRepositoryUse(custodyKind) && !preview && enabled && attachmentAvailable && !pending && !outcomeUnconfirmed && (!result || result.status === "failed" && result.retryable) && !alreadyLinked && lookup?.provider_lifecycle_state === "active" && repositoryWorkspaceName(owner) && (!proposalId || acknowledged) && approval.trim().length>=12);
   async function attach() {
     if (!canAttach || !lookup || submitting.current) return;
-    submitting.current=true;setPending(true);setError(null);
+    submitting.current=true;setPendingOperation("link");setError(null);
     const fields={approvalNote:approval.trim(),...(proposalId ? {createdForRequest:true as const,proposalId} : {}),custodyKind,
       providerHost:"github.com",providerRepositoryId:lookup.provider_repository_id,repositoryId:`repo-provider-${lookup.provider_repository_id}`,
       repositoryName:lookup.name,repositoryOwner:lookup.owner,workspaceOwnerRef:owner.trim()};
     const signature=JSON.stringify(fields);
     if(identity.current?.signature!==signature)identity.current={signature,requestId:`repository-custody-request:attach-${crypto.randomUUID()}`,requestedAt:new Date().toISOString()};
+    const intent = { ...fields, requestId: identity.current.requestId, requestedAt: identity.current.requestedAt };
+    setApprovedLink(intent);
     try {
-      const outcome=await onAttach({...fields,requestId:identity.current.requestId,requestedAt:identity.current.requestedAt});
-      setResult(outcome);
-      if(outcome.status==="succeeded")onAttached(approval.trim(),outcome);
-      else setError(outcome.failure?.message ?? "Linking has not completed. Review the recorded result before retrying.");
-    }catch(failure){setError(failure instanceof Error?failure.message:"Repository linking failed.");}
-    finally{submitting.current=false;setPending(false);}
+      const outcome = await onAttach(intent);
+      readOutcome(outcome, intent);
+      if (outcome.status === "applying" || outcome.retryable) setOutcomeUnconfirmed(true);
+    } catch (failure) {
+      setOutcomeUnconfirmed(Boolean(onReadResult) && repositoryCustodyOutcomeUnconfirmed(failure));
+      setError(failure instanceof Error ? failure.message : "Repository linking could not be confirmed.");
+    } finally {
+      submitting.current = false;
+      setPendingOperation(null);
+    }
+  }
+  function readOutcome(outcome: RepositoryCustodyWorkflowResult, intent: RepositoryCustodyLinkIntent) {
+    if (outcome.request.action !== "link-existing" || outcome.request.request_id !== intent.requestId ||
+        outcome.request.target.provider_repository_id !== intent.providerRepositoryId ||
+        outcome.request.correlation.correlation_id !== (intent.proposalId ? `repo-request://proposal/${intent.proposalId}` : intent.requestId)) {
+      throw new Error("The response did not match the original repository link.");
+    }
+    setResult(outcome);
+    if (outcome.status === "succeeded") onAttached(intent.approvalNote, outcome);
+    else if (outcome.failure) setError(outcome.failure.message);
+  }
+  async function checkLinkStatus() {
+    if (!onReadResult || !approvedLink || submitting.current) return;
+    submitting.current = true;
+    setPendingOperation("check");
+    setError(null);
+    try {
+      const outcome = await onReadResult({ repositoryId: approvedLink.repositoryId, requestId: approvedLink.requestId });
+      readOutcome(outcome, approvedLink);
+      setOutcomeUnconfirmed(outcome.status === "applying");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "The original link could not be checked.");
+    } finally {
+      submitting.current = false;
+      setPendingOperation(null);
+    }
   }
   return <TerasContentTray kicker={proposalId ? "Already created" : "Existing repository"} title={proposalId ? "Attach a repository to this request" : "Repository to link"}
-    description={proposalId ? "Select a known repository or enter its GitHub URL. Attachment verifies its identity and records your approval; it does not create a repository." : "Enter a GitHub repository URL. The Console retrieves its identity and visibility through your configured GitHub connection."}>
+    description={proposalId ? "Select the repository created for this request, or enter its GitHub URL. The Console checks its identity before attaching it." : "Enter the repository URL to check its name and visibility on GitHub."}>
     <TerasFieldStack spacing="loose">
-      {preview ? <TerasContentTray kicker="Preview only" description="This is a sample repository. You can review the form; GitHub lookup and linking are disabled." /> : null}
+      {preview ? <TerasContentTray kicker="Preview only" description="Sample repository. GitHub lookup and linking are disabled in this preview." /> : null}
       {!preview && !proposalId && !enabled ? <p role="status">Repository data is currently unavailable. Your draft is preserved until the connection recovers.</p> : null}
       {!preview && !attachmentAvailable ? <p role="status">{proposalId ? "Repository linking is unavailable until its service connection and approval capability are ready. Your draft is preserved." : "The approval connection for linking existing repositories is not configured. You can check repository details and prepare the draft; linking stays disabled."}</p> : null}
       {proposalId && known.length ? <TerasSelectField label="Repository to attach" aria-label="Repository to attach" disabled={readOnly} value={selectedId} onValueChange={select}
-        options={[{label:"Select a known repository",value:""},...known.map(row=>({label:row.provider_readback!.canonical_url,value:row.request.request_id})),
+        options={[{label:"Select a verified repository",value:""},...known.map(row=>({label:row.provider_readback!.canonical_url,value:row.request.request_id})),
           {label:"Enter a GitHub repository URL",value:"manual"}]} /> : null}
       {manual ? <>
         <TerasTextField label="GitHub repository URL" aria-label="GitHub repository URL" value={url} disabled={readOnly} readOnly={preview}
-          placeholder="https://github.com/organization/repository" onValueChange={value=>{setUrl(value);setLookup(null);setAcknowledged(false);setError(null);}} />
+          placeholder="https://github.com/organization/repository" onValueChange={value=>{setUrl(value);setLookup(null);setRecordedUse(null);setResult(null);setAcknowledged(false);setError(null);}} />
         <TerasActionRow><TerasActionButton emphasis="secondary" disabled={preview || readOnly || !url.trim()} onClick={()=>void check()}>Check repository</TerasActionButton></TerasActionRow>
+        {!lookup && error && !outcomeUnconfirmed ? <div role="alert"><TerasRecordMetaText tone="danger">{error}</TerasRecordMetaText></div> : null}
       </> : null}
-      {error ? <p role="alert">{error}</p> : null}
-      {pending ? <p role="status">Checking the repository or recording the approved link…</p> : null}
+      {outcomeUnconfirmed || pendingOperation === "link" || pendingOperation === "check" ? <TerasContentTray
+        kicker="Link result" title={pendingOperation === "link" ? "Linking repository"
+          : pendingOperation === "check" ? "Checking link status" : "Link outcome unconfirmed"}
+        description="Check the original link before trying again."
+        actions={outcomeUnconfirmed && onReadResult ? <TerasActionButton emphasis="secondary" busy={pending}
+          disabled={pending} onClick={() => void checkLinkStatus()}>Check link status</TerasActionButton> : undefined}>
+        {error ? <div role="alert"><TerasRecordMetaText tone="danger">{error}</TerasRecordMetaText></div> : null}
+      </TerasContentTray> : lookup && error ? <div role="alert"><TerasRecordMetaText tone="danger">{error}</TerasRecordMetaText></div> : null}
+      {pendingOperation === "lookup" ? <p role="status">Checking repository details…</p> : null}
       {lookup ? <>
-        <TerasMetadataList items={[{label:"Repository",value:lookup.canonical_url},{label:"Visibility",value:lookup.visibility},
-          {label:"Provider state",value:preview ? "Sample only" : lookup.provider_lifecycle_state}]} />
+        <TerasContentTray kicker="Verified repository" title={<RepositoryReference reference={lookup.canonical_url} />}>
+          <TerasDialogMetadata ariaLabel="Verified repository facts" items={[
+            { label: "Visibility", value: lookup.visibility === "private" ? "Private" : lookup.visibility === "internal" ? "Internal" : "Public" },
+            { label: "GitHub status", value: preview ? "Sample only" : lookup.provider_lifecycle_state === "active" ? "Active" : "Archived" },
+          ]} />
+        </TerasContentTray>
         <RepositoryDevelopmentScope visibility={lookup.visibility} />
-        {lookup.provider_lifecycle_state!=="active" ? <p role="status">Archived repositories cannot be linked. Restore it with the provider before retrying.</p> : null}
-        {alreadyLinked ? <TerasContentTray kicker="Already in Repository Control" description="Open its record to review the current workspace status.">
+        {lookup.provider_lifecycle_state!=="active" ? <p role="status">Archived repositories cannot be linked. Unarchive it in GitHub and then choose Check repository again.</p> : null}
+        {alreadyLinked ? <TerasContentTray kicker="Already in Repositories" description="Open its record to review the current workspace status.">
           {onOpenExisting ? <TerasActionButton disabled={pending} onClick={() => onOpenExisting(alreadyLinked)}>Open repository</TerasActionButton> : null}
         </TerasContentTray> : <>
-        <TerasContentTray kicker="Workspace" title="Repository use" description="Choose how this existing source is maintained. Its workspace identifier is prepared automatically; known repositories keep their existing identifier.">
-        <RepositoryAssociationFields kind={custodyKind} reference={owner} disabled={readOnly}
+        <TerasContentTray kicker="Workspace" title="Repository use" description="Review how this repository is used and record your approval.">
+        {recordedUse ? <>
+          <TerasDialogMetadata ariaLabel="Recorded repository use" items={[
+            { label: "Repository use", value: recordedUse === "dedicated-owner-repo" ? "Dedicated" : "Shared" },
+          ]} />
+          <TerasTechnicalDetails items={[{label: "Internal workspace identifier", value: owner}]} />
+        </> : <RepositoryAssociationFields kind={custodyKind} reference={owner} disabled={readOnly}
           referenceLabel={proposalId ? "Attachment workspace repository" : "Workspace repository"}
-          onKindChange={value=>{setCustodyKind(value);setResult(null);}} onReferenceChange={value=>{setOwner(value);setResult(null);}} />
+          onKindChange={value=>{setCustodyKind(value);setResult(null);}} onReferenceChange={value=>{setOwner(value);setResult(null);}} />}
         </TerasContentTray>
         {proposalId ? <TerasSelectableRow ariaLabel="Confirm repository was created for this request" label="This repository was created for this request"
-          detail="For a repository already serving existing work, use the earlier Proposal reuse choice. Attachment checks the provider again before recording a receipt."
+          detail="To reuse another project’s repository, change the repository choice in the Proposal."
           selected={acknowledged} status={acknowledged?"Confirmed":"Review needed"} disabled={readOnly}
           onSelect={()=>setAcknowledged(value=>!value)} /> : null}
-        <TerasNoteField label={proposalId ? "Attachment approval" : "Link approval"} aria-label={proposalId ? "Attachment approval" : "Link approval"} value={approval} disabled={readOnly} minLength={12} minimumHeight="short"
+        <TerasNoteField label={proposalId ? "Attachment approval" : "Link approval"} aria-label={proposalId ? "Attachment approval" : "Link approval"} value={approval} disabled={readOnly} minLength={12} maxLength={proposalId ? 1000 : undefined} minimumHeight="short"
           placeholder={proposalId ? "Explain how this already-created repository fulfils this request (at least 12 characters)." : "Explain why this repository should be linked to the workspace (at least 12 characters)."} onValueChange={value=>{setApproval(value);setResult(null);}} />
         <TerasActionRow><TerasActionButton disabled={!canAttach} onClick={()=>void attach()}>{result?.retryable ? proposalId ? "Retry attachment" : "Retry link" : proposalId ? "Verify and attach repository" : "Verify and link repository"}</TerasActionButton></TerasActionRow>
         </>}

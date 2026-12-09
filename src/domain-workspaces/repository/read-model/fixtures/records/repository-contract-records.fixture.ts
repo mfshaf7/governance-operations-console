@@ -110,7 +110,7 @@ export const repositoryContractRecords: RepositoryWorkspaceRecord[] = [
     runtimeLane: runtimeLane(
       "stage-direct",
       "platform-authority",
-      "Platform runtime decisions belong to platform controls; Repository Control records only the repository admission posture.",
+      "Platform runtime decisions belong to platform controls; The Repositories workspace records only the repository admission posture.",
       "info",
     ),
     securityBinding: securityBinding(
@@ -174,7 +174,7 @@ export const repositoryContractRecords: RepositoryWorkspaceRecord[] = [
     runtimeLane: runtimeLane(
       "stage-direct",
       "platform-promotion-path",
-      "Stage/prod promotion belongs to platform controls; Repository Control records repository admission only.",
+      "Stage/prod promotion belongs to platform controls; The Repositories workspace records repository admission only.",
       "info",
     ),
     securityBinding: securityBinding(
@@ -205,7 +205,7 @@ export const repositoryContractRecords: RepositoryWorkspaceRecord[] = [
     runtimeLane: runtimeLane(
       "stage-direct",
       "runtime-enforcement-path",
-      "Host enforcement rollout belongs to platform/security controls; Repository Control records repo posture only.",
+      "Host enforcement rollout belongs to platform/security controls; The Repositories workspace records repo posture only.",
       "info",
     ),
     securityBinding: securityBinding(
@@ -236,7 +236,7 @@ export const repositoryContractRecords: RepositoryWorkspaceRecord[] = [
     runtimeLane: runtimeLane(
       "stage-direct",
       "product-channel-path",
-      "Channel release and runtime wiring belong to platform controls; Repository Control records repo posture only.",
+      "Channel release and runtime wiring belong to platform controls; The Repositories workspace records repo posture only.",
       "info",
     ),
     securityBinding: securityBinding(

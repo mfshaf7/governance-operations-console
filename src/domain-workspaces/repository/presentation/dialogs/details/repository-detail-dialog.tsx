@@ -18,7 +18,7 @@ export function RepositoryDetailDialog({
   repository,
 }: {
   onClose: () => void;
-  onOpenHistory: (repository: RepositoryWorkspaceRecord) => void;
+  onOpenHistory: (repository: RepositoryWorkspaceRecord, focus?: "github") => void;
   onOpenLifecycle: (repository: RepositoryWorkspaceRecord) => void;
   onResolveProposalGate: (repository: RepositoryWorkspaceRecord) => void;
   repository: RepositoryWorkspaceRecord | null;
@@ -102,6 +102,7 @@ export function RepositoryDetailDialog({
       <RepositoryAdmissionPostureDialog
         group={activePostureGroup}
         repositoryName={repository?.name}
+        onCheckGitHub={repository?.providerIdentity ? () => onOpenHistory(repository, "github") : undefined}
         onClose={() => setActivePostureGroupId(null)}
       />
     </>

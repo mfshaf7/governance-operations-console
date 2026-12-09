@@ -131,7 +131,7 @@ test("actual panel renders loading/offline controls and retained Prototype/Boots
   const container = ({ children }) => React.createElement("section", null, children);
   const teras = { TerasActionButton: ({ children, disabled }) => React.createElement("button", { disabled }, children),
     TerasActionRow: container, TerasFieldStack: container, TerasPanel: container,
-    TerasTechnicalDetails: () => null, TerasLoadingState: container, TerasContentTray: container, TerasMetadataList: () => null, TerasPanelHeader: ({ statusLabel }) => React.createElement("span", null, statusLabel) };
+    TerasTechnicalDetails: () => null, TerasLoadingState: container, TerasContentTray: container, TerasDialogMetadata: () => null, TerasPanelHeader: ({ statusLabel }) => React.createElement("span", null, statusLabel) };
   const { SourceAuthorizationPanel } = compile(panelPath, { "@/teras": teras,
     "../live-runtime/use-source-authorization.ts": { useSourceAuthorization: () => runtime } });
   const render = kind => renderToStaticMarkup(React.createElement(SourceAuthorizationPanel, { subject: selector(kind), sourceStartDigest: sourceStart, onIntentChange() {} }));
@@ -157,7 +157,7 @@ test("approved source continuation uses the selected intent and keeps revocation
   const container = ({ children }) => React.createElement("section", null, children);
   const teras = { TerasActionButton: props => { buttons.push(props); return React.createElement("button", { disabled: props.disabled }, props.children); },
     TerasActionRow: container, TerasFieldStack: container, TerasPanel: container,
-    TerasTechnicalDetails: () => null, TerasLoadingState: container, TerasContentTray: container, TerasMetadataList: () => null, TerasPanelHeader: () => null };
+    TerasTechnicalDetails: () => null, TerasLoadingState: container, TerasContentTray: container, TerasDialogMetadata: () => null, TerasPanelHeader: () => null };
   const { SourceAuthorizationPanel } = compile(panelPath, { "@/teras": teras,
     "../live-runtime/use-source-authorization.ts": { useSourceAuthorization: () => runtime } });
   const calls = [], callback = async intent => { calls.push(intent); };

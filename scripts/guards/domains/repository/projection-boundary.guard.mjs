@@ -33,7 +33,7 @@ export const guard = {
     const custodyProjection =
       `${root}/live-runtime/repository-custody-live-projection.ts`;
     const custodyDialog =
-      `${root}/presentation/dialogs/custody/repository-custody-dialog.tsx`;
+      `${root}/presentation/dialogs/custody/repository-link-existing-dialog.tsx`;
     const lifecycleClient =
       `${root}/server/repository-lifecycle-oos-client.ts`;
     const lifecycleRoutes =
@@ -87,6 +87,7 @@ export const guard = {
     assertOmits(failures, controller, [
       "repositoryRuntimeProjection.admissionReceipts",
       "repositoryRuntimeProjection.retirementRequestReceipts",
+      "recordRepositoryProposalGateResolutionCommand",
     ]);
     assertIncludes(failures, effectiveProjection, [
       "projectRepositoryEffectiveRecordProjections",
@@ -150,9 +151,9 @@ export const guard = {
       'state: "linked"',
     ]);
     assertIncludes(failures, custodyDialog, [
-      "RepositoryCustodyDialog",
-      "Link Existing Repository",
-      "Back to Register",
+      "RepositoryLinkExistingDialog",
+      "RepositoryRequestAttachment",
+      "Back to Repository",
     ]);
     assertIncludes(failures, lifecycleClient, [
       '"/v1/repository-lifecycle/requests"',
@@ -187,9 +188,9 @@ export const guard = {
     assertIncludes(failures, lifecycleDialog, [
       "RepositoryLifecycleDialog",
       "TerasWizardModal",
-      "repositoryLifecycleActionLabels[draft.action]",
+      "repositoryLifecycleActionLabels[action]",
       "Confirm repository lifecycle action",
-      "actionComplete && reviewComplete && confirmationCurrent",
+      "actionAvailable && confirmed",
       "TerasDraftCloseGuardDialog",
       "View History",
     ]);

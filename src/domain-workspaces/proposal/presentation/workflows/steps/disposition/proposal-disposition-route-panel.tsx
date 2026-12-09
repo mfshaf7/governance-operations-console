@@ -163,7 +163,7 @@ export function ProposalDispositionRoutePanel({
             ) : routeHasRepositoryGate &&
               routeSelectionDraft.repoMode === "new" ? (
               <TerasContentTray kicker="New repository request"
-                description="Accepting this Proposal creates a request in Repository Control. Create it there or attach one already created for that request, then confirm its result before handoff." />
+                description="Accepting this Proposal creates a request in Repositories. Create it there or attach one already created for that request, then confirm its result before handoff." />
             ) : (
               <TerasContentTray
                 description={routeSelectionDraft.routeTarget === "Prototype"

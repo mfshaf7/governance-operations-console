@@ -17,12 +17,19 @@ import type {
 export class RepositoryCustodyClientError extends Error {
   readonly code: string;
   readonly retryable: boolean;
+  readonly httpStatus?: number;
 
-  constructor(message: string, code: string, retryable: boolean) {
+  constructor(message: string, code: string, retryable: boolean, httpStatus?: number) {
     super(message);
     this.code = code;
     this.retryable = retryable;
+    this.httpStatus = httpStatus;
   }
+}
+
+export function repositoryCustodyOutcomeUnconfirmed(error: unknown) {
+  return !(error instanceof RepositoryCustodyClientError) || error.httpStatus === undefined ||
+    error.httpStatus === 408 || error.httpStatus >= 500;
 }
 
 export function useRepositoryCustodyLiveRuntime() {
@@ -82,7 +89,7 @@ export function useRepositoryCustodyLiveRuntime() {
         method: "POST",
       });
       const body: unknown = await response.json().catch(() => null);
-      if (!response.ok) throw clientError(body);
+      if (!response.ok) throw clientError(body, response.status);
       const result = assertRepositoryCustodyWorkflowResult(body);
       rememberResult(result);
       setResultsByRepositoryId((current) => ({
@@ -121,8 +128,11 @@ export function useRepositoryCustodyLiveRuntime() {
           { cache: "no-store" },
         );
         const body: unknown = await response.json().catch(() => null);
-        if (!response.ok) throw clientError(body);
+        if (!response.ok) throw clientError(body, response.status);
         const result = assertRepositoryCustodyWorkflowResult(body);
+        if (result.request.request_id !== requestId) {
+          throw new RepositoryCustodyClientError("The owner returned another repository request.", "repository_request_identity_mismatch", false);
+        }
         rememberResult(result);
         setResultsByRepositoryId((current) => ({
           ...current,
@@ -155,9 +165,9 @@ export function useRepositoryCustodyLiveRuntime() {
         method: "POST",
       });
       const body: unknown = await response.json().catch(() => null);
-      if (!response.ok) throw clientError(body);
+      if (!response.ok) throw clientError(body, response.status);
       const result = assertRepositoryCustodyWorkflowResult(body);
-      if (result.request.action !== "provision-new") {
+      if (result.request.action !== "provision-new" || result.request.request_id !== intent.requestId) {
         throw new RepositoryCustodyClientError(
           "Repository provisioning returned the wrong workflow action.",
           "repository_provisioning_action_mismatch",
@@ -191,9 +201,9 @@ export function useRepositoryCustodyLiveRuntime() {
         { cache: "no-store" },
       );
       const body: unknown = await response.json().catch(() => null);
-      if (!response.ok) throw clientError(body);
+      if (!response.ok) throw clientError(body, response.status);
       const result = assertRepositoryCustodyWorkflowResult(body);
-      if (result.request.action !== "provision-new") {
+      if (result.request.action !== "provision-new" || result.request.request_id !== requestId) {
         throw new RepositoryCustodyClientError(
           "Repository provisioning projection returned the wrong workflow action.",
           "repository_provisioning_action_mismatch",
@@ -241,17 +251,19 @@ export function useRepositoryCustodyLiveRuntime() {
   };
 }
 
-function clientError(value: unknown) {
+function clientError(value: unknown, status: number) {
   return isRepositoryCustodyLiveApiError(value)
     ? new RepositoryCustodyClientError(
         value.error,
         value.code,
         value.retryable,
+        status,
       )
     : new RepositoryCustodyClientError(
         "Repository custody request failed.",
         "repository_custody_request_failed",
         false,
+        status,
       );
 }
 

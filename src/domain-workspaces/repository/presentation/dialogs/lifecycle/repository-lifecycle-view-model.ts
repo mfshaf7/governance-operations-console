@@ -1,6 +1,4 @@
 import type {
-  TerasChoiceOption,
-  TerasMetadataItem,
   TerasTone,
   TerasWizardStep,
 } from "@/teras";
@@ -8,7 +6,6 @@ import type {
 import type {
   RepositoryLifecycleAction,
   RepositoryLifecycleLiveSnapshot,
-  RepositoryLifecycleState,
   RepositoryLifecycleWorkflowResult,
 } from "../../../live-runtime/repository-lifecycle-live-types.ts";
 import type { RepositoryWorkspaceRecord } from "../../../read-model/repository-workspace-read-model.ts";
@@ -36,97 +33,17 @@ export function repositoryLifecycleExecutionAvailable(
 
 export type RepositoryLifecycleStep = "action" | "review" | "result";
 
-export const repositoryLifecycleActionLabels: Record<
-  RepositoryLifecycleAction,
-  string
-> = {
-  "archive-provider": "Archive Provider Repository",
-  "restore-workspace-record": "Restore Workspace Record",
-  "retire-workspace-record": "Retire Workspace Record",
-  "transfer-workspace-custody": "Transfer Workspace Custody",
-  "unarchive-provider": "Unarchive Provider Repository",
+type GitHubAction = Extract<RepositoryLifecycleAction, "archive-provider" | "unarchive-provider">;
+
+export const repositoryLifecycleActionLabels: Record<GitHubAction, string> = {
+  "archive-provider": "Archive on GitHub",
+  "unarchive-provider": "Unarchive on GitHub",
 };
 
-export const repositoryLifecycleActionDescriptions: Record<RepositoryLifecycleAction, string> = {
+export const repositoryLifecycleActionDescriptions: Record<GitHubAction, string> = {
   "archive-provider": "Make the GitHub repository read-only. Its files and workspace registration are kept.",
   "unarchive-provider": "Make an archived GitHub repository writable again. Workspace registration is unchanged.",
-  "retire-workspace-record": "Retire the workspace record. The GitHub repository and its files are kept.",
-  "restore-workspace-record": "Restore a retired workspace record. This does not unarchive the GitHub repository.",
-  "transfer-workspace-custody": "Change the associated workspace repository record. This does not transfer the repository to another GitHub account.",
 };
-
-export function repositoryLifecycleState(
-  repository: RepositoryWorkspaceRecord,
-  snapshot?: RepositoryLifecycleLiveSnapshot,
-): RepositoryLifecycleState {
-  if (snapshot?.audit) return snapshot.audit.current_state;
-  return {
-    custody_state:
-      repository.custody?.state === "provisioned" ? "provisioned" : "linked",
-    custody_version: "not-projected",
-    provider_lifecycle_state:
-      repository.custody?.state === "archived" ? "archived" : "active",
-    provider_version: null,
-    workspace_owner_ref:
-      repository.custody?.workspaceOwnerRef || `repo:${repository.name}`,
-    workspace_record_state:
-      repository.admissionState === "retired" ? "retired" : "active",
-  };
-}
-
-export function repositoryLifecycleActionOptions(
-  state: RepositoryLifecycleState,
-): TerasChoiceOption<RepositoryLifecycleAction>[] {
-  const activeRecord = state.workspace_record_state === "active";
-  const retiredRecord = state.workspace_record_state === "retired";
-  const activeProvider = state.provider_lifecycle_state === "active";
-  const archivedProvider = state.provider_lifecycle_state === "archived";
-  return [
-    {
-      disabled: !activeRecord,
-      disabledReason: activeRecord ? undefined : "Restore the workspace record first.",
-      id: "transfer-workspace-custody",
-      label: repositoryLifecycleActionLabels["transfer-workspace-custody"],
-      tone: "info",
-    },
-    {
-      disabled: !activeRecord || !activeProvider,
-      disabledReason: !activeRecord
-        ? "Restore the workspace record first."
-        : activeProvider
-          ? undefined
-          : "The provider repository is not active.",
-      id: "archive-provider",
-      label: repositoryLifecycleActionLabels["archive-provider"],
-      tone: "warn",
-    },
-    {
-      disabled: !activeRecord || !archivedProvider,
-      disabledReason: !activeRecord
-        ? "Restore the workspace record first."
-        : archivedProvider
-          ? undefined
-          : "The provider repository is already active.",
-      id: "unarchive-provider",
-      label: repositoryLifecycleActionLabels["unarchive-provider"],
-      tone: "ok",
-    },
-    {
-      disabled: !activeRecord,
-      disabledReason: activeRecord ? undefined : "The workspace record is already retired.",
-      id: "retire-workspace-record",
-      label: repositoryLifecycleActionLabels["retire-workspace-record"],
-      tone: "danger",
-    },
-    {
-      disabled: !retiredRecord,
-      disabledReason: retiredRecord ? undefined : "The workspace record is already active.",
-      id: "restore-workspace-record",
-      label: repositoryLifecycleActionLabels["restore-workspace-record"],
-      tone: "ok",
-    },
-  ];
-}
 
 export function repositoryLifecycleSteps(
   activeStep: RepositoryLifecycleStep,
@@ -135,7 +52,7 @@ export function repositoryLifecycleSteps(
 ): TerasWizardStep[] {
   return [
     {
-      available: true,
+      available: activeStep !== "result",
       connectsToNext: true,
       id: "action",
       label: "Action",
@@ -143,7 +60,7 @@ export function repositoryLifecycleSteps(
       tone: activeStep === "action" ? "warn" : "ok",
     },
     {
-      available: actionComplete,
+      available: activeStep !== "result" && actionComplete,
       connectsToNext: false,
       id: "review",
       label: "Review",
@@ -152,65 +69,12 @@ export function repositoryLifecycleSteps(
       tone: activeStep === "review" ? "warn" : result ? "ok" : "muted",
     },
     {
-      available: Boolean(result),
+      available: activeStep === "result",
       connectsToNext: false,
       id: "result",
       label: "Result",
-      stateLabel: result ? result.status : "result",
-      tone: result ? repositoryLifecycleResultTone(result) : "muted",
-    },
-  ];
-}
-
-export function repositoryLifecycleStateFacts(
-  state: RepositoryLifecycleState,
-  authoritative = true,
-): TerasMetadataItem[] {
-  return [
-    { label: "State Source", value: authoritative ? "Current OOS audit" : "Repository record; source state not verified" },
-    { label: "Workspace repository", value: state.workspace_owner_ref },
-    { label: "Custody", value: state.custody_state },
-    { label: "Provider", value: authoritative ? state.provider_lifecycle_state : "Not verified" },
-    { label: "Workspace Record", value: authoritative ? state.workspace_record_state : "Not verified" },
-  ];
-}
-
-export function repositoryLifecycleReviewFacts(
-  action: RepositoryLifecycleAction,
-  state: RepositoryLifecycleState,
-  targetWorkspaceOwnerRef: string,
-): TerasMetadataItem[] {
-  return [
-    { label: "Action", value: repositoryLifecycleActionLabels[action] },
-    { label: "Current workspace repository", value: state.workspace_owner_ref },
-    {
-      label: "New workspace repository",
-      value:
-        action === "transfer-workspace-custody"
-          ? targetWorkspaceOwnerRef
-          : "unchanged",
-    },
-    {
-      label: "Execution service",
-      value: ["archive-provider", "unarchive-provider"].includes(action)
-        ? "OOS provider adapter"
-        : "OOS workspace lifecycle",
-    },
-  ];
-}
-
-export function repositoryLifecycleResultFacts(
-  result: RepositoryLifecycleWorkflowResult,
-): TerasMetadataItem[] {
-  return [
-    { label: "Status", value: result.status },
-    { label: "Decision", value: result.decision.outcome },
-    { label: "Next Action", value: result.next_action },
-    { label: "Replay", value: result.replayed ? "replayed" : "new execution" },
-    {
-      label: "Receipt",
-      title: result.receipt_ref?.uri,
-      value: result.receipt_ref?.digest ?? "not issued",
+      stateLabel: result ? result.status : activeStep === "result" ? "current" : "next",
+      tone: result ? repositoryLifecycleResultTone(result) : activeStep === "result" ? "info" : "muted",
     },
   ];
 }

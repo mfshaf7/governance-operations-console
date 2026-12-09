@@ -6,7 +6,7 @@ by the existing cross-workspace entry intent. The operator provisions a real
 repository for the request if necessary, then reviews its successful retained result,
 reviews its provider identity and receipt, and records resolution notes.
 
-Open **Repository Control → Requests**. Select a requirement and choose
+Open **Repositories → Requests**. Select a requirement and choose
 **Review request**, then choose **Create new** or **Already created**. Create
 through the approved form, or verify and approve attachment of an already-created
 repository. After success, review the associated repository, add **Confirmation

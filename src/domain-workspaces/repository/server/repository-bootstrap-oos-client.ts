@@ -2,27 +2,50 @@ import { createHash } from "node:crypto";
 import { resolveConsoleOosOperatorConfiguration, type ConsoleOosOperatorConfiguration } from "../../../console-integration/configuration/console-runtime-configuration.ts";
 import { consoleMutationAttributionHeaders } from "../../../console-integration/identity/server/console-session-authorization.ts";
 import { acceptCurrentConsoleSourceProjection, consoleSourceProjectionHeaders } from "../../../console-integration/source-authority/console-source-authority.ts";
-import { bootstrapClosed as closed, bootstrapDigest, bootstrapId, bootstrapObject as object, bootstrapOwner, bootstrapTime, ownerBootstrapFiles, projectOwnerBootstrap } from "../live-runtime/repository-bootstrap-contract.ts";
+import { bootstrapClosed as closed, bootstrapDigest, bootstrapId, bootstrapObject as object, bootstrapOwner, bootstrapTime, ownerBootstrapFiles, projectOwnerBootstrap, type OwnerBootstrapSummary } from "../live-runtime/repository-bootstrap-contract.ts";
 
 type Options = { config?: ConsoleOosOperatorConfiguration; fetchImpl?: typeof fetch; now?: () => Date };
 const ownerVerificationFiles = ["contracts/delivery-art-work-session/evidence-profile.json", "contracts/delivery-art-work-session/evidence-profile.schema.json", "contracts/delivery-art-work-session/source-bootstrap.json", "scripts/validate_owner.py"];
 const base = "/v1/repository-owner-bootstrap", requestPath = (id: string) => `${base}/requests/${encodeURIComponent(bootstrapId(id))}`;
+const setupBlockerMessages: Record<string, string> = {
+  repository_owner_bootstrap_owner_controls_required: "Complete repository setup before approving activation. If the controls already exist, verify the checkout in Repository setup.",
+  repository_owner_bootstrap_owner_controls_changed: "The source controls changed after setup was verified. Review the repository setup again before approving activation.",
+  repository_owner_bootstrap_owner_readiness_unproven: "The saved setup has no verified checkout or merged source result. Review the original setup request.",
+  repository_owner_bootstrap_setup_source_changed: "The registration or repository connection changed during review. Open the current onboarding record and review setup again.",
+  repository_owner_bootstrap_setup_controls_unavailable: "Source controls could not be verified on the current default branch. Check the GitHub connection and review source controls again.",
+  repository_private_source_unavailable: "Couldn’t check files in this private repository. Check the GitHub source connection and try again.",
+  instance_records_source_identity_changed: "The repository connection differs from the workspace registration. Reopen onboarding and check the recorded repository.",
+};
 export class RepositoryBootstrapOosError extends Error {
   readonly code: string;
   readonly status: number;
   readonly retryAt: string | null;
   constructor(code: string, status = 502, retryAt: string | null = null) {
-    super(code === "repository_owner_bootstrap_provider_throttled" ? "GitHub temporarily limited repository reads."
-      : code === "github_source_connection_required" ? "Check that the GitHub Source App has access to this repository, then retry the same setup."
+    super((Object.hasOwn(setupBlockerMessages, code) ? setupBlockerMessages[code] : undefined) ??
+      (code === "repository_owner_bootstrap_provider_throttled" ? "GitHub temporarily limited repository reads."
+      : code === "github_source_connection_required" ? "Allow the GitHub source connection to access this repository, then retry the same request."
+      : code === "repository_owner_bootstrap_not_found" ? "No saved request was found for the current operator."
       : code === "record_authority_unavailable"
-        ? "Platform canonical records are unavailable or stale. Restore the approved record refresh, then retry this exact setup; no source access is granted."
-        : "The owner has not confirmed this repository setup. Refresh its original retained request; no fallback source or credential is substituted.");
+        ? "Couldn’t verify the current workspace registration. Refresh it in Workspace Registry before retrying this request."
+        : "Couldn’t verify repository setup. Check its workspace registration and GitHub connection before retrying."));
     this.code = code;
     this.status = status;
     this.retryAt = retryAt;
   }
 }
 export const bootstrapCanonicalDigest = (value: unknown): string => `sha256:${createHash("sha256").update(canonical(value)).digest("hex")}`;
+export async function checkRepositoryOwnerControls(value: unknown, options: Options = {}) {
+  const selection = closed(value, ["ownerRepo", "custodyRequestId"]);
+  const owner = bootstrapOwner(selection.ownerRepo), custody = bootstrapId(selection.custodyRequestId);
+  if (!custody.startsWith("repository-custody-request:")) throw new Error("Select the exact repository connection.");
+  const result = closed(await request(`${base}/controls-readiness`, {
+    owner_repo: owner, custody_request_id: custody,
+  }, options), ["schema_version", "owner_repo", "custody_request_id", "ready"]);
+  if (result.schema_version !== 1 || result.owner_repo !== owner || result.custody_request_id !== custody || result.ready !== true) {
+    throw new RepositoryBootstrapOosError("repository_owner_controls_result_mismatch");
+  }
+  return { ready: true };
+}
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value && typeof value === "object") return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical((value as Record<string, unknown>)[key])}`).join(",")}}`;
@@ -136,7 +159,40 @@ export async function readRepositoryBootstrap(id: string, options: Options = {})
     const control = object(value);
     if (bootstrapCanonicalDigest(control.command) !== bootstrapDigest(control.command_digest)) throw new Error("Retained source command digest changed.");
   }
-  return result;
+  const completion = ownerCompletion(raw, result);
+  return completion ? { ...result, completion } : result;
+}
+
+function ownerCompletion(raw: Record<string, unknown>, result: OwnerBootstrapSummary): OwnerBootstrapSummary["completion"] {
+  if (result.state !== "succeeded" || !raw.binding) return undefined;
+  const binding = object(raw.binding);
+  const delivery = raw.source_delivery ? object(raw.source_delivery) : {};
+  const close = delivery.close;
+  const cleanup = close ? object(close).cleanup : null;
+  const checkout = raw.existing_checkout ? object(raw.existing_checkout) : null;
+  const receipt = result.sessionId && cleanup ? object(cleanup).readback : checkout?.receipt;
+  if (!receipt || typeof receipt !== "object") return undefined;
+  const {receipt_digest, ...facts} = object(receipt);
+  const revision = facts.canonical_commit;
+  if (typeof receipt_digest !== "string" || bootstrapCanonicalDigest(facts) !== receipt_digest ||
+      facts.schema_version !== 1 || facts.owner_repo !== result.ownerRepo || !binding.provider_repository ||
+      !facts.provider_repository || bootstrapCanonicalDigest(facts.provider_repository) !== bootstrapCanonicalDigest(binding.provider_repository) ||
+      typeof revision !== "string" || !/^[0-9a-f]{40}$/.test(revision) ||
+      facts.app_acceptance !== false || facts.inventory_admission !== false || facts.runtime_activation !== false) return undefined;
+  if (result.sessionId) {
+    const merge = delivery.merge ? object(delivery.merge).pull_request : null;
+    const revocation = close ? object(close).revocation : null;
+    const published = result.sourceDelivery.publish?.pullRequest;
+    if (result.sourceDelivery.close?.state !== "succeeded" || result.sourceDelivery.merge?.state !== "succeeded" || !close || !cleanup || !merge ||
+        object(cleanup).complete !== true || object(merge).merge_commit !== revision || object(merge).state !== "merged" ||
+        !revocation || object(revocation).state !== "succeeded" || !published || object(merge).url !== published.url || object(merge).head_commit !== published.head_commit ||
+        facts.scope !== "trusted-owner-controls-only" || facts.session_id !== result.sessionId) return undefined;
+    return {method: "protected-merge", revision, receiptDigest: receipt_digest, temporaryAccessClosed: true};
+  }
+  if (checkout?.state !== "succeeded" || facts.scope !== "existing-owner-checkout-only" || facts.source_request_id !== result.requestId || facts.source_changed !== false) return undefined;
+  const access = facts.read_authorization;
+  return {method: "existing-checkout", revision, receiptDigest: receipt_digest,
+    temporaryAccessClosed: Boolean(access && object(access).scope === "repository-checkout" && object(access).credential_revoked === true)};
 }
 export async function createRepositoryBootstrap(value: unknown, options: Options = {}) {
   const intent = closed(value, ["preparationIntent", "expectedPreparationDigest", "requestId", "workflowApproved", "requestedAt"]);
@@ -206,7 +262,9 @@ async function knownOwnerFailure(response: Response): Promise<{code:string;retry
         new Date(retryAt).toISOString() === retryAt ? { code, retryAt } : { code };
     }
     if (code === "github_source_connection_required" && response.status === 403) return { code };
-    return code === "record_authority_unavailable" || code === "repository_owner_bootstrap_query_invalid" ? { code } : null;
+    if (code === "repository_owner_bootstrap_not_found" && response.status === 404) return { code };
+    return typeof code === "string" && (Object.hasOwn(setupBlockerMessages, code) || code === "record_authority_unavailable" ||
+      code === "repository_owner_bootstrap_query_invalid") ? { code } : null;
   } catch { return null; }
   finally { reader.releaseLock(); }
 }

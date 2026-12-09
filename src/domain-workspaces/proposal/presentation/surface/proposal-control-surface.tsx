@@ -140,7 +140,7 @@ export function ProposalControlSurface({
               />
             ) : (
               <TerasEmptyState fill>
-                {sourceFailure ? "No proposals are available to display." : controller.source.page?.next_cursor
+                {sourceFailure ? "Couldn’t load proposals." : controller.source.page?.next_cursor
                   ? "More results may be available. Select Next to continue searching."
                   : "No proposal records match the current search and filters."}
               </TerasEmptyState>

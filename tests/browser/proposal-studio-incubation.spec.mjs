@@ -156,7 +156,7 @@ test('Studio, another repository, new repository and Delivery no-repository choi
   await dialog.getByLabel('Incubation repository',{exact:true}).click();
   await page.getByRole('option',{name:/example-project/}).click();
   await choices.getByRole('radio',{name:'New Repo',exact:true}).click();
-  await expect(dialog).toContainText('creates a request in Repository Control');
+  await expect(dialog).toContainText('creates a request in Repositories');
   await choices.getByRole('radio',{name:'Prototype Studio',exact:true}).click();
   await expect(dialog.getByText('Incubate in Prototype Studio',{exact:true})).toBeVisible();
   await dialog.getByRole('radiogroup',{name:'Proposal route target',exact:true}).getByRole('radio',{name:'Delivery',exact:true}).click();

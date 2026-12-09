@@ -9,6 +9,7 @@ import { RepositoryReviewContent } from "../details/repository-review-content.ts
 import { RepositoryAdmissionPostureDialog } from "./repository-admission-posture.tsx";
 
 export function RepositoryAdmissionDialog({
+  catalogUnavailableReason,
   registration,
   onOpenRegistration,
   onClose,
@@ -17,11 +18,12 @@ export function RepositoryAdmissionDialog({
   onOpenLifecycle,
   repository,
 }: {
+  catalogUnavailableReason: string | null;
   registration: { required: boolean; available: boolean; unavailableReason: string | null };
   onOpenRegistration: (repository: RepositoryWorkspaceRecord) => void;
   onClose: () => void;
   onOpenDeliveryCatalog: (repository: RepositoryWorkspaceRecord) => void;
-  onOpenHistory: (repository: RepositoryWorkspaceRecord) => void;
+  onOpenHistory: (repository: RepositoryWorkspaceRecord, focus?: "github") => void;
   onOpenLifecycle: (repository: RepositoryWorkspaceRecord) => void;
   repository: RepositoryWorkspaceRecord | null;
 }) {
@@ -78,22 +80,23 @@ export function RepositoryAdmissionDialog({
             actions={<>
             {canManageLifecycle ? (
               <>
-                <TerasContentTray kicker="Use in Delivery" description="Open Delivery’s repository catalog to add this repository or review its existing entry.">
+                <TerasContentTray kicker="Use in Delivery" description={catalogUnavailableReason ?? "Open Delivery’s repository catalog to add this repository or review its existing entry."}>
                 <TerasActionButton
                   data-repository-catalog-reconcile="true"
+                  disabled={Boolean(catalogUnavailableReason)}
                   onClick={() => onOpenDeliveryCatalog(repository)}
                   emphasis="secondary"
                 >
                   Open Delivery Catalog
                 </TerasActionButton>
                 </TerasContentTray>
-                <TerasContentTray kicker="Repository changes" description="Transfer responsibility, archive on GitHub, or retire the workspace record.">
+                <TerasContentTray kicker="Repository changes" description="Review GitHub archive status or manage the workspace registration.">
                 <TerasActionButton
                   data-repository-lifecycle-open="true"
                   onClick={() => {
                     onOpenLifecycle(repository);
                   }}
-                  emphasis="primary"
+                  emphasis="secondary"
                 >
                   Manage Lifecycle
                 </TerasActionButton>
@@ -114,6 +117,7 @@ export function RepositoryAdmissionDialog({
       <RepositoryAdmissionPostureDialog
         group={activePostureGroup}
         repositoryName={repository.name}
+        onCheckGitHub={repository.providerIdentity ? () => onOpenHistory(repository, "github") : undefined}
         onClose={() => setActivePostureGroupId(null)}
       />
     </>

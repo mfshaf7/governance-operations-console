@@ -6,6 +6,7 @@ export type OwnerBootstrapSummary = {
   sourceDelivery: Record<string, { state: string; command: Record<string, unknown>; pullRequest: { url: string; head_commit: string } | null }>;
   existingCheckout: { state: string; command: Record<string, unknown> } | null;
   cancellation: { state: string; command: Record<string, unknown> } | null;
+  completion?: { method: "protected-merge" | "existing-checkout"; revision: string; receiptDigest: string; temporaryAccessClosed: boolean };
 };
 export const ownerBootstrapFiles = ["AGENTS.md", "README.md", "Makefile", ".gitignore", "scripts/validate_owner.py", "tests/test_owner_bootstrap.py",
   "contracts/delivery-art-work-session/evidence-profile.json", "contracts/delivery-art-work-session/evidence-profile.schema.json",

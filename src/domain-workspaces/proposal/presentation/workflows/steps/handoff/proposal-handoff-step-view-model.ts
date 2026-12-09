@@ -96,7 +96,7 @@ function repositoryHandoffBlockDescription(route: ProposalRouteSelectionDraft, f
 
   const name = handoffRepositoryName(route.repoRef) ??
     (fulfilment?.status === "confirmation-pending" ? fulfilment.repositoryName : null);
-  if (name) return `Confirm ${name} in Repository Control to continue.`;
+  if (name) return `Confirm ${name} in Repositories to continue.`;
 
   switch (fulfilment?.status) {
     case "checking": return "Checking the repository request for this proposal.";

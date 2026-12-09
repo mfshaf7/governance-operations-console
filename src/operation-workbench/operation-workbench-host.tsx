@@ -95,6 +95,7 @@ export function OperationWorkbenchHost({
             onClose={onClose}
             onOpenDeliveryCatalog={onOpenDeliveryCatalog}
             onOpenWorkspaceRegistration={providerId => onOpenWorkspace("workspace-registry", {mode: "resolve", subjectRef: providerId, requiredMoveRef: "workspace-registry.repository-onboarding"})}
+            onOpenWorkspaceLifecycle={(recordId, action) => onOpenWorkspace("workspace-registry", {mode: "resolve", subjectRef: recordId, requiredMoveRef: `workspace-registry.repository-${action}`})}
             onOpenProposalSurface={onOpenProposalSurface}
             onReturnToProposalHandoff={onReturnToProposalHandoff}
             proposalCollection={proposalCollection}

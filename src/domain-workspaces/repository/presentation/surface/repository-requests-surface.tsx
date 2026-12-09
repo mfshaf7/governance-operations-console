@@ -5,10 +5,11 @@ import { useRepositoryRequestPage } from "../../live-runtime/use-repository-requ
 import {
   TerasActionButton, TerasActionRow, TerasContentTray, TerasEmptyState, TerasFieldStack, TerasFilterBar, TerasLoadingState,
   TerasRecordCellText, TerasRecordControlLayout, TerasRecordTable, TerasRegisterPanel, TerasRegisterPagination, useRegisterPage,
-  TerasSelectedPanel, TerasStatusPill, type TerasRecordTableColumn,
+  TerasSelectedPanel, TerasStatusPill, TerasWorkReference, type TerasRecordTableColumn,
 } from "@/teras";
 import type { ProposalRepositoryGateRequest } from "../../../operation-contracts/proposal-repository-live.ts";
 import { repositoryRequestState, repositoryRequestStateLabel } from "../../../operation-integrations/proposal-repository-live-projection.ts";
+import { RepositoryReference } from "../../../operation-integrations/repository-reference.tsx";
 import type { RepositoryControlController } from "./use-repository-control-controller.ts";
 
 export function RepositoryRequestsSurface({ controller, onOpenProposal }: {
@@ -42,16 +43,25 @@ export function RepositoryRequestsSurface({ controller, onOpenProposal }: {
   const selected = live && native.accessDenied ? undefined : records.find(request => request.proposalId === selectedId) ??
     (retainedSelection?.proposalId === selectedId ? { ...retainedSelection, sourceCurrent: false } : records[0]);
   const loading = live ? native.loading : runtime.status === "loading";
-  const current = live ? !native.loading && !native.error : runtime.status === "current" && (runtime.attentionCount !== null || runtime.coverage?.complete === false);
   const countUnavailable = runtime.status !== "loading" && runtime.attentionCount === null;
-  const refresh = () => live ? native.refresh() : runtime.refresh();
   const pageError = live ? native.error : runtime.error;
+  const recovery = pageError ? {
+    label: live ? native.retryLabel : "Retry",
+    message: (live ? native.retained : records.length > 0) ? `Showing the last verified requests. ${pageError}` : pageError,
+    onRetry: live ? native.retry : () => void runtime.refresh(),
+  } : undefined;
+  const repositoryReference = selected?.resolution?.resolved_repo_ref ?? selected?.resolvedRepositoryRef;
+  const incompleteCoverage = !live && runtime.coverage?.complete === false;
+  const totalsUnavailable = !live && runtime.status !== "current";
   const inspect = (request: ProposalRepositoryGateRequest) => {
     setSelectedId(request.proposalId); setRetainedSelection(request); controller.canonicalGate.openDialog(request.proposalId);
   };
   const columns: TerasRecordTableColumn<ProposalRepositoryGateRequest>[] = [
+    { key: "index", header: "No.", intent: "index", render: (_, index) => String(page.offset + index + 1).padStart(2, "0") },
+    { key: "proposal-id", header: "Proposal ID", intent: "index", render: request =>
+      <TerasWorkReference>{request.proposalId.replace(/^idea-(\d+)$/, "#$1")}</TerasWorkReference> },
     { key: "proposal", header: "Request", intent: "primary", render: request =>
-      <TerasRecordCellText title={request.title} description="From Proposal" /> },
+      <TerasRecordCellText title={request.title} /> },
     { key: "state", header: "Status", intent: "status", render: request =>
       <TerasStatusPill tone={!request.sourceCurrent ? "muted" : repositoryRequestState(request) === "resolved" ? "ok" : "warn"}>
         {request.sourceCurrent ? repositoryRequestStateLabel(request) : "Read-only"}
@@ -59,49 +69,53 @@ export function RepositoryRequestsSurface({ controller, onOpenProposal }: {
     { key: "action", header: "Action", intent: "action", render: request =>
       <TerasActionButton emphasis="secondary" size="table-compact" onClick={event => {
         event.stopPropagation(); inspect(request);
-      }}>Review</TerasActionButton> },
+      }}>Inspect</TerasActionButton> },
   ];
   const empty = loading ? <TerasLoadingState fill label="Loading repository requests…" /> :
-    pageError ? null : <TerasEmptyState fill>{!current || !live && countUnavailable ? "The request source is unavailable or incomplete." :
-      live && native.nextCursor ? "No matches in this search window. Continue search to check remaining requests." : runtime.coverage?.complete === false && !live ? "No matching requests are visible in the proposals checked so far. The remaining proposals have not been checked." :
+    <TerasEmptyState fill>{pageError || totalsUnavailable ? "Couldn’t load repository requests." :
+      page.hasNext ? "More results may be available. Select Next to continue searching." :
+      incompleteCoverage ? "No matching requests are visible in the proposals checked so far." :
       search.trim() ? "No requests match your search." : filter === "attention" ?
       "No repository requests need attention. Resolved requests remain available in history." :
       "No requests match this status."}</TerasEmptyState>;
   return <TerasRecordControlLayout composition="compact-control" mode="register-selected"
     data-repository-requests-surface="true"
-    register={<TerasRegisterPanel footer={<TerasRegisterPagination label="Repository requests" offset={page.offset} count={records.length} total={live || runtime.coverage?.complete === false ? undefined : matches.length} page={page.page} pending={loading} unavailable={Boolean(pageError)} hasPrevious={page.hasPrevious} hasNext={page.hasNext} onPrevious={page.previous} onNext={page.next} nextLabel={!records.length && page.hasNext ? "Continue search" : undefined} />} title="Repository requests" kicker="Requests" density="compact-control"
+    register={<TerasRegisterPanel footer={<TerasRegisterPagination density="compact" label="Repository requests"
+      offset={page.offset} count={records.length} total={live || incompleteCoverage ? undefined : matches.length}
+      page={page.page} pending={loading} unavailable={Boolean(pageError)} recovery={recovery}
+      hasPrevious={page.hasPrevious} hasNext={page.hasNext} onPrevious={page.previous} onNext={page.next} nextLabel="Next" />}
+      title="Repository requests" kicker="Requests" density="compact-control"
       description="Repository requirements raised by Proposals. Review each request before confirming its repository."
       filterBar={<TerasFilterBar search={{ariaLabel: "Search repository requests", value: search,
         placeholder: "Search proposal…", onValueChange: setSearch}}
         filters={[{label: "Filter request status", value: filter, onValueChange: setFilter, options: [
           {label: "Needs attention", value: "attention"}, {label: "Needs repository", value: "repository"},
-          {label: "Finish confirmation", value: "confirmation"}, {label: "Resolved history", value: "resolved"},
+          {label: "Awaiting confirmation", value: "confirmation"}, {label: "Resolved requests", value: "resolved"},
           {label: "All requests", value: "all"},
         ]}]} />}>
       <TerasFieldStack fill="last">
-      {!loading && !pageError && countUnavailable ? <TerasContentTray role="status" kicker="Request coverage" description="The total number of requests needing attention is unavailable." /> : null}
-      {pageError ? <TerasContentTray role="alert" fit={records.length ? "content" : "fill"}
-        title={native.retained ? "Showing the last loaded requests" : "Repository requests couldn’t load"} description={pageError}
-        actions={<TerasActionButton emphasis="secondary" busy={loading} onClick={() => { void refresh(); }}>Retry loading</TerasActionButton>} /> : null}
+      {!loading && !pageError && countUnavailable ? <TerasContentTray role="status" kicker="Request count unavailable" description="Some requests may still need attention." /> : null}
       {!live && runtime.coverage && !runtime.coverage.complete ? runtime.reading ? <TerasLoadingState inline label="Checking remaining Proposal pages…" /> :
-        <TerasContentTray kicker="Incomplete request coverage" description={runtime.coverage.detail ?? "Some proposals have not been checked. The total needing attention is unavailable."} /> : null}
+        <TerasContentTray kicker="Some Proposals haven’t been checked" description={runtime.coverage.detail ?? "Some proposals have not been checked. The total needing attention is unavailable."} /> : null}
       {records.length ? <TerasRecordTable ariaLabel="Repository requests" columns={columns} rows={records} fill getRowId={request => request.proposalId}
         selectedRowId={selected?.proposalId ?? null} onSelect={request => {setSelectedId(request.proposalId);setRetainedSelection(request);}} /> : empty}
       </TerasFieldStack>
     </TerasRegisterPanel>}
     selected={selected ? <TerasSelectedPanel selected variant="compact" kicker="Request context" title={selected.title}
       tone={selected.sourceCurrent && repositoryRequestState(selected) === "resolved" ? "ok" : "warn"}
-      description="This Proposal requested a new repository. Repository confirmation is separate from workspace registration."
+      description={repositoryRequestState(selected) === "resolved"
+        ? "Review the repository recorded for this Proposal."
+        : "Confirm the repository for this Proposal before returning to Handoff."}
       status={{label: selected.sourceCurrent ? repositoryRequestStateLabel(selected) : "Read-only"}}
-      meta={[{label: "Requested by", value: "Proposal"}, ...((selected.resolution?.resolved_repo_ref ?? selected.resolvedRepositoryRef) ? [{label: "Repository", value: (selected.resolution?.resolved_repo_ref ?? selected.resolvedRepositoryRef)!}] : [])]}
+      meta={repositoryReference ? [{ label: "Repository", value: <RepositoryReference reference={repositoryReference} /> }] : undefined}
       action={{kicker: repositoryRequestState(selected) === "resolved" ? "Available actions" : "Next action",
         title: !selected.sourceCurrent ? "Refresh before making changes" : repositoryRequestStateLabel(selected),
-        description: !selected.sourceCurrent ? "The last verified request is available for inspection. Confirmation requires a current source." :
-          selected.recovery ? "The repository was recorded, but confirmation was interrupted. Finish using the original receipt and notes." :
-          repositoryRequestState(selected) === "resolved" ? "The current Proposal records the repository requirement as resolved. Inspect its source and available confirmation evidence." :
-          "Create a repository or attach one already created for this request, then review and confirm its result. Reusing existing work’s repository is selected in Proposal.",
+        description: !selected.sourceCurrent ? "Showing the last verified request. Refresh before confirming." :
+          selected.recovery ? "The repository was saved. Continue the original confirmation with its saved notes." :
+          repositoryRequestState(selected) === "resolved" ? "The Proposal’s repository requirement is resolved. Open the recorded decision for details." :
+          "Create or attach a repository for this request, then confirm it. To reuse another project’s repository, change the repository choice in the Proposal.",
         node: <TerasActionRow><TerasActionButton onClick={() => inspect(selected)}>
-          {repositoryRequestState(selected) === "resolved" ? selected.resolution ? "View confirmation" : "Inspect source decision" : "Review request"}</TerasActionButton>
+          {repositoryRequestState(selected) === "resolved" ? selected.resolution ? "View confirmation" : "View recorded decision" : "Review request"}</TerasActionButton>
           {onOpenProposal ? <TerasActionButton emphasis="secondary" onClick={() => onOpenProposal(selected.proposalId)}>Open Proposal</TerasActionButton> : null}
         </TerasActionRow>,
       }} /> : loading ? <TerasLoadingState fill label="Preparing request details…" skeleton="details" /> :

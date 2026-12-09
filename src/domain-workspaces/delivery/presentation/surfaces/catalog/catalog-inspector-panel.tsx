@@ -9,6 +9,7 @@ import {
   TerasActionButton,
   TerasActionRow,
   TerasEmptyState,
+  TerasLoadingState,
   TerasContentTray,
   TerasMetadataList,
   TerasPanel,
@@ -38,6 +39,9 @@ export function CatalogInspectorPanel({
   canRetireSelectedValue,
   deliveryLinkTarget,
   linkBlockedReason,
+  repositoryFocusError,
+  repositoryFocusPending,
+  retryRepositoryFocus,
   onLinkToDelivery,
   onEdit,
   onRetire,
@@ -52,6 +56,9 @@ export function CatalogInspectorPanel({
   canRetireSelectedValue: boolean;
   deliveryLinkTarget: CatalogDeliveryLinkTarget | null;
   linkBlockedReason: string | null;
+  repositoryFocusError: string | null;
+  repositoryFocusPending: boolean;
+  retryRepositoryFocus?: () => void;
   onLinkToDelivery: () => void;
   onEdit: (value: DeliveryCatalogValue) => void;
   onRetire: (value: DeliveryCatalogValue) => void;
@@ -76,7 +83,11 @@ export function CatalogInspectorPanel({
           : "muted"
       }
     >
-      {selectedValue && activeCatalog ? (
+      {repositoryFocusPending ? <TerasLoadingState label="Checking the requested repository…" /> : repositoryFocusError ? (
+        <TerasContentTray kicker="Requested repository" description={repositoryFocusError}>
+          {retryRepositoryFocus ? <TerasActionButton emphasis="secondary" onClick={retryRepositoryFocus}>Retry repository check</TerasActionButton> : null}
+        </TerasContentTray>
+      ) : selectedValue && activeCatalog ? (
         <>
           <TerasPanelHeader
             kicker={deliveryFieldDisplayLabel(activeCatalog.label)}

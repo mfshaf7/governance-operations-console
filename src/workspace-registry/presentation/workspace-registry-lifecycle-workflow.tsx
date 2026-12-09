@@ -50,12 +50,14 @@ const impactAcknowledgement =
 
 export function WorkspaceRegistryLifecycleWorkflow({
   fixtureMode,
+  initialAction,
   onClose,
   record,
   onRefreshSource,
   runtime,
 }: {
   fixtureMode: boolean;
+  initialAction?: "retire" | "restore";
   onClose: () => void;
   record: WorkspaceRegistryRecord;
   onRefreshSource: () => Promise<boolean>;
@@ -67,7 +69,7 @@ export function WorkspaceRegistryLifecycleWorkflow({
   const [submitting, setSubmitting] = useState(false);
   const [step, setStep] = useState<LifecycleStep>("configure");
   const [action, setAction] = useState<WorkspaceInventoryLifecycleAction>(() =>
-    defaultWorkspaceInventoryLifecycleAction(record.posture),
+    initialAction ?? defaultWorkspaceInventoryLifecycleAction(record.posture),
   );
   const [reason, setReason] = useState("");
   const [approvalRef, setApprovalRef] = useState("");
@@ -91,7 +93,7 @@ export function WorkspaceRegistryLifecycleWorkflow({
     return JSON.stringify(value, null, 2);
   }, [preparation]);
   const dirty = !result && Boolean(reason || approvalRef || impactConfirmed || reviewConfirmed ||
-    (metadataValue && metadataValue !== initialMetadata) || action !== defaultWorkspaceInventoryLifecycleAction(currentPosture));
+    (metadataValue && metadataValue !== initialMetadata) || action !== (initialAction ?? defaultWorkspaceInventoryLifecycleAction(currentPosture)));
   function requestNavigation(next: () => void) {
     if (runtime.pending) return;
     if (dirty) setPendingNavigation(() => next);
@@ -149,12 +151,12 @@ export function WorkspaceRegistryLifecycleWorkflow({
   useEffect(() => {
     if (!preparation) return;
     setMetadataValue(initialMetadata);
-    setAction(current => workspaceInventoryLifecycleActionOptions(inventoryPreparationPosture(preparation))
-      .some(option => option.id === current && !option.disabled) ? current : defaultWorkspaceInventoryLifecycleAction(inventoryPreparationPosture(preparation)));
+    setAction(current => initialAction ?? (workspaceInventoryLifecycleActionOptions(inventoryPreparationPosture(preparation))
+      .some(option => option.id === current && !option.disabled) ? current : defaultWorkspaceInventoryLifecycleAction(inventoryPreparationPosture(preparation))));
     setReviewConfirmed(false);
     setImpactConfirmed(false);
     setStep("configure");
-  }, [preparation, initialMetadata]);
+  }, [preparation, initialMetadata, initialAction]);
 
   function updateAction(nextAction: WorkspaceInventoryLifecycleAction) {
     if (runtime.pending) return;
@@ -237,7 +239,7 @@ export function WorkspaceRegistryLifecycleWorkflow({
               frame="tray"
               label="Available actions"
               onSelect={updateAction}
-              options={workspaceInventoryLifecycleActionOptions(currentPosture)}
+              options={workspaceInventoryLifecycleActionOptions(currentPosture).filter(option => !initialAction || option.id === initialAction)}
               selectedId={action}
             />
             <TerasMetadataList columns={2} items={[

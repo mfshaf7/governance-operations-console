@@ -74,6 +74,9 @@ export function DeliveryCatalogSurface({
           canRetireSelectedValue={catalogState.canRetireSelectedValue}
           deliveryLinkTarget={catalogState.repositoryLink.target}
           linkBlockedReason={catalogState.repositoryLink.blockedReason}
+          repositoryFocusError={catalogState.repositoryFocusError}
+          repositoryFocusPending={catalogState.repositoryFocusPending}
+          retryRepositoryFocus={catalogState.retryRepositoryFocus}
           onEdit={catalogState.openEditDraft}
           onLinkToDelivery={catalogState.repositoryLink.onOpen}
           onRetire={catalogState.openRetireDraft}

@@ -11,7 +11,7 @@ Inventory activation. There is no separate Console-owned admission decision.
 
 ## Operator path
 
-1. Create or link the repository in Repository Control. Its successful receipt
+1. Create or link the repository in **Repositories**. Its successful receipt
    confirms that provider operation, not readiness for project work.
 2. Choose **Continue onboarding in Registry**, or open Workspace Registry,
    **Onboard workspace item**, then **Repository**. Select an already verified

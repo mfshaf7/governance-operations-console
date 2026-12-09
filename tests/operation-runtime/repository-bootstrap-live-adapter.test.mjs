@@ -33,6 +33,43 @@ test("cold list keeps the actual off-page pending request without source bodies"
   const result = await listRepositoryBootstraps(owner, { config, fetchImpl: async () => canonicalSourceResponse(body, { recordRef: `oos://repository-owner-bootstrap/${owner}`, sourceOwner: "operator-orchestration-service" }) });
   assert.equal(result.pendingRequest.requestId, id); assert.equal(result.records.length, 0);
 });
+test("only the authenticated owner's exact absent result preserves the retryable absence code", async () => {
+  await assert.rejects(readRepositoryBootstrap(id, { config, fetchImpl: async (url, init) => {
+    assert.match(String(url), /\/requests\/bootstrap-request%3Afixture$/);
+    assert.equal(init.headers["x-oos-operator-id"], config.operatorId);
+    return Response.json({ error: "repository_owner_bootstrap_not_found" }, { status: 404 });
+  }}), error => error.status === 404 && error.code === "repository_owner_bootstrap_not_found");
+  await assert.rejects(readRepositoryBootstrap(id, { config, fetchImpl: async () =>
+    Response.json({ error: "repository_owner_bootstrap_not_found" }, { status: 403 }) }),
+    error => error.status === 403 && error.code === "repository_bootstrap_owner_rejected");
+});
+test("completion evidence requires the exact merged source, cleanup and confirmed source access closure", async () => {
+  const body = raw();
+  body.state = "succeeded";
+  const provider = {provider:"github",provider_repository_id:"12345",full_name:`example/${owner}`};
+  body.binding = {operator_secret:"not-projected", provider_repository:provider};
+  const revision = "a".repeat(40);
+  const pr = {url:`https://github.com/example/${owner}/pull/7`,head_commit:"b".repeat(40),merge_commit:revision,state:"merged"};
+  const receipt = {schema_version:1,scope:"trusted-owner-controls-only",owner_repo:owner,session_id:body.session_id,
+    provider_repository:provider,canonical_commit:revision,app_acceptance:false,inventory_admission:false,runtime_activation:false};
+  const verified = {...receipt,receipt_digest:digest(receipt)};
+  const delivery = (action, expected) => {
+    const command = {schema_version:1,command_id:`console-owner:${action}`,expected_revision:time,requested_at:later,expected_pull_request:expected};
+    return {state:"succeeded",command_id:command.command_id,command,command_digest:digest(command),pull_request:pr};
+  };
+  const expected = {url:pr.url,head_commit:pr.head_commit};
+  body.source_delivery = {publish:delivery("publish",null),merge:delivery("merge",expected),close:{...delivery("close",expected),
+    revocation:{state:"succeeded"},cleanup:{complete:true,readback:verified}}};
+  const read = () => readRepositoryBootstrap(id,{config,fetchImpl:async()=>response(body)});
+  const result = await read();
+  assert.deepEqual(result.completion,{method:"protected-merge",revision,receiptDigest:verified.receipt_digest,temporaryAccessClosed:true});
+  assert.doesNotMatch(JSON.stringify(result), /operator_secret|provider_repository_id/);
+  body.source_delivery.close.revocation.state = "unknown";
+  assert.equal((await read()).completion, undefined);
+  body.source_delivery.close.revocation.state = "succeeded";
+  body.source_delivery.merge.pull_request = {...pr,merge_commit:"c".repeat(40)};
+  assert.equal((await read()).completion, undefined);
+});
 test("trusted draft is bound to exact source and permits only finite creates or digest-bound guidance repair", async () => {
   const body = { schema_version: 1, workflow_id: "repository-owner-bootstrap-draft", request_id: id, revision: time, digest: digest(change()), change_set: change() };
   const options = { config, fetchImpl: async url => {
@@ -139,7 +176,7 @@ test("a known record-authority blocker is named safely, while unknown, malformed
   await assert.rejects(readRepositoryBootstrap(id, { config, fetchImpl: async () => Response.json({
     error: "record_authority_unavailable", message: "private backend detail", details: { secret: "must-not-project" },
   }, { status: 409 }) }), error => error.code === "record_authority_unavailable" &&
-    /Platform.*record refresh/.test(error.message) && !/private|must-not-project/.test(error.message));
+    /workspace registration.*Workspace Registry/.test(error.message) && !/private|must-not-project/.test(error.message));
   for (const body of ['{"error":"unknown-owner-error","message":"private backend detail"}', 'broken-json',
     JSON.stringify({ error: "record_authority_unavailable", message: "x".repeat(4096) })]) {
     await assert.rejects(readRepositoryBootstrap(id, { config, fetchImpl: async () => new Response(body, { status: 409 }) }),
@@ -165,7 +202,7 @@ test("a missing GitHub source grant gives the setup user an actionable message",
   await assert.rejects(readRepositoryBootstrap(id, { config, fetchImpl: async () => Response.json({
     error: "github_source_connection_required", message: "opaque provider text",
   }, { status: 403 }) }), error => error.code === "github_source_connection_required" &&
-    error.status === 403 && /GitHub Source App has access/.test(error.message) && !error.message.includes("opaque"));
+    error.status === 403 && /GitHub source connection to access this repository/.test(error.message) && !error.message.includes("opaque"));
 });
 
 test("an active owner reads its current unconfigured plan using Inventory authority without provider writes", async () => {

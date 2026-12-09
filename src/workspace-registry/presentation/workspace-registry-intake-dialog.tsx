@@ -13,9 +13,10 @@ import { useIntakeOwnerSetup } from "../live-runtime/use-intake-owner-setup";
 import { componentTypes, deliveryTargets, graphRoles, guidedIntakeDraft, derivedIntakeRole, validationApproaches } from "../model/workspace-intake-guidance";
 import type { WorkspaceRegistrySnapshot } from "../model/workspace-registry-types";
 
-export function WorkspaceRegistryIntakeDialog({ snapshot, onClose, fixtureMode = false, initialProviderId = null, onActivateRepository }: {
+export function WorkspaceRegistryIntakeDialog({ snapshot, onClose, fixtureMode = false, initialProviderId = null, onActivateRepository, onReviewRepositoryActivation }: {
   snapshot: WorkspaceRegistrySnapshot; fixtureMode?: boolean; onClose: () => void;
   initialProviderId?: string | null; onActivateRepository: (name: string, route?: "activation" | "lifecycle") => void;
+  onReviewRepositoryActivation: (recordId: string) => void;
 }) {
   const [kind, setKind] = useState<DirectIntakeKind | "repo">("repo");
   const [repositorySelected, setRepositorySelected] = useState(Boolean(initialProviderId));
@@ -24,7 +25,7 @@ export function WorkspaceRegistryIntakeDialog({ snapshot, onClose, fixtureMode =
   const [error, setError] = useState<string | null>(null);
   const [closeGuardOpen, setCloseGuardOpen] = useState(false);
   const requestClose = () => { if (name.trim()) setCloseGuardOpen(true); else onClose(); };
-  if (repositorySelected) return <RepositoryOnboarding providerId={initialProviderId} fixtureMode={fixtureMode} onActivate={onActivateRepository} onClose={onClose} />;
+  if (repositorySelected) return <RepositoryOnboarding providerId={initialProviderId} fixtureMode={fixtureMode} onActivate={onActivateRepository} onReviewActivation={onReviewRepositoryActivation} onClose={onClose} />;
   if (selected) return <DirectIntakeTarget key={`${selected.kind}:${selected.name}`} target={selected}
     snapshot={snapshot} fixtureMode={fixtureMode} onChangeTarget={() => setSelected(null)} onClose={onClose} onActivate={() => onActivateRepository(selected.name)} />;
   return <><TerasModalShell bodyLayout="scroll" height="content" width="standard" title="Workspace onboarding"

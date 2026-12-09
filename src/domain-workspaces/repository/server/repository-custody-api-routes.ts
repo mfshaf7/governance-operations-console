@@ -11,6 +11,7 @@ import {
   readRepositoryConnections,
   listRepositoryCustodyResults,
   provisionRepository,
+  readRepositoryAttachmentNote,
   readRepositoryCustodyResult,
   resumeRepositoryProvisioning,
   RepositoryCustodyOosError,
@@ -87,6 +88,17 @@ export async function readRepositoryCustodyResultRoute(requestId: string) {
     const result = await readRepositoryCustodyResult(
       assertRepositoryCustodyRequestId(requestId),
     );
+    return NextResponse.json(result, { headers: noStoreHeaders });
+  } catch (error) {
+    return repositoryCustodyErrorResponse(error);
+  }
+}
+
+export async function readRepositoryAttachmentNoteRoute(request: NextRequest, requestId: string) {
+  try {
+    const query = request.nextUrl.searchParams;
+    if ([...query.keys()].sort().join(",") !== "proposal_id,provider_repository_id") throw invalidIntent();
+    const result = await readRepositoryAttachmentNote(requestId, query.get("proposal_id")!, query.get("provider_repository_id")!);
     return NextResponse.json(result, { headers: noStoreHeaders });
   } catch (error) {
     return repositoryCustodyErrorResponse(error);

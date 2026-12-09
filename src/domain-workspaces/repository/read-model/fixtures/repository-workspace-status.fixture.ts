@@ -54,7 +54,7 @@ export const repositoryWorkspaceStatus: RepositoryWorkspaceReadModel["workspaceS
       },
       {
         detail:
-          "Dev-integration profile activation and governed stage/runtime admission are separate surfaces; Repository Control only records the runtime-lane decision.",
+          "Dev-integration profile activation and governed stage/runtime admission are separate surfaces; The Repositories workspace records only the runtime-lane decision.",
         facts: [
           { label: "Repo admission", value: "workspace-governance contracts" },
           { label: "Runtime profile", value: "platform/security profile path" },

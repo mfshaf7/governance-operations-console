@@ -48,8 +48,9 @@ async function open(page,options={}) {
    if(registerFailure)return route.fulfill({status:registerFailure,json:{mode:'live',status:'offline',code:'synthetic_source_unavailable',error:'The proposal backlog is unavailable.'}});
    const query=(url.searchParams.get('query')??'').trim().toLowerCase(),cursor=url.searchParams.get('cursor'),second=cursor==='page:2';
    if(second&&nextFailure)return route.fulfill({status:nextFailure,json:{mode:'live',status:'offline',code:'synthetic_source_unavailable',error:'The next page is unavailable.'}});
-   const found=query==='older'?(second?[records.at(-1)]:[]):second?[records.at(-1)]:records.slice(0,-1);
-   return route.fulfill({json:{mode:'live',status:'current',observedAt:new Date().toISOString(),records:found.map(r=>({...r,summaryOnly:true,history:{...r.history,events:[],next_cursor:null}})),page:{source_total:records.length,selector:{query,status:url.searchParams.get('status')??'all',ingress:url.searchParams.get('ingress')??'all'},next_cursor:second?null:'page:2'}}});
+   const noMatches=query==='no-match';
+   const found=noMatches?[]:query==='older'?(second?[records.at(-1)]:[]):second?[records.at(-1)]:records.slice(0,-1);
+   return route.fulfill({json:{mode:'live',status:'current',observedAt:new Date().toISOString(),records:found.map(r=>({...r,summaryOnly:true,history:{...r.history,events:[],next_cursor:null}})),page:{source_total:noMatches?0:records.length,selector:{query,status:url.searchParams.get('status')??'all',ingress:url.searchParams.get('ingress')??'all'},next_cursor:second||noMatches?null:'page:2'}}});
   }
   if(path==='/api/proposals/idea-851/history'){
    if(historyFailure)return route.fulfill({status:historyFailure,json:{mode:'live',status:'offline',code:'synthetic_source_unavailable',error:'History is temporarily unavailable.'}});
@@ -286,9 +287,21 @@ for(const status of [503,403])test(`page failure ${status} preserves readable re
 });
 
 test('source error offers retry without substituting preview records',async({page})=>{
- const h=await open(page,{registerFailure:503});await expect(page.getByText('The proposal backlog is unavailable.',{exact:true})).toBeVisible();
+ const h=await open(page,{registerFailure:503});
+ const failedLoad=page.getByText('Couldn’t load proposals.',{exact:true});
+ const noMatches=page.getByText('No proposal records match the current search and filters.',{exact:true});
+ await expect(failedLoad).toBeVisible();
+ await expect(page.getByText('The proposal backlog is unavailable.',{exact:true})).toBeVisible();
+ await expect(noMatches).toHaveCount(0);
  await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'})).toHaveCount(0);
- h.recoverRegister();await page.getByRole('button',{name:'Retry',exact:true}).click();await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'})).toBeVisible();
+
+ h.recoverRegister();
+ await page.getByRole('button',{name:'Retry',exact:true}).click();
+ await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'})).toBeVisible();
+ await page.getByRole('searchbox',{name:'Search proposals',exact:true}).fill('no-match');
+ await expect(noMatches).toBeVisible();
+ await expect(failedLoad).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
  expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);
 });
 

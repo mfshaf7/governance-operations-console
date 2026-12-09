@@ -23,13 +23,11 @@ import {
 } from "../../src/domain-workspaces/operation-integrations/proposal-delivery-entry-projection.ts";
 import {
   getProposalRepositoryGateResolutions,
-  recordProposalRepositoryGateResolution,
 } from "../../src/domain-workspaces/operation-integrations/proposal-repository-request-projection.ts";
 import {
   getProposalRepositoryRequestRecords,
   reconcileRepositoryIngress,
 } from "../../src/domain-workspaces/repository/local-runtime/ingress/repository-ingress-runtime.ts";
-import { recordRepositoryProposalGateResolutionCommand } from "../../src/domain-workspaces/repository/local-runtime/repository-runtime.ts";
 
 import { getPrototypeEntryPacketProjections } from "../../src/domain-workspaces/prototype/local-runtime/prototype-entry-runtime.ts";
 import {
@@ -166,11 +164,6 @@ test("the Console foundation carries a synthetic product through every catalogue
         routeTarget: "Prototype",
       },
       {
-        id: "proposal-prototype-repository-resolution",
-        repoMode: "new",
-        routeTarget: "Prototype",
-      },
-      {
         id: "proposal-delivery-no-repository",
         repoMode: "not-required",
         routeTarget: "Delivery",
@@ -178,11 +171,6 @@ test("the Console foundation carries a synthetic product through every catalogue
       {
         id: "proposal-delivery-existing-repository",
         repoMode: "existing",
-        routeTarget: "Delivery",
-      },
-      {
-        id: "proposal-delivery-repository-resolution",
-        repoMode: "new",
         routeTarget: "Delivery",
       },
     ];
@@ -1392,25 +1380,6 @@ async function routeAcceptedProposal({ proposal, repoMode, routeTarget, studio =
     outcome: "accepted",
     route,
   });
-
-  if (repoMode === "new") {
-    reconcileRepositoryIngress();
-    const repositoryRecord = getProposalRepositoryRequestRecords().find(
-      (record) => record.proposalGate?.proposalId === proposal.id,
-    );
-    assert.ok(repositoryRecord);
-    const resolution =
-      await recordRepositoryProposalGateResolutionCommand({
-        notes:
-          "Use the admitted Prototype Studio repository for this simulation.",
-        record: repositoryRecord,
-        resolvedOwner: "Prototype Studio",
-        resolvedRepoRef:
-          "git@github.com:mfshaf7/workspace-prototype-studio.git",
-        submittedAt: nextTimestamp(),
-      });
-    recordProposalRepositoryGateResolution(resolution);
-  }
 
   await submitProposalWorkflowIntegrationCommand({
     payload: {

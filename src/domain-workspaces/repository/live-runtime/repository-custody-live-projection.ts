@@ -133,7 +133,7 @@ function repositoryRecordFromCustodyResult(
           },
         ],
         kicker: "Recorded evidence",
-        title: provisioned ? "Creation evidence" : "Linking evidence",
+        title: provisioned ? "Creation record" : "Link record",
         statusLabel: "Recorded",
         tone: "info",
       },

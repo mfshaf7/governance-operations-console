@@ -20,7 +20,7 @@ for(const width of [1280,1700])test(`repository onboarding sample uses the exist
  await page.getByRole('dialog',{name:'Workspace onboarding',exact:true}).getByRole('button',{name:'Continue repository onboarding',exact:true}).click();
  const form=page.getByRole('dialog',{name:'Repository onboarding details',exact:true});
  await expect(form).toContainText('Design preview');await expect(form).toContainText('sample-notes-app');
- const purpose=form.getByRole('textbox',{name:'What does this repository own?',exact:true});
+ const purpose=form.getByRole('textbox',{name:'What is this repository for?',exact:true});
  await expect(purpose).toHaveValue(/small notes application/);await purpose.fill('Sample notes application source and documentation; hosting is managed separately.');
  await form.screenshot({path:info.outputPath('sample-onboarding-form.png')});
  await form.getByRole('button',{name:'Preview onboarding review',exact:true}).click();

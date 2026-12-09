@@ -398,7 +398,7 @@ export function CatalogMutationDialog({
                 actions={<TerasActionButton emphasis="secondary" onClick={repositorySearch.refresh}>Retry</TerasActionButton>} /> : <>
             <TerasSelectField
               disabled={submitting || recoveryRequired || ownerRepoSelectCandidates.length === 0}
-              helper={repositorySearch?.result?.more ? "More repositories match. Refine the search to find another repository." : "Select an active registration from Repository Control for use in Delivery."}
+              helper={repositorySearch?.result?.more ? "More repositories match. Refine the search to find another repository." : "Select an active registration from Repositories for use in Delivery."}
               label="Admitted Repository"
               onValueChange={setSelectedOwnerRepoId}
               options={ownerRepoSelectOptions}

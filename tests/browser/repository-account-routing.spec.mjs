@@ -1,9 +1,21 @@
 import {test,expect} from '@playwright/test';
 import {execFileSync} from 'node:child_process';
+import {createRequire} from 'node:module';
 
 // Synthetic UI conformance only: no GitHub operation or live acceptance.
 const fixture=JSON.parse(execFileSync(process.execPath,['--experimental-strip-types','--disable-warning=MODULE_TYPELESS_PACKAGE_JSON','--input-type=module','-e',
  "import {repositoryUiFixture} from './tests/support/repository-ui-fixture.mjs';process.stdout.write(JSON.stringify(await repositoryUiFixture({proposalId:null})));"],{encoding:'utf8'}));
+const require=createRequire(import.meta.url);
+const {projectRepositoryProvisioningResults}=require('../../src/domain-workspaces/repository/live-runtime/repository-custody-live-projection.ts');
+const {projectRepositoryCurrentInventory}=require('../../src/domain-workspaces/repository/live-runtime/repository-inventory-live-projection.ts');
+const {repositoryMatchesSelection}=require('../../src/domain-workspaces/repository/read-model/repository-register-selection.ts');
+const [fixtureRecord]=projectRepositoryCurrentInventory(projectRepositoryProvisioningResults([],{result:fixture.result}), fixture.continuity);
+function registerPage(route, rows, nextCursor=null){
+ const params=new URL(route.request().url()).searchParams;
+ const selection={query:params.get('q')??'',status:params.get('status')??'all',account:params.get('account')??'all'};
+ return route.fulfill({json:{mode:'live',status:'current',error:null,records:rows.filter(row=>repositoryMatchesSelection(row,selection)),
+   page:{selection,next_cursor:nextCursor,total:null}}});
+}
 const base=process.env.CONSOLE_TEST_BASE_URL??'http://127.0.0.1:4317';
 test.use({viewport:{width:1700,height:1000}});test.setTimeout(180000);
 const ref={uri:'https://binding.test/account',digest:`sha256:${'a'.repeat(64)}`};
@@ -11,7 +23,7 @@ const account=(name,type,id)=>({id:`github:${name}`,account:name,account_id:id,a
  capabilities:{metadata:true,provisioning:true,lifecycle:false},credential_bindings:{metadata:ref,provisioning:ref}});
 const accounts=()=>({schema_version:1,default_connection_id:'github:example-company',connections:[account('example-personal','personal','11'),account('example-company','organization','22')]});
 
-async function open(page,{connections=accounts(),failOnce=false,delay=null,registerResponder,waitForRecord=true}={}){
+async function open(page,{connections=accounts(),failOnce=false,delay=null,registerResponder,nativeRegisterResponder,waitForRecord=true}={}){
  const effects=[];let reads=0;
  await page.route('**/api/**',async route=>{
   const request=route.request(),path=new URL(request.url()).pathname;
@@ -24,14 +36,15 @@ async function open(page,{connections=accounts(),failOnce=false,delay=null,regis
    return failOnce&&reads===1?route.fulfill({status:503,json:{error:'Synthetic connection unavailable'}}):route.fulfill({json:connections});
   }
   if(path==='/api/repositories/custody/requests')return registerResponder ? registerResponder(route) : route.fulfill({json:{schema_version:1,mode:'live',status:'current',error:null,records:[fixture.result],next_cursor:null}});
+  if(path==='/api/repositories/register')return nativeRegisterResponder ? nativeRegisterResponder(route) : registerPage(route,[fixtureRecord]);
   if(path==='/api/workspace-registry/repository-status')return route.fulfill({json:{schema_version:1,mode:'not-configured'}});
   return route.abort();
  });
  await page.goto(base,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>{const b=document.querySelector('button[title="Open REPOSITORY"]'),key=b&&Object.keys(b).find(k=>k.startsWith('__reactProps$'));return Boolean(key&&b[key].onClick);},null,{timeout:90000});
  await page.locator('button[title="Open REPOSITORY"]').click();
- const control=page.getByRole('dialog',{name:'Repository Control',exact:true});
- if(waitForRecord)await expect(control.getByRole('row').filter({hasText:'synthetic-source'})).toBeVisible({timeout:60000});
+ const control=page.getByRole('dialog',{name:'Repositories',exact:true});
+ if(waitForRecord)await expect(control.getByRole('row').filter({hasText:'synthetic-source'}).first()).toBeVisible({timeout:60000});
  return {control,effects,reads:()=>reads};
 }
 
@@ -43,7 +56,12 @@ test('two destinations use the configured default and personal selection keeps v
  await expect(dialog.getByRole('button',{name:'Create under',exact:true})).toContainText('example-company');
  await dialog.getByRole('button',{name:'Create under',exact:true}).click();
  await page.getByRole('option',{name:'example-personal · Personal',exact:true}).click();
- await dialog.getByRole('textbox',{name:'Repository name',exact:true}).fill('todo');
+ const name=dialog.getByRole('textbox',{name:'Repository name',exact:true});
+ await name.fill('todo.git');
+ await expect(name).toHaveAttribute('aria-invalid','true');
+ await expect(dialog.getByText(/leave off .git/)).toBeVisible();
+ await name.fill('todo');
+ await expect(name).toHaveAttribute('aria-invalid','false');
  await dialog.getByText('Workspace technical details',{exact:true}).click();
  await expect(dialog.getByRole('textbox',{name:'Workspace repository',exact:true})).toHaveValue('repo:example-personal--todo');
  await dialog.getByRole('button',{name:'Repository visibility',exact:true}).click();
@@ -91,7 +109,7 @@ test('the actual disconnected preview opens an editable sample form without enab
  await page.goto(base,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>{const b=document.querySelector('button[title="Open REPOSITORY"]'),key=b&&Object.keys(b).find(k=>k.startsWith('__reactProps$'));return Boolean(key&&b[key].onClick);},null,{timeout:90000});
  await page.locator('button[title="Open REPOSITORY"]').click();
- const control=page.getByRole('dialog',{name:'Repository Control',exact:true});
+ const control=page.getByRole('dialog',{name:'Repositories',exact:true});
  await expect(control.getByRole('button',{name:'Create repository',exact:true})).toBeEnabled({timeout:30000});
  await control.getByRole('button',{name:'Create repository',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Create a repository',exact:true});
@@ -128,30 +146,44 @@ test('a failed register read is an error with retry, and the same page can recov
  let failed=true;
  const h=await open(page,{waitForRecord:false,registerResponder:route=>failed
   ?route.fulfill({status:503,json:{code:'repository_custody_oos_unavailable',retryable:true}})
-  :route.fulfill({json:ownerPage([fixture.result])})});
- await expect(h.control.getByText('Repositories could not be loaded',{exact:true})).toBeVisible();
- await expect(h.control.getByText(/No repository records are available/)).toHaveCount(0);
- await expect(h.control.getByRole('button',{name:'Retry loading repositories',exact:true})).toBeVisible();
- failed=false;await h.control.getByRole('button',{name:'Retry loading repositories',exact:true}).click();
+  :route.fulfill({json:ownerPage([fixture.result])}),
+ nativeRegisterResponder:route=>failed
+  ? route.fulfill({status:503,json:{error:'Repository records unavailable'}})
+  : registerPage(route,[fixtureRecord])});
+ const footer=h.control.getByRole('navigation',{name:'Repository pages'});
+ await expect(footer.getByRole('alert')).toContainText('Repository records unavailable');
+ await expect(h.control.getByText('No repositories match this search and filters.',{exact:true})).toHaveCount(0);
+ failed=false;await footer.getByRole('button',{name:'Retry',exact:true}).click();
  await expect(h.control.getByRole('row').filter({hasText:'synthetic-source'})).toBeVisible();
  expect(h.effects).toEqual([]);
 });
 
-test('register pages load on demand, retain rows after a failed continuation, and expose further repositories',async({page},info)=>{
- const cursor='c'.repeat(64);let failContinuation=false;
- const h=await open(page,{registerResponder:route=>{
+test('register pagination keeps verified rows and retries the same failed continuation',async({page},info)=>{
+ const cursor='c'.repeat(64);
+ const [older]=projectRepositoryProvisioningResults([],{result:secondFixture.result});
+ let failContinuation=true;
+ const firstPage=[fixtureRecord,...Array.from({length:24},(_,index)=>{
+  const name=`synthetic-source-${index+1}`;
+  return {...fixtureRecord,id:`repo-provider-${1000+index}`,name,
+   providerIdentity:{...fixtureRecord.providerIdentity,name,repositoryId:String(1000+index)}};
+ })];
+ const h=await open(page,{nativeRegisterResponder:route=>{
   const query=new URL(route.request().url()).searchParams;
-  if(query.has('cursor'))return failContinuation?route.fulfill({status:503,json:{retryable:true}}):route.fulfill({json:ownerPage([secondFixture.result])});
-  return route.fulfill({json:ownerPage([fixture.result],cursor)});
+  if(query.get('cursor')===cursor)return failContinuation
+   ? route.fulfill({status:503,json:{error:'Repository continuation unavailable'}})
+   : registerPage(route,[older]);
+  return registerPage(route,firstPage,cursor);
  }});
- failContinuation=true;
- await expect(h.control.getByText(/1 repositories loaded/)).toBeVisible();
- await h.control.getByRole('button',{name:'Load more repositories',exact:true}).click();
- await expect(h.control.getByRole('button',{name:'Retry loading repositories',exact:true})).toBeVisible();
- await expect(h.control.getByRole('row').filter({hasText:'synthetic-source'})).toBeVisible();
- failContinuation=false;await h.control.getByRole('button',{name:'Retry loading repositories',exact:true}).click();
+ const footer=h.control.getByRole('navigation',{name:'Repository pages'});
+ await expect(footer.getByRole('status')).toHaveText('Showing 1–25 · Page 1');
+ await footer.getByRole('button',{name:'Next',exact:true}).click();
+ await expect(footer.getByRole('alert')).toContainText('Repository continuation unavailable');
+ await expect(h.control.getByRole('row').filter({hasText:'synthetic-source'}).first()).toBeVisible();
+ failContinuation=false;
+ await footer.getByRole('button',{name:'Retry',exact:true}).click();
  await expect(h.control.getByRole('row').filter({hasText:'older-source'})).toBeVisible();
- await expect(h.control.getByRole('button',{name:'Load more repositories',exact:true})).toHaveCount(0);
+ await expect(footer.getByRole('status')).toHaveText('Showing 26–26 · Page 2');
+ await expect(footer.getByRole('button',{name:'Next',exact:true})).toBeDisabled();
  await h.control.screenshot({path:info.outputPath('paged-register-recovered.png')});
  expect(h.effects).toEqual([]);
 });
@@ -166,7 +198,7 @@ test('linking checks older repository custody independently of the visible page 
  const dialog=page.getByRole('dialog',{name:'Link existing repository',exact:true});
  await dialog.getByRole('textbox',{name:'GitHub repository URL',exact:true}).fill('https://github.com/synthetic-workspace/older-source');
  await dialog.getByRole('button',{name:'Check repository',exact:true}).click();
- await expect(dialog.getByText('Already in Repository Control',{exact:true})).toBeVisible();
+ await expect(dialog.getByText('Already in Repositories',{exact:true})).toBeVisible();
  await expect(dialog.getByRole('button',{name:'Open repository',exact:true})).toBeVisible();
  await expect(dialog.getByRole('button',{name:'Verify and link repository',exact:true})).toHaveCount(0);
  expect(h.effects).toEqual([]);
@@ -213,7 +245,7 @@ test('the disconnected link preview uses labeled sample source and cannot check 
  await page.goto(base,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>{const b=document.querySelector('button[title="Open REPOSITORY"]'),key=b&&Object.keys(b).find(k=>k.startsWith('__reactProps$'));return Boolean(key&&b[key].onClick);},null,{timeout:90000});
  await page.locator('button[title="Open REPOSITORY"]').click();
- await page.getByRole('dialog',{name:'Repository Control',exact:true}).getByRole('button',{name:'Link existing repository',exact:true}).click();
+ await page.getByRole('dialog',{name:'Repositories',exact:true}).getByRole('button',{name:'Link existing repository',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Link existing repository',exact:true});
  await expect(dialog.getByText('This is a sample repository. You can review the form; GitHub lookup and linking are disabled.',{exact:true})).toBeVisible();
  await expect(dialog.getByRole('textbox',{name:'GitHub repository URL',exact:true})).toHaveAttribute('readonly','');

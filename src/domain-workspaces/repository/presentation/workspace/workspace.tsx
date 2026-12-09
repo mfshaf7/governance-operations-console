@@ -18,6 +18,7 @@ export type RepositoryWorkspaceProps = {
   onClose: () => void;
   onOpenDeliveryCatalog?: (repositoryId: string) => void;
   onOpenWorkspaceRegistration?: (providerId: string) => void;
+  onOpenWorkspaceLifecycle?: (recordId: string, action: "retire" | "restore") => void;
   onOpenProposalSurface?: (proposalId: string) => void;
   onReturnToProposalHandoff?: (proposalId: string) => void;
   proposalCollection: ProposalCollectionRead;
@@ -29,15 +30,16 @@ export function RepositoryWorkspace({
   onClose,
   onOpenDeliveryCatalog,
   onOpenWorkspaceRegistration,
+  onOpenWorkspaceLifecycle,
   onOpenProposalSurface,
   onReturnToProposalHandoff,
   proposalCollection,
 }: RepositoryWorkspaceProps) {
-  const controller = useRepositoryControlController({ entryIntent, onOpenDeliveryCatalog, onOpenWorkspaceRegistration, proposalCollection });
+  const controller = useRepositoryControlController({ entryIntent, onOpenDeliveryCatalog, onOpenWorkspaceRegistration, onOpenWorkspaceLifecycle, proposalCollection });
   return (
     <TerasModalShell
       bodyLayout="fill"
-      description="Inspect repositories, review workspace registration and manage repository requests."
+      description="Create or link a repository, review its workspace setup, or confirm a repository for a Proposal."
       headerActions={<TerasSegmentedControl ariaLabel="Repository views" value={controller.navigation.view}
         onValueChange={controller.navigation.setView} options={[
           {value: "requests", label: <span>Requests <span data-repository-request-count="true"
@@ -45,12 +47,12 @@ export function RepositoryWorkspace({
             title="Requests needing attention">({controller.repositoryRequests.attentionCount ?? "—"})</span></span>},
           {value: "repositories", label: "Repositories"},
         ]} />}
-      kicker="Repository Control"
+      kicker="Workspace"
       modalAttributes={getOperationWorkbenchSurfaceAttributes(contract)}
       onClose={onClose}
       height="fill"
       surfaceId="repository-control"
-      title="Repository Control"
+      title="Repositories"
       width="large"
     >
       {controller.navigation.view === "requests" ? <RepositoryRequestsSurface controller={controller}

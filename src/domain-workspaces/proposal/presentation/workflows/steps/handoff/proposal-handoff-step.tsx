@@ -155,7 +155,7 @@ export function ProposalHandoffStep({
         </TerasZone>
 
         <TerasZone fit={waitingForRepository ? "content" : "fill"}>
-          <ProposalWorkflowConfirmationPanel action={gateAction} confirmation={confirmation} kicker="Handoff Gate" />
+          <ProposalWorkflowConfirmationPanel action={gateAction} confirmation={confirmation} kicker={waitingForRepository ? "Before handing off" : "Handoff confirmation"} />
           {waitingForRepository ? null : (
             <ProposalHandoffApplyPanel
               draft={draft}

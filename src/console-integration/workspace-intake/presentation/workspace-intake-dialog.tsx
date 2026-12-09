@@ -14,6 +14,7 @@ import {
   TerasMetadataList,
   TerasModalShell,
   TerasDialog,
+  TerasDialogMetadata,
   TerasFieldStack,
   TerasTechnicalDetails,
   TerasSignalItem,
@@ -24,7 +25,7 @@ import {
 
 import { useWorkspaceIntakeLiveRuntime } from "../live-runtime/use-workspace-intake-live-runtime.ts";
 import { validationApproachLabel, validationRoleLabel, deliveryTargetLabel, intakeSourceLabel } from "../workspace-intake-display-options";
-import {onboardingDecisionLabel, onboardingNextAction, onboardingResultGuidance, onboardingStatusLabel} from "../repository-onboarding-display.ts";
+import {onboardingDecisionLabel, onboardingResultGuidance, onboardingStatusLabel} from "../repository-onboarding-display.ts";
 import { classificationResultGuidance, classificationNextAction, classificationResultTitle } from "../workspace-intake-classification-display.ts";
 import { componentClassLabel } from "../workspace-intake-display-options";
 import { workspaceIntakeRecordForDecision } from "../workspace-intake-live-contract.ts";
@@ -45,6 +46,7 @@ export function WorkspaceIntakeDialog({
   initialRequestId,
   initialDecision,
   onRepositoryNextAction,
+  onReviewRepositorySetup,
   onClassificationNextAction,
   hasLocalDraft = false,
   singleReview = false,
@@ -60,6 +62,7 @@ export function WorkspaceIntakeDialog({
   initialRequestId?: string;
   initialDecision?: WorkspaceIntakeDecision;
   onRepositoryNextAction?: (decision: WorkspaceIntakeDecision) => void;
+  onReviewRepositorySetup?: () => void;
   onClassificationNextAction?: () => void;
   hasLocalDraft?: boolean;
   singleReview?: boolean;
@@ -78,6 +81,8 @@ export function WorkspaceIntakeDialog({
   const [checkingOriginal, setCheckingOriginal] = useState(false);
   const [originalAbsent, setOriginalAbsent] = useState(false);
   const [requestId, setRequestId] = useState(() => initialRequestId ?? createRequestId());
+  const [checkingControls, setCheckingControls] = useState(false);
+  const [ownerControls, setOwnerControls] = useState<{ key: string; ready: boolean; error?: string }>();
 
   const selectedCustody = useMemo(() => {
     if (!repositoryCustody) return undefined;
@@ -105,15 +110,47 @@ export function WorkspaceIntakeDialog({
 
   const decisionRecord = workspaceIntakeRecordForDecision(reviewedCandidate.requested_record,
     decision === "unselected" ? "proposed" : decision);
+  const repositoryReview = candidate.target.kind === "repo";
+  const repositoryRecord = repositoryCustody?.requested_record;
+  const needsControls = Boolean(repositoryReview && repositoryRecord && (runtime.preparation?.authority_kind === "internal-instance-record" ||
+    (repositoryRecord.provider_repository && repositoryRecord.requires_security_bindings === false &&
+      repositoryRecord.validation_behavior?.posture === "covered-by-owner-repo" &&
+      repositoryRecord.validation_behavior.wgcf_graph_role === "product-runtime-source")));
+  const controlsKey = JSON.stringify([candidate.target.name, repositoryCustody?.request_id,
+    runtime.preparation?.authority_revision, runtime.preparation?.expected_state]);
+  const controls = ownerControls?.key === controlsKey ? ownerControls : undefined;
+  const approvalAvailable = (!repositoryReview || Boolean(runtime.preparation)) && (!needsControls || controls?.ready === true);
   const decisionComplete = decision !== "unselected";
-  const reviewComplete = decisionComplete && confirmed && !runtime.pending && Boolean(runtime.preparation) &&
+  const reviewComplete = decisionComplete && confirmed && !runtime.pending && !checkingControls &&
+    (decision !== "admitted" || approvalAvailable) && Boolean(runtime.preparation) &&
     (!repositoryCustody || Boolean(sourceCandidate));
   const result = runtime.result;
-  const repositoryReview = candidate.target.kind === "repo";
   const submissionUnconfirmed = submissionAttempted && !result;
   const [closeGuardOpen, setCloseGuardOpen] = useState(false);
+  async function checkOwnerControls() {
+    if (preview || checkingControls || !repositoryCustody || !runtime.preparation) return;
+    setCheckingControls(true);
+    setConfirmed(false);
+    try {
+      const response = await fetch("/api/repository-owner-bootstrap/controls-readiness", {
+        method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(130000),
+        body: JSON.stringify({ ownerRepo: candidate.target.name, custodyRequestId: repositoryCustody.request_id }),
+      });
+      const payload = await response.json();
+      if (!response.ok || payload.projection?.ready !== true) {
+        setOwnerControls({ key: controlsKey, ready: false,
+          error: typeof payload.error === "string" ? payload.error : "The current source controls could not be verified." });
+        return;
+      }
+      setOwnerControls({ key: controlsKey, ready: true });
+    } catch {
+      setOwnerControls({ key: controlsKey, ready: false, error: "The check did not return a verified result. Check the repository connection and try again." });
+    } finally {
+      setCheckingControls(false);
+    }
+  }
   function requestClose() {
-    if (runtime.pending) return;
+    if (runtime.pending || checkingControls) return;
     if (!result && (hasLocalDraft || decision !== "unselected" || confirmed)) setCloseGuardOpen(true);
     else onClose();
   }
@@ -166,10 +203,23 @@ export function WorkspaceIntakeDialog({
   const submissionRecovery = submissionAttempted && !result && runtime.error ? <TerasActionButton emphasis="secondary" disabled={runtime.pending}
     onClick={() => { setCheckingOriginal(true); void runtime.read(requestId).then(original => { onRequestRecorded?.(original); setActiveStep("result"); }).catch(error => { if (error?.code === "workspace_intake_not_found") setOriginalAbsent(true); }).finally(() => setCheckingOriginal(false)); }}>Check Original Request</TerasActionButton> : null;
 
+  const repositoryDecisionGuidance = decision === "admitted"
+    ? "Approval allows the repository to be activated in Workspace Registry. Activate it before using it for project work."
+    : decision === "proposed"
+      ? "Save the repository in Workspace Registry so you can complete setup. Approval and activation come later."
+      : decision === "out-of-scope"
+        ? "Keep this repository outside the managed workspace. It won’t be available for managed project work."
+        : needsControls && approvalAvailable
+          ? "Setup is verified. Choose Approve for activation to continue."
+          : needsControls
+            ? "Check existing setup for approval, or record the repository for setup if it still needs controls."
+            : approvalAvailable
+              ? "Choose how this repository should enter the workspace."
+              : "Wait for the review to load before choosing an approval.";
   const decisionControls = <>{submissionRecovery}
 <TerasChoiceGroup<IntakeDecisionSelection>
             ariaLabel="Workspace classification"
-            disabled={runtime.pending || submissionUnconfirmed}
+            disabled={runtime.pending || submissionUnconfirmed || checkingControls}
             frame="tray"
             label={candidate.target.kind === "repo" ? "Onboarding decision" : "Classification"}
             onSelect={(value) => {
@@ -179,18 +229,26 @@ export function WorkspaceIntakeDialog({
             }}
             options={[
               ...(!singleReview ? [{ disabled: true, id: "unselected" as const, label: "Select classification", tone: "muted" as const }] : []),
-              { id: "admitted", label: candidate.target.kind === "repo" ? "Approve for activation" : "Admitted", tone: "ok" },
+              { id: "admitted", label: repositoryReview ? "Approve for activation" : "Admitted", tone: repositoryReview ? "info" : "ok",
+                disabled: !approvalAvailable, disabledReason: !runtime.preparation && repositoryReview ? "Wait for the review to load."
+                  : !approvalAvailable ? "Verify source setup before approval." : undefined },
               { id: "proposed", label: candidate.target.kind === "repo" ? "Record for setup and review" : "Proposed", tone: "warn" },
-              { id: "out-of-scope", label: "Out of scope", tone: "muted" },
+              { id: "out-of-scope", label: repositoryReview ? "Keep outside managed workspace" : "Out of scope", tone: "muted" },
             ]}
             selectedId={decision}
           />
-          <TerasContentTray kicker="Decision guidance" description={candidate.target.kind === "repo" ? decision === "admitted" ? "Approve activation after source controls are verified. The repository remains unavailable for project work until activation completes." : decision === "proposed" ? "Record the repository so its reviewed source-control setup can be completed. Project use stays blocked." : decision === "out-of-scope" ? "Keep this repository outside the managed workspace. It remains unavailable for governed project work." : "Record for setup first, then approve activation after its source controls are verified." : decision === "admitted" ? "Admitted requests entry into the governed workspace after the required checks and review. It does not activate a runtime." : decision === "proposed" ? "Proposed records the item for planning and review before admission." : decision === "out-of-scope" ? "Out of scope records that this item will not enter the governed workspace; responsibility and validation metadata are excluded." : "Choose Proposed to record a plan, Admitted to request governed workspace entry, or Out of scope to record an exclusion."} />
+          {needsControls ? <TerasContentTray kicker="Source setup"
+            title={approvalAvailable ? "Source setup verified" : "Check setup before approving"}
+            description={approvalAvailable ? "The repository’s current review controls passed the setup check."
+              : controls?.error ?? "Check the existing setup before approving activation. If setup is still needed, record the repository for setup and review."}
+            actions={approvalAvailable ? undefined : <TerasActionButton emphasis="secondary"
+              busy={checkingControls} disabled={preview || runtime.pending || !runtime.preparation || submissionUnconfirmed}
+              onClick={() => void checkOwnerControls()}>{checkingControls ? "Checking source setup…" : "Check source setup"}</TerasActionButton>} /> : null}
+          <TerasContentTray kicker="Decision guidance" description={repositoryReview ? repositoryDecisionGuidance : decision === "admitted" ? "Admitted requests entry into the governed workspace after the required checks and review. It does not activate a runtime." : decision === "proposed" ? "Proposed records the item for planning and review before admission." : decision === "out-of-scope" ? "Out of scope records that this item will not enter the governed workspace; responsibility and validation metadata are excluded." : "Choose Proposed to record a plan, Admitted to request governed workspace entry, or Out of scope to record an exclusion."} />
   </>;
 
 
-  const reviewContents = <>          <TerasMetadataList
-            items={[
+  const reviewFacts = [
               { label: "Decision", value: repositoryReview ? onboardingDecisionLabel(decision) : ({unselected:"Choose a classification",proposed:"Proposed",admitted:"Admitted","out-of-scope":"Out of scope"})[decision] },
               { label: repositoryReview ? "Repository" : candidate.target.kind === "product" ? "Product" : "Component", value: candidate.target.name },
               ...(!repositoryReview ? [{ label: "Source", value: intakeSourceLabel(reviewedCandidate.source.class) }] : []),
@@ -205,8 +263,10 @@ export function WorkspaceIntakeDialog({
                   ? `Version ${runtime.preparation.expected_state.record_version}`
                   : "New record",
               },
-            ]}
-          />
+            ];
+  const reviewContents = <>
+          {repositoryReview ? <TerasDialogMetadata ariaLabel="Onboarding review details" items={reviewFacts} />
+            : <TerasMetadataList items={reviewFacts} />}
           {decisionRecord.kind !== "repo" ? <TerasContentTray kicker="Registration details"
             description={decision === "out-of-scope" ? "Responsibility and validation metadata is excluded from an out-of-scope classification." : "Review the responsible repositories and validation metadata for this classification. Return to item details to correct it."}>
             <TerasMetadataList columns={2} items={[
@@ -247,47 +307,59 @@ export function WorkspaceIntakeDialog({
               tone={runtime.preparation ? "ok" : "warn"}
             /> : null}
             <TerasSignalItem
-              actionLabel={confirmed ? "Confirmed" : "Confirm exact review"}
+              actionLabel={confirmed ? "Confirmed" : repositoryReview ? "Confirm decision" : "Confirm exact review"}
               ariaLabel={candidate.target.kind === "repo" ? "Confirm onboarding review" : "Confirm the Workspace Intake review"}
-              label="Operator Acceptance"
+              label={repositoryReview ? "Review confirmation" : "Operator Acceptance"}
               onSelect={() => { if (!runtime.pending && decisionComplete) setConfirmed((current) => !current); }}
-              title={confirmed ? "Exact candidate confirmed" : "Confirmation required"}
-              tone={confirmed ? "ok" : "warn"}
+              title={confirmed ? repositoryReview ? "Decision reviewed" : "Exact candidate confirmed" : "Confirmation required"}
+              tone={confirmed ? repositoryReview ? "info" : "ok" : "warn"}
             />
           </TerasList></>;
   if (singleReview) {
     const showingResult = activeStep === "result";
     const resultTitle = result ? repositoryReview ? onboardingStatusLabel(result) : classificationResultTitle(result.status) : repositoryReview ? "Onboarding request" : "Classification request";
+    const setupRequired = repositoryReview && result?.next_action === "submit-corrected-request" &&
+      ["repository_owner_bootstrap_owner_controls_required", "repository_owner_bootstrap_owner_controls_changed",
+        "repository_owner_bootstrap_owner_readiness_unproven", "source_owner_readiness_invalid"].includes(result.failure?.code ?? "");
+    const reviewAction = repositoryReview && decision !== "unselected" ? onboardingDecisionLabel(decision)
+      : repositoryReview ? "Submit onboarding decision" : "Submit Classification";
     const plainActions = <>
-      <TerasActionButton emphasis="secondary" disabled={runtime.pending} onClick={!showingResult && onEditCandidate ? onEditCandidate : requestClose}>{!showingResult && onEditCandidate ? "Back to item details" : returnLabel}</TerasActionButton>
-      {!showingResult ? <TerasActionButton busy={runtime.pending} disabled={preview || !reviewComplete || runtime.pending || (submissionUnconfirmed && !originalAbsent)} onClick={() => void submit()}>{runtime.pending ? checkingOriginal ? "Checking original…" : submissionAttempted ? "Submitting…" : "Preparing review…" : (candidate.target.kind === "repo" ? submissionUnconfirmed ? "Retry same submission" : "Submit onboarding decision" : "Submit Classification")}</TerasActionButton> : null}
+      <TerasActionButton emphasis="secondary" disabled={runtime.pending || checkingControls} onClick={!showingResult && onEditCandidate ? onEditCandidate : requestClose}>{!showingResult && onEditCandidate ? "Back to item details" : returnLabel}</TerasActionButton>
+      {!showingResult ? <TerasActionButton busy={runtime.pending} disabled={preview || !reviewComplete || runtime.pending || (submissionUnconfirmed && !originalAbsent)} onClick={() => void submit()}>{runtime.pending ? checkingOriginal ? "Checking original…" : submissionAttempted ? "Submitting…" : "Preparing review…" : submissionUnconfirmed ? "Retry same submission" : reviewAction}</TerasActionButton> : null}
     </>;
     const closeGuard = <TerasDraftCloseGuardDialog open={closeGuardOpen} kicker={submissionUnconfirmed ? "Outcome not confirmed" : "Unsaved classification"} title={submissionUnconfirmed ? "Leave this unconfirmed request?" : "Discard Classification Draft?"} description={submissionUnconfirmed ? "The service may have recorded your submission. Leaving does not cancel it. Reopen the original request from onboarding history before starting another decision." : "Your candidate and classification choices have not been submitted."} leaveLabel={submissionUnconfirmed ? "Return to onboarding details" : "Discard Draft"} onKeepEditing={() => setCloseGuardOpen(false)} onLeave={onClose}/>;
     if (showingResult) return <>
       <TerasDialog busy={runtime.pending} busyLabel={repositoryReview ? "Updating onboarding request…" : "Reading original registration…"} open width="standard" height="content" contentOverflow="auto" closeLabel="Close modal" closeDisabled={runtime.pending} onClose={requestClose} kicker={candidate.label} title={repositoryReview ? result?.status === "succeeded" ? "Onboarding decision recorded" : result?.status === "accepted" ? "Onboarding request submitted" : resultTitle : resultTitle} actions={plainActions}>
         <TerasFieldStack spacing="normal">
-          {runtime.error ? <TerasContentTray kicker="Needs attention" description={runtime.error.message}/> : null}
+          {runtime.error ? <TerasContentTray role="alert" kicker="Request could not be checked" description={runtime.error.message}
+            actions={<TerasActionButton emphasis="secondary" disabled={runtime.pending} onClick={() => void runtime.read(requestId).catch(() => undefined)}>Check original request</TerasActionButton>} /> : null}
           {result ? <>
-            <TerasContentTray description={repositoryReview ? onboardingResultGuidance(result, decision) : classificationResultGuidance(result, decision)}/>
-            <TerasMetadataList items={[{label:"Status",value:repositoryReview ? onboardingStatusLabel(result) : result.status.replaceAll("-"," ")},{label:"Next action",value:repositoryReview ? onboardingNextAction(result, decision) : classificationNextAction(result, decision)}]}/>
-            {result.failure ? <TerasContentTray role="alert" kicker="Request needs attention" description={result.failure.message} /> : null}
+            <TerasContentTray description={setupRequired ? onReviewRepositorySetup
+              ? "Approval is blocked because current source controls could not be verified. Review the existing repository setup before submitting a corrected approval."
+              : "Approval is blocked because current source controls could not be verified. Return to onboarding details and choose Record for setup and review."
+              : repositoryReview ? onboardingResultGuidance(result, decision) : classificationResultGuidance(result, decision)}>
+              {result.failure && !setupRequired ? <p role="alert">{result.failure.message}</p> : null}
+            </TerasContentTray>
+            {!repositoryReview ? <TerasMetadataList items={[{label:"Status",value:result.status.replaceAll("-"," ")},{label:"Next action",value:classificationNextAction(result, decision)}]}/> : null}
             {result.readiness_findings?.length ? <TerasList frame="contained">{result.readiness_findings.map((finding,index)=><TerasSignalItem key={index} label="Readiness finding" title={finding.message} detail={repositoryReview ? undefined : finding.next_action.replaceAll("-"," ")} tone="danger"/>)}</TerasList> : null}
             <TerasTechnicalDetails summary="Request and receipt details" items={[{label:"Request",value:result.request_id},{label:"Revision",value:String(result.revision)},{label:"Receipt",value:receiptReference(result) ?? "Not issued"},{label:"Request history",value:JSON.stringify(result.history,null,2)}]}/>
             <TerasActionRow>
               {repositoryReview && result.status === "succeeded" && onRepositoryNextAction && (decision === "proposed" || decision === "admitted") ? <TerasActionButton disabled={runtime.pending} onClick={() => onRepositoryNextAction(decision)}>{decision === "proposed" ? "Review repository setup" : "Review activation"}</TerasActionButton> : null}
               {!repositoryReview && result.status === "succeeded" && decision === "admitted" && onClassificationNextAction ? <TerasActionButton disabled={runtime.pending} onClick={onClassificationNextAction}>Review activation</TerasActionButton> : null}
-              {(Boolean(runtime.error) || !["succeeded", "cancelled", "rejected"].includes(result.status)) && !["continue", "restore-dependency-and-retry", "review-and-merge"].includes(result.next_action) && result.status !== "review-required" ? <TerasActionButton emphasis="secondary" disabled={runtime.pending} onClick={()=>void runtime.read(requestId).catch(()=>undefined)}>{runtime.error ? "Retry original request" : "Check request progress"}</TerasActionButton> : null}
+              {!runtime.error && !["succeeded", "cancelled", "rejected"].includes(result.status) && !["continue", "restore-dependency-and-retry", "review-and-merge", "submit-corrected-request"].includes(result.next_action) && result.status !== "review-required" ? <TerasActionButton emphasis="secondary" disabled={runtime.pending} onClick={()=>void runtime.read(requestId).catch(()=>undefined)}>Check request progress</TerasActionButton> : null}
               {result.review ? <TerasActionButton emphasis="secondary" onClick={()=>window.open(result.review?.url,"_blank","noopener,noreferrer")}>Open Review</TerasActionButton> : null}
-              {["continue","restore-dependency-and-retry","review-and-merge"].includes(result.next_action) || result.status === "review-required" ? <TerasActionButton disabled={runtime.pending} onClick={()=>void runtime.continueRequest(requestId).catch(()=>undefined)}>{result.status === "review-required" ? "Check Review" : "Continue"}</TerasActionButton> : null}
+              {!runtime.error && (["continue","restore-dependency-and-retry","review-and-merge"].includes(result.next_action) || result.status === "review-required") ? <TerasActionButton disabled={runtime.pending} onClick={()=>void runtime.continueRequest(requestId).catch(()=>undefined)}>{result.status === "review-required" ? "Check review" : repositoryReview ? result.next_action === "restore-dependency-and-retry" ? "Retry saved request" : "Apply saved decision" : "Continue"}</TerasActionButton> : null}
               {(result.status === "review-required" || result.cancel_allowed === true) ? <TerasActionButton emphasis="secondary" disabled={runtime.pending} onClick={()=>void runtime.cancel(requestId).catch(()=>undefined)}>Cancel Request</TerasActionButton> : null}
-              {result.next_action === "submit-corrected-request" ? <TerasActionButton disabled={runtime.pending} onClick={startCorrection}>Correct Request</TerasActionButton> : null}
+              {result.next_action === "submit-corrected-request" ? setupRequired && onReviewRepositorySetup
+                ? <TerasActionButton disabled={runtime.pending} onClick={onReviewRepositorySetup}>Review repository setup</TerasActionButton>
+                : <TerasActionButton disabled={runtime.pending} onClick={startCorrection}>{setupRequired ? "Return to onboarding details" : "Correct request"}</TerasActionButton> : null}
             </TerasActionRow>
           </> : runtime.pending ? <TerasLoadingState label="Reading original request…" skeleton="details" /> : <TerasEmptyState>No request outcome is available.</TerasEmptyState>}
         </TerasFieldStack>
       </TerasDialog>{closeGuard}
     </>;
     return <>
-      <TerasModalShell busy={runtime.pending} busyLabel={checkingOriginal ? "Checking the original request…" : submissionUnconfirmed ? "Submitting onboarding decision…" : "Preparing current review…"} bodyLayout="scroll" height="content" width="standard" title={candidate.target.kind === "repo" ? "Review repository onboarding" : "Review workspace classification"} kicker={candidate.label} surfaceId="workspace-intake-classification" description={candidate.target.kind === "repo" ? "Record the repository for setup, or approve activation after its source controls are verified." : "Choose the classification and confirm this registration."} onClose={requestClose} footer={plainActions}>
+      <TerasModalShell busy={runtime.pending} busyLabel={checkingOriginal ? "Checking the original request…" : submissionUnconfirmed ? "Submitting onboarding decision…" : "Preparing current review…"} bodyLayout="scroll" height="content" width="standard" title={candidate.target.kind === "repo" ? "Review repository onboarding" : "Review workspace classification"} kicker={candidate.label} surfaceId="workspace-intake-classification" description={candidate.target.kind === "repo" ? "Review the repository and decide whether it needs setup or is ready for activation approval." : "Choose the classification and confirm this registration."} onClose={requestClose} footer={plainActions}>
         <TerasFieldStack spacing="loose">
           {preview ? <TerasContentTray kicker="Design preview" description="Sample review only. No canonical checks have run and submission is disabled. In live use, source setup, approval and activation are separate verified steps." /> : null}
           {runtime.error ? <TerasContentTray role="alert" kicker={submissionUnconfirmed ? "Outcome not confirmed" : "Review unavailable"} description={runtime.error.message}

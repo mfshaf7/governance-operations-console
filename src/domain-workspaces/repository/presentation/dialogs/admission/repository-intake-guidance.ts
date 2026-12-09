@@ -75,8 +75,8 @@ export function repositoryIntakeMissingFields(draft: RepositoryIntakeDraft): str
   if (!draft.notes.trim()) missing.push("Describe what this repository owns.");
   if (!validationApproaches.some(item => item.value === draft.validationPosture)) missing.push("Choose how this repository will be checked.");
   if (!repositoryIntakeRoles(draft.validationPosture).some(item => item.value === draft.graphRole)) missing.push("Choose a compatible validation role in Advanced settings.");
-  if (!draft.validationNotes.trim() && draft.validationPosture !== "covered-by-owner-repo") missing.push("Describe the governance checks, or load an existing owner’s check plan.");
-  if (repositoryIntakeRequiresCatalog(draft.validationPosture) && !draft.catalogRefs.split(",").some(ref => ref.trim())) missing.push("Load registered checks from their owner, or enter reviewed check IDs in Advanced settings.");
+  if (!draft.validationNotes.trim() && draft.validationPosture !== "covered-by-owner-repo") missing.push("Describe the source checks or load a plan from a repository that already has them.");
+  if (repositoryIntakeRequiresCatalog(draft.validationPosture) && !draft.catalogRefs.split(",").some(ref => ref.trim())) missing.push("Choose the repository with the checks, or enter reviewed check IDs in Advanced settings.");
   if (!["true", "false"].includes(draft.securityBinding)) missing.push("Choose whether a separate security repository is required by the project design.");
   if (draft.securityBinding === "true" && !/^[a-z0-9][a-z0-9._-]*$/.test(draft.securityOwner.trim())) missing.push("Choose the repository that maintains the required security policies and reviews.");
   return missing;

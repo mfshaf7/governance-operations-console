@@ -18,7 +18,7 @@ export function projectRepositoryCurrentInventory(
   }
   const nativeByRef = new Map(registrations?.mode === "current" ? registrations.records.map(row => [row.record_id, row]) : []);
   const verifiedRefs = new Set(registrations?.mode === "current" ? registrations.recordIds : []);
-  return records.map((record): RepositoryWorkspaceRecord => {
+  return records.map(({ workspaceRegistration: _earlierRegistration, ...record }): RepositoryWorkspaceRecord => {
     const ownerRef = record.custody?.workspaceOwnerRef;
     const matches = ownerRef ? inventoryByRef.get(ownerRef) ?? [] : [];
     const native = ownerRef ? nativeByRef.get(ownerRef) : undefined;
@@ -79,6 +79,7 @@ export function projectRepositoryCurrentInventory(
         severity: "blocked", sourceRef: `workspace-continuity://inventory/${current.record_id}`,
       }],
       lifecycle: current.lifecycle,
+      workspaceRegistration: { id: current.record_id, posture: current.posture },
       lastValidation: `${record.lastValidation} / inventory ${native ? "internal record" : projection.authority.revision} v${current.record_version}`,
       nextAction: active
         ? "Review the admitted repository and its history. Workspace intake is already complete."

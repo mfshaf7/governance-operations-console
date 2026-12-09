@@ -59,6 +59,28 @@ export function proposalOosConfigured(env: NodeJS.ProcessEnv = process.env) {
   return consoleOosModeSelected(env);
 }
 
+export async function checkProposalRepositoryReadiness(
+  intent: Omit<ProposalRepositoryResolutionIntent, "notes">,
+  { env = process.env, fetchImpl = fetch }: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch } = {},
+) {
+  const result = await proposalOosRequest(resolveProposalOosConfig(env),
+    `/v1/proposals/${encodeURIComponent(intent.proposalId)}/repository-readiness`, {
+      method: "POST",
+      body: JSON.stringify({
+        source: { record_ref: intent.recordRef, record_version: intent.recordVersion, status: "accepted" },
+        custody_request_id: intent.custodyRequestId, custody_receipt_ref: intent.custodyReceiptRef,
+      }),
+    }, fetchImpl);
+  if (!isRecord(result) || result.schema_version !== 1 || result.ready !== true ||
+      result.proposal_id !== intent.proposalId || result.record_version !== intent.recordVersion ||
+      result.custody_request_id !== intent.custodyRequestId || !isRecord(result.custody_receipt_ref) ||
+      result.custody_receipt_ref.digest !== intent.custodyReceiptRef.digest ||
+      result.custody_receipt_ref.uri !== intent.custodyReceiptRef.uri) {
+    throw new ProposalOosError("Readiness did not match the selected proposal and repository.", "proposal_repository_readiness_mismatch", 502);
+  }
+  return { ready: true };
+}
+
 export async function resolveProposalRepositoryGate(
   intent: ProposalRepositoryResolutionIntent,
   { env = process.env, fetchImpl = fetch }: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch } = {},

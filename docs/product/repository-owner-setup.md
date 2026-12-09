@@ -16,10 +16,9 @@ repositories on `main`, not private/client projects or arbitrary toolchains.
    OOS verifies current proposed or admitted source-only classification,
    absence from active/retired Inventory and exact canonical custody;
    page-local labels do not grant eligibility.
-2. The dialog loads retained requests and the current verification plan when
-   applicable. An original pending request is recovered even
-   when it is outside the bounded history page. Resume it rather than creating
-   another branch or request after a lost acknowledgement.
+2. The dialog checks for an existing request before it opens a new plan. Use
+   **Open repository setup request** or **Open application verification request**
+   to resume that exact request, including one outside the visible history page.
 3. For genuinely new setup, review the source controls and the explicit optional-CI
    choice. The service derives the bounded source-validation profile; application
    verification starts as `unconfigured`. No application test description,
@@ -27,7 +26,8 @@ repositories on `main`, not private/client projects or arbitrary toolchains.
    profiles and controls are inspected and preserved. Active registration still
    requires the existing PR-control policy; choosing no new workflow is suitable
    when the repository already has the applicable workflow.
-4. Inspect the finite trusted plan and all displayed source as inert text.
+4. Inspect the list of Added, Updated and Kept files. **View file** opens the
+   exact contents of one file in the shared read-only viewer.
    Existing README and independent owner controls are preserved. Optional CI
    requires a separate explicit approval for the exact displayed workflow,
    plus the actual App/installation permission. Accept the exact preparation
@@ -54,12 +54,24 @@ repositories on `main`, not private/client projects or arbitrary toolchains.
    Continue with **Start repository setup** after approval is confirmed.
 7. **Review proposed files**, then **Accept reviewed files**. This accepts only
    the inspected contents bound to their exact digest.
-   Validate/publish through Gary, approve the exact retained PR head as the
-   accountable human, merge, then verify merged readback, credential revocation
-   and owned-resource retirement. The durable canonical checkout is preserved.
+   Choose **Validate and open pull request**. Review and approve its current
+   revision, merge it, then choose **Verify merge and close access**. If the
+   earlier pull request action did not return a result, choose **Resume opening
+   pull request** to continue the original action. **Merged source verified** shows the retained
+   pull request and the verified source revision after temporary access closes.
 8. Return to the existing separate Intake admission, active Inventory and
    Catalog workflows. Completed repository setup does not itself admit a repository,
    execute application tests, build the app or activate a runtime.
+
+## Onboarding after setup
+
+In **Workspace Registry**, return to the repository’s onboarding review.
+Choose **Check source setup** to verify the recorded controls against the
+current repository. A successful check enables **Approve for activation**.
+If the source still needs setup, choose **Record for setup and review** and
+follow the recorded result to **Repository setup**. The readiness check is
+read-only. Approve the decision and finish the separate activation before
+using the repository in project work.
 
 ## Recovery and withdrawal
 
@@ -86,21 +98,26 @@ The service checks current source-only eligibility and reads the reviewed plan
 before showing editable checks. Ineligible or unavailable source keeps the editor
 closed, with failure guidance and a retry for temporary read failures. Existing
 pending requests resume without a replacement preparation. Opening this read-only
-check creates no source request, credential or application result. **Previous requests** lists both setup and verification requests by
-type, status and update time. **Open request** inspects or resumes the exact
-retained request; its ID and service details remain under **Technical details**.
-After a finished request, **Start new verification change** returns to the plan
-form while preserving that earlier request. Refresh requests rereads status;
-it does not create or execute a change. Completed request status describes the
-source workflow, not passed application tests.
+check creates no source request, credential or application result. The form
+shows the saved verification method and its check counts. Use the manual check
+and test command lists to edit one entry at a time. Switching methods keeps the
+draft entries, and an existing entry keeps its recorded ID.
+
+**Previous requests** opens a separate list of setup and verification requests.
+Inspect an entry to see its recorded type, status and details. **Back to draft**
+preserves the draft, and **Resume request** opens the exact pending workflow.
+Retry appears when a read fails. The request ID and recorded source revision
+remain under **Technical details**. Completion describes the source workflow.
 
 Refresh and reopen the original owner request after reload. Publication,
 review, merge, existing checkout and cancellation reuse their original retained
 command and timestamp. Unknown source application uses accepted-source recovery,
 not another draft. Terminal requests stay terminal.
 
-**Withdraw request** opens an inline reason field rather than interrupting the
-primary setup action. Before source is committed, explicit reasoned cancellation stops unissued
+**Withdraw request** opens a confirmation with a reason field for an eligible
+unapplied request. Recover an uncertain checkout before changing the request.
+**Check withdrawal status** reads the original request. **Continue withdrawal** continues the same accepted withdrawal. Before source is committed,
+reasoned withdrawal stops unissued
 preparations without inventing a provider revoke, revokes approved/uncertain
 access through Platform, and retires only proven pristine source resources.
 Unavailable authority is not evidence that no credential exists. Unknown

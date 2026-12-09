@@ -149,6 +149,18 @@ export function useCatalogControlState(
   const selectedRegistration = useRepositoryRegistrationStatus(selectedValue ? [selectedValue.value_key] : [],
     liveRuntime.mode === "live" && isOwnerRepoCatalog(activeCatalog) && Boolean(selectedValue));
   const ownerRepoOptions = liveRuntime.loading ? [] : liveRuntime.mode === "disconnected-preview" ? repositoryOwnerRepoCatalogOptions() : repositories.result?.options ?? [];
+  const focusRepository = ownerRepoOptions.find(option => option.id === repositoryFocusId);
+  const focusCatalog = catalogs.find(isOwnerRepoCatalog);
+  const focusValue = focusRepository && focusCatalog ? sourceCatalog.values.find(value =>
+    value.catalog_item_id === focusCatalog.catalog_item_id && value.value_key === focusRepository.valueKey) : undefined;
+  const focusLookupCurrent = repositories.query === repositoryFocusId?.slice(5);
+  const focusNeedsReview = Boolean(repositoryFocusId && appliedRepositoryFocusRef.current !== repositoryFocusId);
+  const repositoryFocusPending = focusNeedsReview && (liveRuntime.loading || liveRuntime.mode === "live" && (!focusLookupCurrent || repositories.loading));
+  const repositoryFocusError = !focusNeedsReview || repositoryFocusPending ? null
+    : liveRuntime.mode !== "live" || liveRuntime.projectionStatus !== "current" ? "Refresh Delivery Catalog to verify the requested repository."
+      : repositories.error ?? (!focusRepository ? "This repository could not be verified as active in Workspace Registry. Check whether its registration is active in Workspace Registry."
+        : !focusCatalog ? "The Implementation repository list is unavailable in Delivery Catalog."
+          : !focusValue && (!canSubmit || !canDraftCatalogMutation(focusCatalog)) ? "The repository is registered. To make it selectable in Delivery, ask someone with Catalog edit access to add it." : null);
   const selectedOwnerRepository = liveRuntime.mode === "disconnected-preview"
     ? ownerRepoOptions.find(option => option.valueKey === selectedValue?.value_key) ?? null
     : repositoryCurrentCatalogOption(repositories.result?.snapshot ?? null, selectedValue?.value_key, selectedRegistration.value);
@@ -275,27 +287,22 @@ export function useCatalogControlState(
   useEffect(() => {
     if (
       liveRuntime.loading ||
+      liveRuntime.mode !== "live" ||
+      liveRuntime.projectionStatus !== "current" ||
+      !focusLookupCurrent ||
       !repositoryFocusId ||
       appliedRepositoryFocusRef.current === repositoryFocusId
     ) {
       return;
     }
-    const ownerRepository = ownerRepoOptions.find(
-      (option) => option.id === repositoryFocusId,
-    );
-    const ownerRepoCatalog = catalogs.find(isOwnerRepoCatalog);
-    if (!ownerRepository || !ownerRepoCatalog) return;
-
-    const existingValue = sourceCatalog.values.find(
-      (value) =>
-        value.catalog_item_id === ownerRepoCatalog.catalog_item_id &&
-        value.value_key === ownerRepository.valueKey,
-    );
+    const ownerRepository = focusRepository;
+    const ownerRepoCatalog = focusCatalog;
+    if (!ownerRepository || !ownerRepoCatalog || !focusValue && (!canSubmit || !canDraftCatalogMutation(ownerRepoCatalog))) return;
     appliedRepositoryFocusRef.current = repositoryFocusId;
     setActiveCatalogId(ownerRepoCatalog.catalog_item_id);
     setSearch("");
-    if (existingValue) {
-      setSelectedValueId(existingValue.catalog_value_id);
+    if (focusValue) {
+      setSelectedValueId(focusValue.catalog_value_id);
       setMutationDraft(null);
     } else {
       setSelectedValueId("");
@@ -303,11 +310,15 @@ export function useCatalogControlState(
       setMutationDraft({ mode: "add", valueId: null });
     }
   }, [
-    catalogs,
+    canSubmit,
+    focusCatalog,
+    focusLookupCurrent,
+    focusRepository,
+    focusValue,
     liveRuntime.loading,
-    ownerRepoOptions,
+    liveRuntime.mode,
+    liveRuntime.projectionStatus,
     repositoryFocusId,
-    sourceCatalog.values,
   ]);
 
   function switchCatalog(catalogId: string) {
@@ -523,6 +534,9 @@ export function useCatalogControlState(
     openRetireDraft,
     ownerRepoOptions,
     preferredOwnerRepoId: repositoryFocusId,
+    repositoryFocusError,
+    repositoryFocusPending,
+    retryRepositoryFocus: repositories.error ? repositories.refresh : liveRuntime.projectionStatus !== "current" ? liveRuntime.refresh : undefined,
     repositorySearch: liveRuntime.mode === "disconnected-preview" ? undefined : repositories,
     repositoryLink: {
       blockedReason: repositoryLinkBlockedReason,

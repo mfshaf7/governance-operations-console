@@ -70,9 +70,10 @@ test("an owner read failure removes a previous admission claim and never reverts
   const history = projectRepositoryProvisioningResults([], { retained: await custody() });
   const admitted = projectRepositoryCurrentInventory(history, inventory("active"));
   assert.equal(admitted[0].admissionState, "admitted");
-  // The controller always reconciles original custody records, not a prior projection.
-  const unavailable = projectRepositoryCurrentInventory(history, null);
+  assert.deepEqual(admitted[0].workspaceRegistration, { id: history[0].custody.workspaceOwnerRef, posture: "active" });
+  const unavailable = projectRepositoryCurrentInventory(admitted, null);
   assert.equal(unavailable[0].admissionState, "blocked");
+  assert.equal(unavailable[0].workspaceRegistration, undefined);
   assert.match(unavailable[0].blockers[0].detail, /unavailable/);
   assert.match(unavailable[0].nextAction, /Refresh current/);
   assert.equal(repositorySummaryFromRecords(unavailable).find(item => item.id === "ready").value, "0");
