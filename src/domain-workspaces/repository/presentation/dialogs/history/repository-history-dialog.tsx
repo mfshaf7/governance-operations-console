@@ -1,7 +1,8 @@
 "use client";
 
-import { TerasActionButton, TerasLoadingState, TerasDialog, TerasContentRegion, TerasEmptyState,
-  TerasMetadataList, TerasPanel, TerasPanelHeader, TerasStatusPill, TerasTechnicalDetails,
+import { useEffect, useId, useState } from "react";
+import { TerasDialogMetadata, TerasReadoutField, TerasActionButton, TerasLoadingState, TerasDialog, TerasContentRegion, TerasEmptyState,
+  TerasPanel, TerasPanelHeader, TerasStatusPill, TerasTechnicalDetails,
   TerasTimeline, TerasTimelineItem, TerasTrayStack, TerasZone, TerasZoneLayout } from "@/teras";
 import type { RepositoryRuntimeReceipt } from "../../../local-runtime/repository-runtime.ts";
 import type { RepositoryLifecycleAudit, RepositoryLifecycleLiveSnapshot } from "../../../live-runtime/repository-lifecycle-live-types.ts";
@@ -9,22 +10,32 @@ import type { RepositoryCustodyWorkflowResult } from "../../../live-runtime/repo
 import type { RepositoryWorkspaceRecord } from "../../../read-model/repository-workspace-read-model.ts";
 import type { RepositoryProviderObservationSnapshot } from "../../../live-runtime/use-repository-provider-observations.ts";
 import { repositoryProviderObservation } from "../../../live-runtime/repository-provider-observation.ts";
-import { repositoryHistoryControlFacts, repositoryHistoryReceiptFacts, repositoryHistoryRecordFacts, repositoryHistoryTimelineRows } from "./repository-history-view-model.ts";
+import { repositoryHistoryRecordFacts, repositoryHistoryTimelineRows } from "./repository-history-view-model.ts";
+import { RepositoryReference } from "../../../../operation-integrations/repository-reference.tsx";
 import { repositoryRecordStatusLabel, repositoryRecordTone } from "../../shared/repository-display-model.ts";
 import {RepositoryPageControls, type RepositoryPageControl} from "../../shared/repository-page-controls.tsx";
 
 export function RepositoryHistoryDialog({ lifecycleAudit, onClose, onRetry, onRetryProvider, refreshing = false, receipts, repository,
   providerRead, custodyResults = [], custodySourceStatus = "current", custodySourceError, lifecycleSnapshot, lifecycleError, liveMode = false,
-  custodyRetryable = false, lifecycleFailure, historyPage,
+  custodyRetryable = false, lifecycleFailure, historyPage, initialFocus,
 }: {
   lifecycleAudit: RepositoryLifecycleAudit | null; onClose: () => void; onRetry?: () => void; onRetryProvider?: () => void; refreshing?: boolean;
   historyPage?: RepositoryPageControl;
+  initialFocus?: "github";
   receipts: RepositoryRuntimeReceipt[]; repository: RepositoryWorkspaceRecord | null;
   providerRead?: RepositoryProviderObservationSnapshot;
   custodyResults?: RepositoryCustodyWorkflowResult[]; custodySourceStatus?: "loading" | "current" | "offline";
   custodySourceError?: string | null; lifecycleSnapshot?: RepositoryLifecycleLiveSnapshot; lifecycleError?: string; liveMode?: boolean;
   custodyRetryable?: boolean; lifecycleFailure?: { code: string; retryable: boolean };
 }) {
+  const [selectedId, selectEvent] = useState<string | null>(null);
+  const eventPanelId = useId();
+  const githubPanelId = useId();
+  useEffect(() => {
+    if (initialFocus !== "github" || !repository) return;
+    document.getElementById(githubPanelId)?.focus();
+  }, [initialFocus, repository?.id, githubPanelId]);
+
   if (!repository) return null;
   const provider = repositoryProviderObservation(repository, lifecycleSnapshot, lifecycleError, refreshing, providerRead);
   // Retained matching receipts stay visible through a failed or pending read.
@@ -34,16 +45,17 @@ export function RepositoryHistoryDialog({ lifecycleAudit, onClose, onRetry, onRe
     lifecycleAudit.repository_identity.provider_repository_id === identity.repositoryId ? lifecycleAudit : null;
   const localReceipts = liveMode ? [] : receipts;
   const rows = repositoryHistoryTimelineRows(localReceipts, audit, custodyResults);
+  const selected = rows.find(row => row.id === selectedId);
   const loading = liveMode && (refreshing || (!lifecycleSnapshot && !lifecycleError) || custodySourceStatus === "loading");
   const partial = liveMode && (Boolean(lifecycleError) || lifecycleSnapshot?.status === "offline" || custodySourceStatus === "offline" || Boolean(lifecycleAudit && !audit));
   const historyFailed = liveMode && (custodySourceStatus === "offline" || lifecycleFailure?.retryable || Boolean(lifecycleAudit && !audit));
   const canRetryHistory = (custodySourceStatus === "offline" && custodyRetryable) || lifecycleFailure?.retryable;
-  const coverage = loading ? "Loading history" : partial ? "Partial history" : liveMode ? "Receipts loaded" : "Preview history";
-  const coverageDetail = historyFailed ? "The History source is unavailable. Recorded references are retained separately."
-    : partial
-    ? "Some sources could not be confirmed. Previously recorded receipts remain visible; current status is shown separately."
-    : loading ? "Reading the available history sources. Existing receipts remain visible."
-    : "Recorded creation, linking and lifecycle actions. Receipt history does not establish the provider's current status.";
+  const coverage = loading ? "Loading history" : partial ? "Partial history" : liveMode ? null : "Preview history";
+  const coverageLabel = historyPage?.cursor ? "More available" : coverage;
+  const coverageDetail = historyFailed || partial
+    ? "Some history sources are unavailable. You can inspect the events already loaded."
+    : loading ? "Reading the available history sources."
+      : "Select an event to read its notes and evidence.";
   const recordTone = repositoryRecordTone(repository);
   const providerNeedsSetup = ["repository_provider_not_configured", "repository_custody_authority_not_configured", "repository_custody_runtime_not_configured"].includes(providerRead?.code ?? "");
   const otherAccount = providerRead?.code === "repository_provider_owner_not_admitted";
@@ -53,56 +65,80 @@ export function RepositoryHistoryDialog({ lifecycleAudit, onClose, onRetry, onRe
     <TerasZoneLayout variant="main-aside">
       <TerasZone fit="fill">
         <TerasPanel frame="padded" treatment="neutral" fit="content" spacing="normal">
-          <TerasPanelHeader kicker="Repository" title={repository.name} description="Responsibilities and control boundaries from the loaded workspace record." />
-          <TerasMetadataList items={repositoryHistoryControlFacts(repository)} topOffset="compact" />
+          <TerasPanelHeader kicker="Repository" title={repository.name} description="Review recorded repository activity and current status." />
         </TerasPanel>
-        <TerasPanel frame="padded" treatment="neutral" fit="fill" layout="header-body" spacing="normal">
-          <TerasPanelHeader kicker="Recorded activity" title="History" description={coverageDetail} actionsLayout="inline"
-            actions={<><TerasStatusPill tone={partial ? "warn" : "info"}>{rows.length} {rows.length === 1 ? "receipt" : "receipts"} · {historyPage?.cursor ? "More available" : coverage}</TerasStatusPill>
+        <TerasPanel frame="padded" treatment="neutral" fit="fill" layout="header-body" overflow="hidden" spacing="normal">
+          <TerasPanelHeader kicker="Recorded activity" title="Timeline" description={coverageDetail} actionsLayout="inline"
+            actions={<><TerasStatusPill tone={partial ? "warn" : "info"}>{rows.length} {rows.length === 1 ? "event" : "events"}{coverageLabel ? ` · ${coverageLabel}` : ""}</TerasStatusPill>
               <RepositoryPageControls page={historyPage} label="receipts" compact /></>} />
-          {loading ? <TerasLoadingState fill label="Reading repository history…" />
-            : historyFailed ? <RepositoryReadFailure label="History could not be loaded"
-              detail={canRetryHistory ? "The connection failed. Try loading this section again." : "The history response could not be verified. Its source needs attention before it can be shown."}
-              onRetry={canRetryHistory ? onRetry : undefined} /> : rows.length ? <TerasContentRegion scroll>
-            <TerasTimeline ariaLabel="Repository receipt timeline">{rows.map(row => <TerasTimelineItem key={row.id} detail={row.detail}
-              displayTimestamp={row.timestamp} label={row.label} status={row.status} timestamp={row.timestamp} tone={row.tone} />)}</TerasTimeline>
-          </TerasContentRegion> : <TerasEmptyState fill>{partial ? "Some history is unavailable. No receipts are loaded from the remaining sources." : "No recorded actions were returned by the loaded sources."}</TerasEmptyState>}
+          <TerasContentRegion fill scroll gap="normal">
+            {liveMode ? <TerasDialogMetadata ariaLabel="History sources" items={[
+              { label: "Creation and linking", value: custodySourceStatus === "current" ? "Available" : custodySourceStatus === "loading" ? "Reading" : "Unavailable" },
+              { label: "Lifecycle", value: lifecycleError || lifecycleSnapshot?.status === "offline" ? "Unavailable"
+                : audit ? "Available" : lifecycleSnapshot?.status === "not-initialized" ? "No recorded actions" : "Reading" },
+            ]} /> : null}
+            {historyFailed ? <RepositoryReadFailure label="History could not be loaded"
+              detail={canRetryHistory ? "The connection failed. Try loading this section again." : "The connection needs attention before this source can be shown."}
+              onRetry={canRetryHistory ? onRetry : undefined} /> : null}
+            {rows.length ? <TerasTimeline ariaLabel="Repository receipt timeline">{rows.map(row => (
+              <TerasTimelineItem key={row.id} detail={row.detail} displayTimestamp={new Date(row.timestamp).toLocaleString()}
+                label={row.label} status={row.status} timestamp={row.timestamp} tone={row.tone}
+                selection={{ controls: eventPanelId, label: `${row.label}, ${new Date(row.timestamp).toLocaleString()}`,
+                  selected: selectedId === row.id, onSelect: () => selectEvent(row.id) }} />
+            ))}</TerasTimeline> : loading ? <TerasLoadingState fill label="Reading repository history…" />
+              : !historyFailed ? <TerasEmptyState fill>{partial ? "No receipts are available from the readable sources." : "No recorded actions were returned by the loaded sources."}</TerasEmptyState> : null}
+          </TerasContentRegion>
         </TerasPanel>
       </TerasZone>
       <TerasZone fit="fill"><TerasContentRegion fill scroll><TerasTrayStack spacing="normal">
-        <TerasPanel frame="padded" treatment="state" fit="content" spacing="normal" tone={recordTone}>
-          <TerasPanelHeader kicker="Workspace record" title="Registration" description="Workspace registration and provider archiving are independent."
-            actionsLayout="inline" actions={<TerasStatusPill tone={recordTone}>{repositoryRecordStatusLabel(repository)}</TerasStatusPill>} />
-          <TerasMetadataList items={repositoryHistoryRecordFacts(repository)} topOffset="compact" />
+        <TerasPanel id={eventPanelId} role="region" aria-label="Event details" frame="padded" treatment="rail" tone="info"
+          fit="content" layout="header-body" spacing="normal">
+          <TerasPanelHeader kicker="Inspection" title={selected?.label ?? "Event details"}
+            description={selected ? "Read the selected event and its original evidence." : undefined} />
+          {selected ? <TerasTrayStack key={selected.id} spacing="normal">
+            <TerasDialogMetadata ariaLabel="Event facts" items={[
+              { label: "Recorded", value: new Date(selected.timestamp).toLocaleString() },
+              { label: "Outcome", value: selected.status },
+              ...(selected.repositoryUrl ? [{ label: "Repository", value: <RepositoryReference reference={selected.repositoryUrl} /> }] : []),
+            ]} />
+            <TerasReadoutField label="Recorded details" value={selected.detail} />
+            {selected.reference ? <TerasTechnicalDetails items={[
+              { label: "Receipt reference", value: selected.reference },
+              ...(selected.digest ? [{ label: "Digest", value: selected.digest }] : []),
+            ]} /> : null}
+          </TerasTrayStack> : <TerasEmptyState>
+            {rows.length ? "Select an entry in the timeline to see its details." : "No event details to show."}
+          </TerasEmptyState>}
         </TerasPanel>
-        <TerasPanel frame="padded" treatment="state" fit="content" spacing="normal" tone={provider.tone}>
-          <TerasPanelHeader kicker="Provider observation" title="GitHub status" description={provider.current ? provider.detail : undefined} actionsLayout="inline"
+        <TerasPanel frame="padded" treatment="state" fit="content" spacing="normal" tone={recordTone}>
+          <TerasPanelHeader kicker="Workspace record" title="Registration" description="Archiving on GitHub does not change workspace registration."
+            actionsLayout="inline" actions={<TerasStatusPill tone={recordTone}>{repositoryRecordStatusLabel(repository)}</TerasStatusPill>} />
+          <TerasDialogMetadata ariaLabel="Registration facts" items={repositoryHistoryRecordFacts(repository)} />
+        </TerasPanel>
+        <TerasPanel id={githubPanelId} tabIndex={-1} aria-label="GitHub status" role="region"
+          frame="padded" treatment="state" fit="content" spacing="normal" tone={provider.tone}>
+          <TerasPanelHeader kicker="Last GitHub check" title="GitHub status" description={provider.current ? provider.detail : undefined} actionsLayout="inline"
             actions={<TerasStatusPill tone={provider.tone}>{provider.label}</TerasStatusPill>} />
           {providerRead?.loading ? <TerasLoadingState fill label="Reading GitHub status…" />
             : providerRead?.error ? <RepositoryReadFailure label={otherAccount ? "Different GitHub account" : providerNeedsSetup ? "GitHub connection needs setup" : "GitHub status could not be loaded"}
-              detail={otherAccount ? "This repository is outside the connected GitHub account. Access to its GitHub account must be configured." : providerRead.retryable ? "The connection failed. Try loading this section again." : providerNeedsSetup ? "The repository reader is not ready. Connection setup must be completed before status can load." : "The response could not be verified. The reader's access or returned repository identity needs attention."}
+              detail={otherAccount ? "The current GitHub connection can’t read this repository. Connect its account or ask your workspace administrator for access." : providerRead.retryable ? "The connection failed. Try loading this section again." : providerNeedsSetup ? "Set up the GitHub connection to check this repository’s status." : "Couldn’t verify this repository’s status. Check that the GitHub connection can read this repository."}
               onRetry={providerRead.retryable ? onRetryProvider : undefined} />
-            : <TerasMetadataList topOffset="compact" items={[
-              ...(provider.observedAt ? [{ label: "Observed at", value: provider.observedAt }] : []),
-              { label: "Source", value: provider.current ? "GitHub via repository service" : "Not checked" },
-            ]} />}
+            : provider.current && provider.observedAt ? <TerasDialogMetadata ariaLabel="GitHub observation date" items={[
+              { label: "Last checked", value: new Date(provider.observedAt).toLocaleString() },
+            ]} /> : null}
         </TerasPanel>
-        <TerasPanel frame="padded" treatment="neutral" fit="content" spacing="normal">
-          <TerasPanelHeader kicker="Evidence" title="Receipt references" description="Original references remain available for inspection." />
-          <TerasMetadataList topOffset="compact" items={[
-            { label: "Lifecycle record", value: lifecycleDisabled ? "Not enabled for this installation" : provider.recordedProvider ?? provider.lifecycleReadState },
-            ...(provider.recordedAt ? [{ label: "State recorded at", value: provider.recordedAt }] : []),
-          ]} />
-          <TerasTechnicalDetails summary="Technical details" items={[
-            { label: "Workspace record", value: repository.id }, { label: "Record source", value: repository.routeSource },
-            { label: "Record check", value: repository.lastValidation },
-            ...(providerRead?.error ? [{ label: "Provider lookup", value: providerRead.error }] : []),
-            ...(provider.retained ? [{ label: "Earlier GitHub observation", value: `${provider.retained} · ${provider.observedAt} (retained)` }] : []),
-            ...repositoryHistoryReceiptFacts(localReceipts, audit, custodyResults, !liveMode),
-            ...(custodySourceError ? [{ label: "Receipt read", value: custodySourceError }] : []),
-            ...(lifecycleError ? [{ label: "Lifecycle read", value: lifecycleError }] : []),
-          ]} />
-        </TerasPanel>
+        <TerasTechnicalDetails summary="Technical details" items={[
+          { label: "Workspace record", value: repository.id },
+          { label: "Workspace repository", value: repository.owner },
+          { label: "Workspace lifecycle", value: repository.lifecycle },
+          { label: "Record source", value: repository.routeSource },
+          { label: "Lifecycle record", value: lifecycleDisabled ? "Not enabled for this installation" : provider.recordedProvider ?? provider.lifecycleReadState },
+          ...(provider.recordedAt ? [{ label: "State recorded at", value: provider.recordedAt }] : []),
+          ...(providerRead?.error ? [{ label: "Provider lookup", value: providerRead.error }] : []),
+          ...(provider.retained ? [{ label: "Earlier GitHub observation", value: `${provider.retained} · ${provider.observedAt} (retained)` }] : []),
+          ...(custodySourceError ? [{ label: "Receipt read", value: custodySourceError }] : []),
+          ...(lifecycleError ? [{ label: "Lifecycle read", value: lifecycleError }] : []),
+        ]} />
       </TerasTrayStack></TerasContentRegion></TerasZone>
     </TerasZoneLayout>
   </TerasDialog>;

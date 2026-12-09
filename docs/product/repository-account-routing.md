@@ -5,7 +5,7 @@ Operator-approved repository maintenance. Landing Unit decision:
 and Security acceptance have separate owner and rollback boundaries. This is a
 source candidate; preview, source landing and operating qualification are separate.
 
-## Using Repository Control
+## Using Repositories
 
 Choose **Create repository**. **Create under** comes from the verified GitHub
 connections supplied by Platform through OOS. One eligible account is automatic;

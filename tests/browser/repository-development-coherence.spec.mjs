@@ -35,7 +35,7 @@ async function open(page,{visibility='public',eligibility='ready',pending=false}
   await page.goto(base,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>{const b=document.querySelector('button[title="Open REPOSITORY"]'),k=b&&Object.keys(b).find(k=>k.startsWith('__reactProps$'));return Boolean(k&&b[k].onClick);});
   await page.locator('button[title="Open REPOSITORY"]').click();
-  const control=page.getByRole('dialog',{name:'Repository Control',exact:true});
+  const control=page.getByRole('dialog',{name:'Repositories',exact:true});
   await expect(control.getByRole('row').filter({hasText:'synthetic-source'})).toBeVisible();
   return {control,calls,effects,release};
 }

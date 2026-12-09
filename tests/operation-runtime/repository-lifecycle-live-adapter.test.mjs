@@ -214,7 +214,9 @@ test("case:repository-lifecycle-source-provenance-positive keeps OOS authority s
   assert.match(serverSource, /x-oos-caller-secret/);
   assert.match(dialogSource, /TerasWizardModal/);
   assert.match(dialogSource, /Action[\s\S]*Review[\s\S]*Result/);
-  assert.match(dialogSource, /repositoryLifecycleActionLabels\[draft.action\]/);
+  assert.match(dialogSource, /repositoryLifecycleActionLabels\[action\]/);
+  assert.match(dialogSource, /onReadOriginal\(originalRequest\)/);
+  assert.match(browserSource, /assertOriginalLifecycleResult\(result, intent\)/);
   assert.doesNotMatch(stackSource, /RepositoryRetirementRequestDialog/);
 });
 

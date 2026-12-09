@@ -57,6 +57,7 @@ export type RepositoryWorkspaceRecord = {
   proposalGate?: RepositoryWorkspaceProposalGate;
   purpose: string;
   providerIdentity?: RepositoryWorkspaceProviderIdentity;
+  workspaceRegistration?: { id: string; posture: string };
   visibility?: "public" | "private" | "internal";
   visibilityObservedAt?: string;
   repoClass: string;

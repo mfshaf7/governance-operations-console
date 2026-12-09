@@ -251,7 +251,7 @@ function proposalRepositoryAdmissionPosture({
     },
     {
       description:
-        "Repository Control records only the repo admission posture; dev-integration and stage admission are separate controls.",
+        "The Repositories workspace records only the repo admission posture; dev-integration and stage admission are separate controls.",
       id: "admission-boundary",
       items: [
         postureItem(
@@ -266,7 +266,7 @@ function proposalRepositoryAdmissionPosture({
         postureItem(
           "Runtime lane",
           "separate",
-          "Dev-integration profile or stage admission is decided outside Repository Control.",
+          "Dev-integration profile or stage admission is decided outside Repositories.",
           "external",
           "muted",
         ),

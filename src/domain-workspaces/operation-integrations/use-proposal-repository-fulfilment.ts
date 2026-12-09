@@ -5,7 +5,7 @@ import { readRepositoryCustodyRegister } from "../repository/index.ts";
 import { repositoryFulfilmentForProposal } from "./proposal-repository-custody.ts";
 
 export type ProposalRepositoryFulfilment =
-  | { status: "confirmation-pending"; repositoryName?: string }
+  | { status: "confirmation-pending"; repositoryName?: string; repositoryUrl?: string }
   | { status: "checking" | "needs-repository" | "in-progress" | "needs-review" | "unavailable" };
 
 export function useProposalRepositoryFulfilment(proposalId: string | undefined): ProposalRepositoryFulfilment | null {
@@ -27,7 +27,10 @@ export function useProposalRepositoryFulfilment(proposalId: string | undefined):
         const repository = !nextCursor && readbacks.length === 1 ? readbacks[0] : null;
 
         if (readbacks.length) {
-          setFulfilment({ status: "confirmation-pending", repositoryName: repository ? `${repository.canonical_owner}/${repository.canonical_name}` : undefined });
+          setFulfilment({ status: "confirmation-pending",
+            repositoryName: repository ? `${repository.canonical_owner}/${repository.canonical_name}` : undefined,
+            repositoryUrl: repository?.canonical_url,
+          });
         } else if (requests.some(request => request.status === "applying")) {
           setFulfilment({ status: "in-progress" });
         } else if (requests.length) {

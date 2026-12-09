@@ -1,3 +1,4 @@
+import { isGitHubRepositoryCoordinate, isGitHubRepositoryName } from "../../../../operation-contracts/repository-provider-reference.ts";
 import type { TerasMetadataItem } from "@/teras";
 import {isRepositoryUse} from "../../../domain/repository-use.ts";
 import { repositoryWorkspaceName } from "../../../domain/repository-workspace-reference.ts";
@@ -27,8 +28,8 @@ export function repositoryRequestDraftDirty(draft: RepositoryRequestDraft, basel
 
 export function repositoryRequestDraftComplete(draft: RepositoryRequestDraft) {
   return (
-    isRepositoryUse(draft.custodyKind) && draft.name.trim().length > 0 &&
-    draft.ownerDomain.trim().length > 0 &&
+    isRepositoryUse(draft.custodyKind) && isGitHubRepositoryName(draft.name) &&
+    isGitHubRepositoryCoordinate(draft.ownerDomain) &&
     draft.purpose.trim().length > 0 &&
     draft.purpose.trim().length <= 350 &&
     repositoryWorkspaceName(draft.workspaceOwnerRef) !== null &&
@@ -94,6 +95,7 @@ export function repositoryProvisioningResultMetadata(
   result: RepositoryCustodyWorkflowResult,
 ): TerasMetadataItem[] {
   return [
+    { label: "Workspace repository reference", value: result.request.requested_custody.workspace_owner_ref },
     { label: "Request", value: result.request.request_id },
     { label: "Decision", value: result.decision.outcome },
     {
@@ -164,38 +166,38 @@ export function repositoryProvisioningChecks(
   resume = false,
 ) {
   const coordinatesReady = Boolean(
-    draft.ownerDomain.trim() && draft.name.trim() && draft.purpose.trim(),
+    isGitHubRepositoryCoordinate(draft.ownerDomain) && isGitHubRepositoryName(draft.name) && draft.purpose.trim(),
   );
   const custodyReady = repositoryWorkspaceName(draft.workspaceOwnerRef) !== null;
   const approvalReady = resume || draft.approvalNote.trim().length >= 12;
   return [
     {
       detail: "A connected GitHub account, repository name, and purpose are required.",
-      label: "Repository coordinates",
+      label: "Choose a GitHub account and provide a valid repository name and purpose.",
       status: coordinatesReady ? "ready" : "required",
       tone: coordinatesReady ? ("ok" as const) : ("warn" as const),
     },
     {
-      detail: resume ? "Resume preserves the original request's recorded classification." : "Choose Dedicated for one project or Shared for several projects.",
+      detail: resume ? "Continue with the repository use already saved on this request." : "Choose Dedicated for one project or Shared for several projects.",
       label: "Repository use",
       status: resume || isRepositoryUse(draft.custodyKind) ? "ready" : "required",
       tone: resume || isRepositoryUse(draft.custodyKind) ? ("ok" as const) : ("warn" as const),
     },
     {
       detail: "The generated workspace identifier must use the supported repository format.",
-      label: "Workspace identifier",
+      label: "Review the generated workspace identifier.",
       status: custodyReady ? "ready" : "required",
       tone: custodyReady ? ("ok" as const) : ("warn" as const),
     },
     {
       detail: "The fixed README, feature, and merge controls were reviewed.",
-      label: "Provider baseline",
+      label: "Review the repository defaults.",
       status: draft.templateReviewed || resume ? "reviewed" : "required",
       tone: draft.templateReviewed || resume ? ("ok" as const) : ("warn" as const),
     },
     {
-      detail: resume ? "Resume uses the retained request's exact original approval." : "The accountable operator records why creation is approved.",
-      label: "Operator approval",
+      detail: resume ? "Continue with the approval already saved on this request." : "Explain why you’re creating this repository.",
+      label: "Enter an approval note.",
       status: approvalReady ? "ready" : "required",
       tone: approvalReady ? ("ok" as const) : ("warn" as const),
     },

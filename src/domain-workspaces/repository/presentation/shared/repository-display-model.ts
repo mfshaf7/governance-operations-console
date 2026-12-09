@@ -33,11 +33,11 @@ function repositoryAdmissionStateFilterLabel(
 ) {
   switch (admissionState) {
     case "admitted":
-      return "Admitted";
+      return "Registered";
     case "blocked":
-      return "Blocked";
+      return "Needs attention";
     case "ready":
-      return "Ready";
+      return "Ready to register";
     case "retired":
       return "Retired";
   }
@@ -49,15 +49,15 @@ export function repositoryRecordDescription(record: RepositoryWorkspaceRecord) {
 
 export function repositoryRecordStatusLabel(record: RepositoryWorkspaceRecord) {
   if (record.admissionState === "ready") {
-    return "Ready";
+    return "Ready to register";
   }
 
   if (record.admissionState === "admitted") {
-    return "Admitted";
+    return "Registered";
   }
 
   if (record.admissionState === "blocked") {
-    return "Blocked";
+    return "Needs attention";
   }
 
   if (record.admissionState === "retired") {

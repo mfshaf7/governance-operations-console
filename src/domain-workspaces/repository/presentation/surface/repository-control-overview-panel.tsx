@@ -5,6 +5,8 @@ import { Plus } from "lucide-react";
 import {
   TerasActionButton,
   TerasActionRow,
+  TerasFieldStack,
+  TerasRecordMetaText,
   TerasRecordControlActionPanel,
   TerasRecordControlOverviewGrid,
   TerasRecordControlSummaryPanel,
@@ -19,6 +21,12 @@ import type { RepositoryWorkspaceSummaryMetric } from "../../read-model/reposito
 export function RepositoryControlOverviewPanel({
   canOpenRepositoryRequest,
   canLinkRepository,
+  creationUnavailableReason,
+  preview,
+  dataDiagnostic,
+  creationDiagnostic,
+  retryData,
+  linkUnavailableReason,
   onOpenExistingRepositoryLink,
   onOpenRepositoryRequestDraft,
   requestSubmittedAt,
@@ -28,6 +36,12 @@ export function RepositoryControlOverviewPanel({
 }: {
   canOpenRepositoryRequest: boolean;
   canLinkRepository: boolean;
+  creationUnavailableReason: string | null;
+  preview: boolean;
+  dataDiagnostic: string | null | undefined;
+  creationDiagnostic: string | null | undefined;
+  retryData: () => Promise<void>;
+  linkUnavailableReason: string | null;
   onOpenExistingRepositoryLink: () => void;
   onOpenRepositoryRequestDraft: () => void;
   requestSubmittedAt: string | null;
@@ -35,34 +49,67 @@ export function RepositoryControlOverviewPanel({
   workspaceStatus: OperationSurfaceStatusModel;
   partial?: boolean; unavailable?: boolean;
 }) {
+  const status = projectOperationSurfaceStatusModel(workspaceStatus);
+  const items = status.items.filter(item => item.id !== "boundary").map(item => {
+    if (item.id === "source") {
+      return { ...item, label: "Repository data", signalLabel: "Data", detailTitle: "Repository data",
+        detail: preview ? "Preview shows sample repository and workspace registration records." : item.detail,
+        stateLabel: preview ? "Preview" : item.stateLabel === "syncing" ? "Loading" : item.stateLabel === "offline" ? "Unavailable" : "Current",
+        facts: preview ? [{ label: "Repository records", value: "Preview data" }] : item.facts,
+        detailActions: !preview && dataDiagnostic
+          ? <TerasActionButton emphasis="secondary" onClick={() => void retryData()}>Retry repository data</TerasActionButton> : null,
+        technicalFacts: preview ? [] : [
+          { label: "Repository records service", value: "Operator Orchestration Service" },
+          { label: "Workspace records service", value: "Workspace Registry" },
+          ...(dataDiagnostic ? [{ label: "Read failure", value: dataDiagnostic }] : []),
+        ],
+      };
+    }
+    if (item.id === "write-path") {
+      return { ...item, label: "Creation", detailTitle: "Repository creation",
+        detail: preview ? "Preview can show the creation form using sample data." : item.detail,
+        stateLabel: preview ? "Preview" : canOpenRepositoryRequest ? "Available" : "Unavailable",
+        facts: preview ? [{ label: "Creation form", value: "Preview data" }] : item.facts,
+        technicalFacts: creationDiagnostic ? [{ label: "Capability reason", value: creationDiagnostic }] : [],
+      };
+    }
+    return item;
+  });
   return (
     <TerasRecordControlOverviewGrid>
       <TerasRecordControlSummaryPanel
-        description={unavailable ? "Repository totals are unavailable until the register can be read." : partial ? "Summary of loaded repositories." : workspaceStatus.summary}
-        kicker="Repository Summary"
+        description={preview ? "Counts cover the repositories in this preview."
+          : unavailable ? "Totals are unavailable until the repository list and registration status can be checked."
+            : partial ? "Counts cover only the repositories checked so far."
+              : "Counts cover repository records and their current workspace registration status."}
+        kicker="Summary"
         metrics={summary.map(item => ({
           ...item, value: unavailable ? "—" : item.value, label: item.id === "ready" ? "Ready to register" : item.id === "admitted" ? "Registered" : item.id === "blocked" ? "Needs attention" : item.label,
         }))}
         statusButtonAttribute="data-repository-status-button"
-        title="Repository posture"
-        surfaceStatus={projectOperationSurfaceStatusModel(workspaceStatus)}
+        title="Repository overview"
+        surfaceStatus={{ ...status, items, detailPresentation: "compact", detailWidth: "compact" }}
       />
 
       <TerasRecordControlActionPanel
         action={
-          <TerasActionRow>
-          <TerasActionButton
-            data-repository-request-action="true"
-            disabled={!canOpenRepositoryRequest}
-            onClick={onOpenRepositoryRequestDraft}
-          >
-            <Plus aria-hidden="true" size={14} />
-            Create repository
-          </TerasActionButton>
-          <TerasActionButton emphasis="secondary" disabled={!canLinkRepository} onClick={onOpenExistingRepositoryLink}>
-            Link existing repository
-          </TerasActionButton>
-          </TerasActionRow>
+          <TerasFieldStack>
+            <TerasActionRow>
+            <TerasActionButton
+              data-repository-request-action="true"
+              disabled={!canOpenRepositoryRequest}
+              onClick={onOpenRepositoryRequestDraft}
+            >
+              <Plus aria-hidden="true" size={14} />
+              Create repository
+            </TerasActionButton>
+            <TerasActionButton emphasis="secondary" disabled={!canLinkRepository} onClick={onOpenExistingRepositoryLink}>
+              Link existing repository
+            </TerasActionButton>
+            </TerasActionRow>
+            {creationUnavailableReason ? <TerasRecordMetaText>Create repository. {creationUnavailableReason}</TerasRecordMetaText> : null}
+            {linkUnavailableReason ? <TerasRecordMetaText>Link existing repository. {linkUnavailableReason}</TerasRecordMetaText> : null}
+          </TerasFieldStack>
         }
         boundary={
           <>
@@ -78,8 +125,7 @@ export function RepositoryControlOverviewPanel({
             ? {
                 content: (
                   <>
-                    Repository provisioned at {requestSubmittedAt}. Provider
-                    identity is visible in the register for separate onboarding.
+                    Repository created at {requestSubmittedAt}. Open its record to continue onboarding.
                   </>
                 ),
                 props: {

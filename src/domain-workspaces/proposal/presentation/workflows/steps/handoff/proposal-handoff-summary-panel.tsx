@@ -1,5 +1,6 @@
 import { TerasContentRegion, TerasDialogMetadata, TerasDocument, TerasFieldGrid, TerasFieldStack, TerasPanel, TerasPanelHeader, TerasReadoutField } from "@/teras";
 
+import { RepositoryReference } from "../../../../../operation-integrations/repository-reference.tsx";
 import type { ProposalRepositoryGateResolution } from "../../../../../operation-integrations/proposal-repository-request-projection.ts";
 import type { ProposalRepositoryFulfilment } from "../../../../../operation-integrations/use-proposal-repository-fulfilment.ts";
 import type { ProposalDecisionDraft, ProposalRouteSelectionDraft } from "../../../../work-model/proposal-disposition-model.ts";
@@ -22,6 +23,8 @@ export function ProposalHandoffSummaryPanel({
   routeSelectionDraft: ProposalRouteSelectionDraft;
   triageSummary: string;
 }) {
+  const facts = proposalHandoffSummaryFacts({ decisionDraft, receivedRecord, repositoryFulfilment, repositoryGateResolution, routeSelectionDraft });
+  const waitingForConfirmation = repositoryFulfilment?.status === "confirmation-pending" ? repositoryFulfilment : null;
   const decisionNotes = [
     { label: "Decision notes", text: decisionDraft.appliedAt ? decisionDraft.notes.trim() : "", empty: "No recorded decision notes available." },
     { label: "Route rationale", text: routeSelectionDraft.appliedAt ? routeSelectionDraft.rationale.trim() : "", empty: "No recorded route rationale available." },
@@ -48,7 +51,12 @@ export function ProposalHandoffSummaryPanel({
         <TerasFieldStack fill="middle" spacing="compact">
           <TerasDialogMetadata
             ariaLabel="Handoff summary facts"
-            items={proposalHandoffSummaryFacts({ decisionDraft, receivedRecord, repositoryFulfilment, repositoryGateResolution, routeSelectionDraft })}
+            items={facts.map(fact => {
+              if (fact.label !== "Source") return fact;
+              const verifiedRef = fact.detail === "Confirmation pending" && fact.value === waitingForConfirmation?.repositoryName
+                ? waitingForConfirmation.repositoryUrl : fact.value;
+              return verifiedRef?.startsWith("https://") ? { ...fact, value: <RepositoryReference reference={verifiedRef} /> } : fact;
+            })}
           />
           <TerasReadoutField
             label="Triage summary"

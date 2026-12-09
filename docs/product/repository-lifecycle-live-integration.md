@@ -52,24 +52,23 @@ reversal receipt selection remain on the server.
 ## Operator Flow
 
 1. Open an admitted or retired Repository record and choose `Manage Lifecycle`.
-2. Select one eligible action. Transfer additionally records source and target
-   owner acceptance and the target owner reference.
-3. Review current state, target impact, and mutation owner.
-4. Record a blocking-impact disposition only when one exists, provide the
-   approval note, and explicitly confirm the exact action. The action button
-   names the change. Editing the input or receiving changed owner state requires
-   confirmation again. Back retains input; closing an unsent draft asks whether
-   to discard it. Pending execution disables edits and exits. A failed
-   acknowledgement preserves the draft and original retry identity; discarding
-   local input does not cancel a request already received by OOS.
-5. The Console server re-reads OOS audit state. If no lifecycle audit exists,
-   only an exact successful OOS custody result may initialize the first action.
-6. OOS evaluates, applies, reads back, and returns a terminal result or an
-   explicit applying/failure result.
-7. The Console validates the complete request, decision, operation, provider
-   readback, receipt, and audit chain before displaying it.
-8. Repository History reads the OOS audit and preserves retained local setup
-   receipts as separately attributed evidence.
+2. Choose Archive or Unarchive under On GitHub. Review GitHub status separately
+   from the Workspace Registry status. Choose Retire or Restore under In this
+   workspace to open the exact Registry lifecycle review.
+3. Review the selected GitHub repository, the effect and known impact. Record
+   a response to blocking findings when present. Add the approval note and
+   confirm the reviewed facts. Back preserves input and closing an unsent
+   draft offers a choice to keep editing or discard it.
+4. The Console server re-reads OOS audit state. An exact successful custody
+   result can initialize the first eligible GitHub action.
+5. OOS evaluates, applies, and reads back the outcome. The Console validates
+   the repository identity and original command before displaying the result.
+6. For an interrupted response, choose `Check action status` to read the exact
+   original request. You can close and reopen Manage Lifecycle in Repository
+   Control to retrieve it. Retry is available if the verified owner result
+   permits it.
+7. Use Repository History to inspect original actions and receipts, including
+   prior custody transfers.
 
 Repository History also includes retained provisioning and existing-source
 linkage receipts bound to the repository's immutable provider identity. An

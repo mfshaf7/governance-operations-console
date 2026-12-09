@@ -1,10 +1,10 @@
 "use client";
-import { TerasActionButton, TerasActionRow, TerasFieldStack, TerasMetadataList, TerasPanel, TerasPanelHeader, TerasTechnicalDetails, TerasLoadingState, TerasContentTray } from "@/teras";
+import { TerasActionButton, TerasActionRow, TerasDialogMetadata, TerasFieldStack, TerasPanel, TerasPanelHeader, TerasTechnicalDetails, TerasLoadingState, TerasContentTray } from "@/teras";
 import type { SourceAuthorizationSelector } from "../live-runtime/source-authorization-contract.ts";
 import { useSourceAuthorization, type ActiveSourceSession } from "../live-runtime/use-source-authorization.ts";
 import { useEffect } from "react";
 
-export function SourceAuthorizationPanel({ subject, sourceStartDigest, decision = null, onIntentChange, onRecoverDecision, boundIntentRef = null, activeSession = null, preparationAllowed = true, onContinueApprovedScope, continuePending = false, verifyStart = false, rejectedIntent = null, closureSessionId = null, onAccessClosed }: {
+export function SourceAuthorizationPanel({ subject, sourceStartDigest, decision = null, onIntentChange, onRecoverDecision, boundIntentRef = null, activeSession = null, preparationAllowed = true, onContinueApprovedScope, continuePending = false, verifyStart = false, rejectedIntent = null, closureSessionId = null, onAccessClosed, metadataPresentation = "cards" }: {
   subject: SourceAuthorizationSelector; sourceStartDigest: string | null; decision?: Record<string, unknown> | null; onIntentChange: (intentId: string | null) => void;
   onRecoverDecision?: (decision: Record<string, unknown>) => void;
   boundIntentRef?: string | null;
@@ -14,6 +14,7 @@ export function SourceAuthorizationPanel({ subject, sourceStartDigest, decision 
   continuePending?: boolean; verifyStart?: boolean; rejectedIntent?: string | null;
   closureSessionId?: string | null;
   onAccessClosed?: () => void;
+  metadataPresentation?: "compact" | "cards";
 }) {
   const runtime = useSourceAuthorization(subject, sourceStartDigest, decision, boundIntentRef, activeSession, closureSessionId, verifyStart), preparation = runtime.preparation, scope = preparation?.source_intent;
   const approvedWork = preparation?.start_decision?.covered_work_item_ids;
@@ -32,8 +33,19 @@ export function SourceAuthorizationPanel({ subject, sourceStartDigest, decision 
   const renewOnStart = runtime.startEligibility === "renewal-required";
   const status = reviewRequired ? "Review access" : eligibilityUnavailable ? "Access check unavailable" : renewOnStart ? "Renewal needed" : runtime.error ? "Unavailable" : !runtime.ready ? "Loading" : state === "approved" ? preparation?.authorization.credential_receipt ? "Access active" : "Approval recorded" : states[state ?? ""] ?? "Not prepared";
   const waiting = continuePending ? "Continuing with approved access…" : runtime.pendingAction === "prepare" ? "Preparing access for review…" : runtime.pendingAction === "issue" ? "Approving repository access…" : runtime.pendingAction === "revoke" ? "Ending repository access…" : "Checking repository access…";
+  const accessFacts = scope ? [
+    { label: "Repository", value: scope.repository }, { label: "Branch", value: scope.branch },
+    ...(coveredCount ? [{ label: "Work covered", value: `${coveredCount} work item${coveredCount === 1 ? "" : "s"}` }] : []),
+    { label: "Purpose", value: scope.purpose === "trusted-owner-bootstrap" ? "Only the allowed files below" : "Work on the reviewed changes" },
+    ...(scope.subject.kind === "repository-bootstrap" ? [
+      { label: "Allowed files", value: scope.subject.allowed_paths.join(", ") },
+      { label: "GitHub workflow edits", value: scope.subject.workflow_write ? "Separately approved" : "Not requested" },
+    ] : []),
+    { label: "Reviewer", value: scope.human_reviewer_id }, { label: "Access expires", value: new Date(scope.expires_at).toLocaleString() },
+    { label: "Access status", value: status },
+  ] : null;
   return <TerasPanel spacing="normal" frame="padded" treatment="state" tone={runtime.error ? "danger" : "info"}>
-    <TerasPanelHeader busy={runtime.pending || continuePending} busyLabel={waiting} kicker="Permissions" title={closureSessionId ? "Confirm repository access ended" : runtime.previousAccess ? "Previous repository access" : subject.kind === "repository-bootstrap" ? "Review setup access" : "Repository access"} description={closureSessionId ? "Check that the Console’s permission to use this repository has ended." : runtime.previousAccess
+    <TerasPanelHeader busy={runtime.pending || continuePending} busyLabel={waiting} kicker="Permissions" title={closureSessionId ? "Confirm repository access ended" : runtime.previousAccess ? "Previous repository access" : subject.kind === "repository-bootstrap" ? "Temporary repository access" : "Repository access"} description={closureSessionId ? "Check that the Console’s permission to use this repository has ended." : runtime.previousAccess
       ? state === "revoked" ? "The previous access is closed. Prepare and approve replacement access for the current session." : "Close the previous access before preparing replacement access for the current session."
       : "Review which repository and branch the Console can use for this work, and when that permission expires."} statusLabel={status} />
     <TerasFieldStack spacing="normal">
@@ -51,17 +63,9 @@ export function SourceAuthorizationPanel({ subject, sourceStartDigest, decision 
       {renewOnStart && !reviewRequired ? <TerasContentTray role="status" title="Access will renew when you start"
         description="Your approval still applies to this work. Delivery will renew the temporary access when you start the session." /> : null}
       {runtime.pending && !scope ? <TerasLoadingState label={waiting} skeleton="details" /> : null}
-      {scope ? <TerasMetadataList items={[
-        { label: "Repository", value: scope.repository }, { label: "Branch", value: scope.branch },
-        ...(coveredCount ? [{ label: "Work covered", value: `${coveredCount} work item${coveredCount === 1 ? "" : "s"}` }] : []),
-        { label: "Purpose", value: scope.purpose === "trusted-owner-bootstrap" ? "Repository setup files only" : "Work on the reviewed changes" },
-        ...(scope.subject.kind === "repository-bootstrap" ? [
-          { label: "Allowed files", value: scope.subject.allowed_paths.join(", ") },
-          { label: "Workflow permission", value: scope.subject.workflow_write ? "Separately approved workflow write" : "Not requested" },
-        ] : []),
-        { label: "Reviewer", value: scope.human_reviewer_id }, { label: "Access expires", value: new Date(scope.expires_at).toLocaleString() },
-        { label: "Access status", value: status },
-      ]} /> : null}
+      {accessFacts ? metadataPresentation === "compact"
+        ? <TerasDialogMetadata ariaLabel="Repository access details" items={accessFacts} />
+        : <TerasDialogMetadata presentation="cards" items={accessFacts} /> : null}
       {scope ? <TerasTechnicalDetails items={[
         { label: "Fetched base", value: scope.fetched_base },
         { label: "Provider repository / installation", value: `${scope.repository_id} / ${scope.installation_id}` },

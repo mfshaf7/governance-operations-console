@@ -32,12 +32,6 @@
       "boundary": "console-local"
     },
     {
-      "id": "proposal-prototype-repository-resolution",
-      "category": "repository",
-      "expected": "prototype-entry",
-      "boundary": "console-local"
-    },
-    {
       "id": "proposal-delivery-no-repository",
       "category": "proposal",
       "expected": "delivery-intake",
@@ -46,12 +40,6 @@
     {
       "id": "proposal-delivery-existing-repository",
       "category": "proposal",
-      "expected": "delivery-intake",
-      "boundary": "console-local"
-    },
-    {
-      "id": "proposal-delivery-repository-resolution",
-      "category": "repository",
       "expected": "delivery-intake",
       "boundary": "console-local"
     },

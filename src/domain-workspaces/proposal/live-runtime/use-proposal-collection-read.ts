@@ -11,14 +11,14 @@ export function useProposalCollectionRead() {
   const sourceRef=useRef(source),inspectionSequence=useRef(0);sourceRef.current=source;
   const alive=useRef(false),flight=useRef<Promise<ProposalLiveSnapshot>|null>(null),lifetime=useRef<AbortController|null>(null);
   const generation=useRef(0);
-  const inspect=useCallback(async(id:string)=>{
+  const inspect=useCallback(async(id:string, force = false)=>{
     const token=++inspectionSequence.current,ticket=generation.current;
     const valid=()=>alive.current&&ticket===generation.current&&token===inspectionSequence.current;
     setInspection({id,state:"loading",error:null});
     try {
       const existing=sourceRef.current?.records.find(row=>row.projection.proposal_id===id);
       let record=existing;
-      if(!existing || existing.summaryOnly===true){
+      if(force || !existing || existing.summaryOnly===true){
         const response=await fetch(`/api/proposals/${encodeURIComponent(id)}`,{cache:"no-store",signal:AbortSignal.any([lifetime.current!.signal,AbortSignal.timeout(15000)])});
         if(!response.ok)throw Object.assign(new Error("The original Proposal request could not be read. Retry before confirming its repository."),{status:response.status});
         record=await response.json() as ProposalLiveRecord;
@@ -29,11 +29,13 @@ export function useProposalCollectionRead() {
         const selected=record;
         setDetails(rows=>({...rows,[id]:selected}));
         setInspection({id,state:"current",version:selected.projection.record_version,error:null});
+        return selected;
       }
     }catch(error){if(valid()){
       if([401,403].includes(Number((error as {status?:number}).status))){setDetails({});setSnapshot(null);}
       setInspection({id,state:"unavailable",error:error instanceof Error?error.message:"Original Proposal source unavailable."});
     }}
+    return null;
   },[]);
   const refresh=useCallback(async(afterMutation=false):Promise<ProposalLiveSnapshot>=>{
     if(flight.current){if(!afterMutation)return flight.current;await flight.current;}

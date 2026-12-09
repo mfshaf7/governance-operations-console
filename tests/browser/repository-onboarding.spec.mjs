@@ -46,7 +46,7 @@ async function setup(page,{active=false,registered=false,failSelection=false,inv
 }
 async function openFromRepository(page){
  await page.locator('button[title="Open REPOSITORY"]').click();
- const repo=page.getByRole('dialog',{name:'Repository Control',exact:true});
+ const repo=page.getByRole('dialog',{name:'Repositories',exact:true});
  await expect(repo.getByRole('row').filter({hasText:'synthetic-source'})).toBeVisible({timeout:60000});
  await repo.getByRole('button',{name:'Continue onboarding in Registry',exact:true}).click();
  const onboarding=page.getByRole('dialog',{name:'Repository onboarding',exact:true});
@@ -62,7 +62,7 @@ test('Repository Control opens Registry onboarding for the exact repository with
  const details=page.getByRole('dialog',{name:'Repository onboarding details',exact:true});
  await expect(details.getByText('synthetic-source',{exact:true})).toBeVisible();
  await expect(details.getByRole('textbox',{name:/provider.*id/i})).toHaveCount(0);
- await expect(details.getByRole('button',{name:'Review repository setup',exact:true})).toBeDisabled();
+ await expect(details.getByRole('button',{name:'Review repository setup',exact:true})).toHaveCount(0);
  await details.getByRole('button',{name:'Back to onboarding',exact:true}).click();
  await expect(onboarding.getByText('Not active',{exact:true})).toBeVisible();
  for(const width of [1280,1700]){
@@ -83,7 +83,7 @@ test('Registry offers Repository as the default onboarding type and explains Pro
  await expect(form.getByRole('textbox',{name:'Short name',exact:true})).toHaveCount(0);
  await form.getByRole('button',{name:'Continue repository onboarding',exact:true}).click();
  const onboarding=page.getByRole('dialog',{name:'Repository onboarding',exact:true});
- await onboarding.getByRole('button',{name:'Repository to onboard',exact:true}).click();
+ await onboarding.getByRole('button',{name:'Repository to register',exact:true}).click();
  await page.getByRole('option',{name:'synthetic-workspace/synthetic-source',exact:true}).click();
  await expect(onboarding.getByRole('button',{name:'Continue onboarding',exact:true})).toBeVisible();expect(writes).toEqual([]);
 });
@@ -112,7 +112,7 @@ test('current active inventory completes onboarding without presenting another a
  await page.getByRole('dialog',{name:'Workspace Registry',exact:true}).getByRole('button',{name:'Onboard workspace item',exact:true}).click();
  await page.getByRole('dialog',{name:'Workspace onboarding',exact:true}).getByRole('button',{name:'Continue repository onboarding',exact:true}).click();
  const onboarding=page.getByRole('dialog',{name:'Repository onboarding',exact:true});
- await onboarding.getByRole('button',{name:'Repository to onboard',exact:true}).click();
+ await onboarding.getByRole('button',{name:'Repository to register',exact:true}).click();
  await page.getByRole('option',{name:'synthetic-workspace/synthetic-source',exact:true}).click();
  await expect(onboarding.getByText('Onboarding complete',{exact:true})).toBeVisible();
  await expect(onboarding.getByRole('button',{name:'Continue onboarding',exact:true})).toHaveCount(0);
@@ -125,7 +125,7 @@ for(const posture of ['suspended','retired'])test(`existing ${posture} Registry 
  await page.getByRole('dialog',{name:'Workspace Registry',exact:true}).getByRole('button',{name:'Onboard workspace item',exact:true}).click();
  await page.getByRole('dialog',{name:'Workspace onboarding',exact:true}).getByRole('button',{name:'Continue repository onboarding',exact:true}).click();
  const onboarding=page.getByRole('dialog',{name:'Repository onboarding',exact:true});
- await onboarding.getByRole('button',{name:'Repository to onboard',exact:true}).click();
+ await onboarding.getByRole('button',{name:'Repository to register',exact:true}).click();
  await page.getByRole('option',{name:'synthetic-workspace/synthetic-source',exact:true}).click();
  await expect(onboarding.getByText(`Repository ${posture}`,{exact:true})).toBeVisible();
  await expect(onboarding.getByRole('button',{name:'Continue onboarding',exact:true})).toHaveCount(0);

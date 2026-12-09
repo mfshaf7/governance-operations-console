@@ -3,16 +3,8 @@ export type RepositoryProviderLookup = Readonly<{
   owner: string; name: string; canonical_url: string; visibility: "private" | "internal" | "public";
   provider_lifecycle_state: "active" | "archived"; observed_at: string;
 }>;
-export function repositoryCoordinatesFromUrl(value: string) {
-  let url: URL;
-  try { url = new URL(value.trim()); } catch { throw new Error("Enter a GitHub repository URL, such as https://github.com/organization/repository."); }
-  const parts = url.pathname.replace(/\/$/, "").split("/").filter(Boolean);
-  if (url.protocol !== "https:" || url.hostname !== "github.com" || url.port || url.username || url.password || url.search || url.hash || parts.length !== 2 ||
-      !parts.every(part => /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(part))) {
-    throw new Error("Use the GitHub repository root URL, without a branch, file, query or fragment.");
-  }
-  return {owner: parts[0], name: parts[1].replace(/\.git$/i, "")};
-}
+export { repositoryCoordinatesFromUrl } from "../../operation-contracts/repository-provider-reference.ts";
+
 export function assertRepositoryProviderLookup(value: unknown): RepositoryProviderLookup {
   if (!value || typeof value !== "object") throw new Error("Repository lookup is unavailable.");
   const row = value as Record<string, unknown>;

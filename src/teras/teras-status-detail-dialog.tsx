@@ -1,6 +1,8 @@
 "use client";
 
 import styles from "./teras-patterns.module.css";
+import { TerasActionRow } from "./teras-action";
+import { TerasTechnicalDetails } from "./teras-technical-details";
 import { TerasDialog } from "./teras-dialog";
 import { TerasMetadataList } from "./teras-metadata";
 import { TerasDialogMetadata } from "./teras-dialog-metadata";
@@ -36,7 +38,7 @@ export function TerasStatusDetailDialog({
       kicker={model.kicker}
       onClose={onClose}
       open={Boolean(activeStatus)}
-      title={activeStatus ? `${activeStatus.label} Status` : "Status"}
+      title={activeStatus ? activeStatus.detailTitle ?? `${activeStatus.label} Status` : "Status"}
     >
       {activeStatus && model.detailPresentation === "compact" && compactFacts?.length === facts?.length && compactFacts ? (
         <div data-teras-surface-status-modal={activeStatus.id}>
@@ -55,6 +57,8 @@ export function TerasStatusDetailDialog({
             : {})}
         />
       ) : null}
+      {activeStatus?.detailActions ? <TerasActionRow>{activeStatus.detailActions}</TerasActionRow> : null}
+      {activeStatus?.technicalFacts?.length ? <TerasTechnicalDetails items={activeStatus.technicalFacts} /> : null}
     </TerasDialog>
   );
 }

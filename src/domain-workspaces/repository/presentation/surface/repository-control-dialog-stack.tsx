@@ -2,7 +2,6 @@ import { TerasDraftCloseGuardDialog } from "@/teras";
 
 import { RepositoryAdmissionDialog } from "../dialogs/admission/repository-admission-dialog.tsx";
 import { RepositoryOwnerBootstrapDialog } from "../dialogs/admission/repository-owner-bootstrap-dialog.tsx";
-import { RepositoryCustodyDialog } from "../dialogs/custody/repository-custody-dialog.tsx";
 import { RepositoryLinkExistingDialog } from "../dialogs/custody/repository-link-existing-dialog.tsx";
 import { RepositoryDetailDialog } from "../dialogs/details/repository-detail-dialog.tsx";
 import { RepositoryGateResolutionDialog } from "../dialogs/gate-resolution/repository-gate-resolution-dialog.tsx";
@@ -23,12 +22,14 @@ export function RepositoryControlDialogStack({
       {controller.standaloneLink.open ? <RepositoryLinkExistingDialog enabled={controller.standaloneLink.enabled} executionAvailable={controller.standaloneLink.executionAvailable}
         preview={controller.standaloneLink.preview} previewLookup={controller.standaloneLink.previewLookup}
         onContinueOnboarding={controller.standaloneLink.continueOnboarding}
-        onFindByProvider={controller.standaloneLink.findByProvider}
+        onFindByProvider={controller.standaloneLink.findByProvider} onReadResult={controller.standaloneLink.readResult}
         results={controller.standaloneLink.results} onLink={controller.standaloneLink.link}
         onOpenRepository={controller.standaloneLink.openRepository} onClose={controller.standaloneLink.close} /> : null}
       {controller.verification.open ? <RepositoryOwnerBootstrapDialog ownerRepo={controller.verification.ownerRepo} custodyRequestId={controller.verification.custodyRequestId} operation="configure-verification" onClose={controller.verification.close} /> : null}
       <RepositoryRequestDialog
         onContinueOnboarding={controller.request.continueOnboarding}
+        outcomeUnconfirmed={controller.request.outcomeUnconfirmed}
+        onCheckCreationStatus={controller.request.checkCreationStatus}
         canSubmit={controller.request.canSubmit}
         historyPage={controller.request.historyPage}
         preview={controller.request.preview}
@@ -56,7 +57,7 @@ export function RepositoryControlDialogStack({
       <TerasDraftCloseGuardDialog
         description={controller.request.guardDescription}
         kicker="Unsaved changes"
-        leaveLabel="Discard Draft"
+        leaveLabel="Discard draft"
         onKeepEditing={controller.request.keepEditing}
         onLeave={controller.request.discard}
         open={controller.request.closeGuardOpen}
@@ -72,23 +73,14 @@ export function RepositoryControlDialogStack({
       />
       {controller.canonicalGate.open ? <RepositoryGateResolutionDialog
         onClose={controller.canonicalGate.close}
-        onRecordResolution={controller.gateResolution.onRecordResolution}
-        repository={null}
         canonical={{subjectRef:controller.canonicalGate.subjectRef, runtime:controller.repositoryRequests,
           onCreateRepository:controller.request.openForProposal, creationAvailable:controller.request.creationAvailable,
           onAttachRepository:controller.proposalGate.attach, attachmentAvailable:controller.proposalGate.attachmentAvailable,
           custodyCurrent:controller.proposalGate.custodyCurrent,custodyResults:controller.proposalGate.custodyResults,
-          onFindByProvider:controller.proposalGate.findByProvider, onReturnToHandoff:onReturnToProposalHandoff, historyPage:controller.proposalGate.historyPage}} /> : null}
-      <RepositoryGateResolutionDialog
-        key={
-          controller.gateResolution.repository?.id ??
-          "repository-gate-resolution"
-        }
-        onClose={controller.gateResolution.close}
-        onRecordResolution={controller.gateResolution.onRecordResolution}
-        repository={controller.gateResolution.repository}
-      />
+          onFindByProvider:controller.proposalGate.findByProvider, onReadAttachment:controller.proposalGate.readAttachment,
+          onReturnToHandoff:onReturnToProposalHandoff, onOpenOnboarding:controller.proposalGate.openOnboarding, historyPage:controller.proposalGate.historyPage}} /> : null}
       <RepositoryAdmissionDialog
+        catalogUnavailableReason={controller.admission.catalogUnavailableReason}
         registration={controller.admission.registration}
         onOpenRegistration={controller.admission.onOpenRegistration}
         onClose={controller.admission.close}
@@ -97,16 +89,9 @@ export function RepositoryControlDialogStack({
         onOpenLifecycle={controller.admission.onOpenLifecycle}
         repository={controller.admission.repository}
       />
-      <RepositoryCustodyDialog
-        error={controller.custody.error}
-        key={controller.custody.repository?.id ?? "repository-custody"}
-        onClose={controller.custody.close}
-        onLink={controller.custody.onLink}
-        pending={controller.custody.pending}
-        repository={controller.custody.repository}
-        result={controller.custody.result}
-      />
       <RepositoryHistoryDialog
+        key={controller.history.repository?.id ?? "repository-history"}
+        initialFocus={controller.history.initialFocus}
         historyPage={controller.history.page}
         providerRead={controller.history.providerRead}
         onRetry={controller.history.retry}
@@ -129,15 +114,21 @@ export function RepositoryControlDialogStack({
         executionAvailable={controller.lifecycle.executionAvailable}
         custodyResult={controller.lifecycle.custodyResult}
         error={controller.lifecycle.error}
-        initialAction={controller.lifecycle.initialAction}
         key={controller.lifecycle.repository?.id ?? "repository-lifecycle"}
         onClose={controller.lifecycle.close}
         onExecute={controller.lifecycle.onExecute}
         onOpenHistory={controller.lifecycle.onOpenHistory}
+        onOpenRegistryLifecycle={controller.lifecycle.onOpenRegistryLifecycle}
+        onReadOriginal={controller.lifecycle.onReadOriginal}
+        originalRequest={controller.lifecycle.originalRequest}
+        originalChecked={controller.lifecycle.originalChecked}
         pending={controller.lifecycle.pending}
+        providerRead={controller.lifecycle.providerRead}
+        readingState={controller.lifecycle.readingState}
         repository={controller.lifecycle.repository}
         result={controller.lifecycle.result}
         snapshot={controller.lifecycle.snapshot}
+        workspaceStateCurrent={controller.lifecycle.workspaceStateCurrent}
       />
     </>
   );

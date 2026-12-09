@@ -18,7 +18,7 @@ workspace review, source setup and activation.
 
 ## Operator Flow
 
-1. Choose `Create repository` from Repository Control. `Proposal requests` in
+1. Choose `Create repository` from **Repositories**. `Proposal requests` in
    the workspace header is the separate existing Proposal dependency workflow.
 2. Choose **Create under** when several GitHub accounts are connected; one
    eligible destination is automatic. Complete Repository details and Workspace
@@ -102,10 +102,10 @@ intent, obtains fresh readiness, completes only the approved mutable settings
 on the same immutable repository, and separately rereads provider truth. The
 old failed result and receipt remain intact. No second repository is created.
 
-For applying or retryable results, choose `Resume original request`. This uses
-the canonical original request and approval, not a reconstructed browser draft
-or a guessed approval note. The server verifies current operator and authority
-before resubmission. Do not change the identity to retry an unknown outcome.
+For an unconfirmed creation outcome, choose **Check creation status**. The
+Console reads the exact original request and shows its recorded result. Use
+**Resume original request** when that read returns a retryable result. The
+original request identity and approval are reused for a resume.
 
 Switching requests, closing or returning from an unsubmitted edited draft asks
 whether to keep editing or discard it. Merely reading an unchanged retained

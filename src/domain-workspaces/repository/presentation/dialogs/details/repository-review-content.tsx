@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import {
   TerasActionButton,
   TerasDetailGrid,
+  TerasDialogMetadata,
+  TerasContentRegion,
   TerasMetadataList,
   TerasPanel,
   TerasPanelHeader,
@@ -11,12 +13,13 @@ import {
   TerasTrayStack,
 } from "@/teras";
 
+import { repositoryWorkspaceName } from "../../../domain/repository-workspace-reference.ts";
 import type { RepositoryWorkspaceRecord } from "../../../read-model/repository-workspace-read-model.ts";
 import {
   repositoryRuntimeLaneStatusLabel,
   repositorySecurityBindingStatusLabel,
 } from "../../shared/repository-display-model.ts";
-import { repositoryPostureGroupStateLabel } from "../admission/repository-admission-view-model.ts";
+import { repositoryEvidenceRecordTitle, repositoryPostureGroupStateLabel } from "../admission/repository-admission-view-model.ts";
 
 // Both Review and Inspect retain their own action eligibility and owner routes.
 // This composition displays the same record without adding a status authority.
@@ -48,14 +51,14 @@ export function RepositoryReviewContent({ repository, actions, onOpenGroup }: {
                 {sourceUrl.replace("https://github.com/", "")} ↗
               </a>
             : "GitHub link unavailable" },
-          { label: "Workspace repository", value: repository.owner },
+          { label: "Workspace repository", value: repositoryWorkspaceName(repository.owner) ?? repository.owner },
         ]} />
       </TerasTrayStack>
     </TerasPanel>
     <TerasDetailGrid variant="balanced" scrollGutter>
       <TerasTrayStack spacing="loose" align="start">
         <TerasPanel frame="padded" fit="content" treatment="neutral">
-          <TerasPanelHeader kicker="Current status" title="Workspace and GitHub" />
+          <TerasPanelHeader kicker="Current status" title="Workspace and GitHub" description="See the workspace registration and the latest available GitHub status." />
           <TerasTrayStack spacing="normal" topOffset="section">
             <TerasMetadataList shape="list" items={[
               { label: "Workspace registration", value: registration, detail: registrationDetail,
@@ -66,37 +69,43 @@ export function RepositoryReviewContent({ repository, actions, onOpenGroup }: {
             {repository.blockers.length > 0 ? <TerasMetadataList shape="list" items={repository.blockers.map(blocker => ({
               label: blocker.label,
               value: blocker.severity === "blocked" ? "Blocked" : "Review needed",
-              detail: `${blocker.detail} Next: ${blocker.action} Responsible component: ${blocker.owner}.`,
+              detail: `${blocker.detail} Next: ${blocker.action}`,
               tone: blocker.severity === "blocked" ? "danger" : "warn",
             }))} /> : null}
           </TerasTrayStack>
         </TerasPanel>
       </TerasTrayStack>
       <TerasPanel frame="padded" fit="content" treatment="neutral">
-        <TerasPanelHeader kicker="Repository actions" title="Manage repository" />
+        <TerasPanelHeader kicker="Repository actions" title="Manage repository" description="Review the actions available for this repository." />
         <TerasTrayStack spacing="loose" topOffset="section">{actions}</TerasTrayStack>
       </TerasPanel>
     </TerasDetailGrid>
-    <TerasTechnicalDetails summary="Recorded evidence and technical details" items={[
+    <TerasTechnicalDetails summary="Recorded evidence and technical details" items={[]}>
+      <TerasContentRegion scroll>
+        <TerasDialogMetadata ariaLabel="Repository evidence" items={[
       ...repository.admissionPosture.map(group => ({
-        label: group.title,
-        value: <TerasStatusPill tone={group.tone}>{repositoryPostureGroupStateLabel(group)}</TerasStatusPill>,
-        actions: <TerasActionButton size="table-compact" emphasis="secondary"
-          aria-label={`Open ${group.title} posture details`} onClick={() => onOpenGroup(group.id)}>
+        label: repositoryEvidenceRecordTitle(group),
+        value: <>
+          <TerasStatusPill tone={group.tone}>{repositoryPostureGroupStateLabel(group)}</TerasStatusPill>
+          <TerasActionButton size="table-compact" emphasis="secondary"
+          aria-label={`Inspect ${repositoryEvidenceRecordTitle(group)}`} onClick={() => onOpenGroup(group.id)}>
           Inspect record
-        </TerasActionButton>,
-        detail: group.description,
+          </TerasActionButton>
+        </>,
       })),
       { label: "Repository type", value: repository.repoClass },
       { label: "Workspace lifecycle", value: repository.lifecycle },
       { label: "Runtime information", value: repositoryRuntimeLaneStatusLabel(repository.runtimeLane.status), detail: repository.runtimeLane.detail },
       { label: "Security information", value: repositorySecurityBindingStatusLabel(repository.securityBinding.status), detail: repository.securityBinding.detail },
-      { label: "Record reference", value: repository.id },
+      { label: "Workspace record ID", value: repository.id },
+      { label: "Workspace repository reference", value: repository.owner },
       { label: "Recorded GitHub URL", value: repository.githubUrl },
       { label: "Recorded validation", value: repository.lastValidation },
       { label: "Source", value: repository.routeSource },
-      ...repository.blockers.map(blocker => ({ label: `${blocker.label} source`, value: blocker.sourceRef })),
+      ...repository.blockers.map(blocker => ({ label: `${blocker.label} source`, value: blocker.sourceRef, detail: blocker.owner })),
     ]} />
+      </TerasContentRegion>
+    </TerasTechnicalDetails>
   </TerasTrayStack>;
 }
 

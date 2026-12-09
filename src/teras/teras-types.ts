@@ -28,10 +28,14 @@ export type TerasSurfaceStatusFact = {
 
 export type TerasSurfaceStatusItem = {
   detail: ReactNode;
+  detailTitle?: string;
+  detailActions?: ReactNode;
+  technicalFacts?: { label: string; value: ReactNode }[];
   facts: TerasSurfaceStatusFact[];
   id: string;
   label: ReactNode;
   stateLabel: ReactNode;
+  signalLabel?: string;
   tone: TerasTone;
 };
 

@@ -15,13 +15,15 @@ import {
 } from "../shared/repository-display-model.ts";
 
 export function RepositoryWorkspaceRegisterTable({
-  rowOffset=0,
+  rowOffset = 0,
+  readOnly = false,
   onInspectRepository,
   onSelectRepository,
   records,
   selectedRepositoryId,
 }: {
-  rowOffset?:number;
+  rowOffset?: number;
+  readOnly?: boolean;
   onInspectRepository: (record: RepositoryWorkspaceRecord) => void;
   onSelectRepository: (record: RepositoryWorkspaceRecord) => void;
   records: RepositoryWorkspaceRecord[];
@@ -75,6 +77,7 @@ export function RepositoryWorkspaceRegisterTable({
             event.stopPropagation();
             onInspectRepository(record);
           }}
+          disabled={readOnly}
           emphasis="secondary"
           size="table-compact"
         >

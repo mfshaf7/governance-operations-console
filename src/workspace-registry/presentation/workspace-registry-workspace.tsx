@@ -8,6 +8,7 @@ import type { ConsoleEntryIntent } from "../../console-architecture";
 import {
   TerasFullscreenSurfaceFrame,
   TerasActionButton,
+  TerasContentTray,
   TerasModalShell,
   TerasSurfaceNav,
   TerasSurfaceNavButton,
@@ -55,13 +56,20 @@ export function WorkspaceRegistryWorkspace({
   const [intakeProviderId, setIntakeProviderId] = useState<string | null>(null);
   const [promotionTarget, setPromotionTarget] =
     useState<WorkspaceRegistryTarget | null>(null);
+  const [activationRequest, setActivationRequest] = useState<{id: string; attempt: number} | null>(null);
+  const [activationCheck, setActivationCheck] = useState<{request: NonNullable<typeof activationRequest>; success: boolean} | null>(null);
   const reviewedPromotionCandidate = useRef<WorkspaceRegistryCandidate | null>(null);
   const [lifecycleRecord, setLifecycleRecord] =
     useState<WorkspaceRegistryRecord | null>(null);
+  const [lifecycleEntryAction, setLifecycleEntryAction] = useState<"retire" | "restore" | undefined>();
   const retainedSnapshot = useRef<WorkspaceRegistrySnapshot | null>(null);
   const refreshInFlight = useRef<{ key: string; promise: Promise<boolean> } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const appliedEntryIntentRef = useRef<string | null>(null);
+  const registryLifecycleAction = entryIntent?.requiredMoveRef === "workspace-registry.repository-retire" ? "retire"
+    : entryIntent?.requiredMoveRef === "workspace-registry.repository-restore" ? "restore" : null;
+  const registryLifecycleId = registryLifecycleAction ? entryIntent?.subjectRef : undefined;
+  const registryLifecycleQuery = registryLifecycleId?.startsWith("repo:") ? registryLifecycleId.slice(5) : null;
   const reconciliation = useMemo(() => {
     if (!continuity.projection || !runtime.snapshot) {
       return { error: null, snapshot: null };
@@ -119,6 +127,9 @@ export function WorkspaceRegistryWorkspace({
   useEffect(()=>setPageHistory([null]),[pageSize]);
   const instancePage = snapshot?.workflow_id === "workspace-registry-view" ? snapshot.instance_page : null;
   const selectionCurrent = !instancePage || instancePage.selection.scope === scope && instancePage.selection.query === query.trim().toLowerCase() && instancePage.after === after;
+  const registryLifecycleRecord = currentSnapshot?.records.find(record => record.kind === "repo" && record.id === registryLifecycleId);
+  const registryLifecyclePosture = registryLifecycleAction === "retire" ? "active" : "retired";
+  const registryLifecycleEntryKey = registryLifecycleAction && registryLifecycleId ? `${registryLifecycleId}:${registryLifecycleAction}` : null;
   const owners = useMemo(
     () => snapshot?.records.filter((record) => record.kind === "repo").length ?? 0,
     [snapshot],
@@ -141,6 +152,23 @@ export function WorkspaceRegistryWorkspace({
   }, [continuity.load, runtime.load, scope, query, after,pageSize]);
 
   useEffect(() => {
+    if (!activationRequest || view !== "eligible" || query !== activationRequest.id.slice(5) || after !== null) return;
+    let current = true;
+    void refresh().then(success => { if (current) setActivationCheck({request: activationRequest, success}); });
+    return () => { current = false; };
+  }, [activationRequest, view, query, after, refresh]);
+
+  const activationCurrent = activationRequest && activationCheck?.request === activationRequest;
+  const activationCandidate = activationCurrent && activationCheck.success && selectionCurrent && currentSnapshot?.eligible_promotions.find(candidate =>
+    candidate.target.kind === "repo" && candidate.target.record_id === activationRequest.id);
+  useEffect(() => {
+    if (!activationCandidate) return;
+    reviewedPromotionCandidate.current = activationCandidate;
+    setPromotionTarget(activationCandidate.target);
+    setActivationRequest(null);
+  }, [activationCandidate]);
+
+  useEffect(() => {
     if (intakeOpen || promotionTarget || lifecycleRecord) return;
     const initial = window.setTimeout(() => void refresh(), 250);
     const timer = window.setInterval(() => {
@@ -150,6 +178,22 @@ export function WorkspaceRegistryWorkspace({
     document.addEventListener("visibilitychange", visible);
     return () => { window.clearTimeout(initial); window.clearInterval(timer); document.removeEventListener("visibilitychange", visible); };
   }, [refresh, intakeOpen, promotionTarget, lifecycleRecord]);
+
+  useEffect(() => {
+    if (!registryLifecycleEntryKey || registryLifecycleQuery === null || appliedEntryIntentRef.current === registryLifecycleEntryKey) return;
+    setView("registry");
+    setQuery(registryLifecycleQuery);
+    setPageHistory([null]);
+  }, [registryLifecycleEntryKey, registryLifecycleQuery, setQuery, setView]);
+
+  useEffect(() => {
+    if (!registryLifecycleEntryKey || !registryLifecycleAction || !registryLifecycleRecord || refreshing || !selectionCurrent ||
+        view !== "registry" || query !== registryLifecycleQuery || after !== null || registryLifecycleRecord.posture !== registryLifecyclePosture ||
+        appliedEntryIntentRef.current === registryLifecycleEntryKey) return;
+    appliedEntryIntentRef.current = registryLifecycleEntryKey;
+    setLifecycleEntryAction(registryLifecycleAction);
+    setLifecycleRecord(registryLifecycleRecord);
+  }, [registryLifecycleEntryKey, registryLifecycleAction, registryLifecycleRecord, registryLifecycleQuery, registryLifecyclePosture, refreshing, selectionCurrent, view, query, after]);
 
   useEffect(() => {
     if (!entryIntent || !snapshot) return;
@@ -168,6 +212,15 @@ export function WorkspaceRegistryWorkspace({
     setView("registry");
     setLifecycleRecord(record);
   }, [entryIntent, snapshot]);
+
+  const registryLifecycleEntryError = registryLifecycleEntryKey && appliedEntryIntentRef.current !== registryLifecycleEntryKey && !refreshing
+    ? availabilityError ? "Refresh Workspace Registry to verify the requested record."
+      : registryLifecycleQuery === null ? "Return to Repositories and open this action from a registered repository."
+        : currentSnapshot && selectionCurrent && query === registryLifecycleQuery && view === "registry" && after === null
+          ? !registryLifecycleRecord ? "The requested repository could not be confirmed. Refresh or check the registration from Repositories."
+            : registryLifecycleRecord.posture !== registryLifecyclePosture ? "This action is no longer available for the current registration status. Review the repository in the register."
+              : null : null
+    : null;
 
   return (
     <>
@@ -194,11 +247,18 @@ export function WorkspaceRegistryWorkspace({
                 onClick={() => void refresh()}>{refreshing ? "Refreshing…" : "Refresh Registry"}</TerasActionButton>
               <TerasActionButton disabled={!snapshot || refreshing || (!fixtureMode && (!liveActionExecutable || retained))}
                 onClick={() => { setIntakeProviderId(null); setIntakeOpen(true); }}>Onboard workspace item</TerasActionButton>
+              {registryLifecycleEntryError ? <TerasContentTray kicker="Requested repository action" description={registryLifecycleEntryError} /> : null}
+              {activationRequest ? <TerasContentTray kicker="Repository activation"
+                description={!activationCurrent ? "Checking whether this exact repository can be activated."
+                  : activationCheck.success ? "This repository is no longer listed as eligible. Review its current registration before continuing."
+                    : "The current activation status could not be verified."}
+                actions={activationCurrent && !activationCheck.success ? <TerasActionButton emphasis="secondary"
+                  onClick={() => setActivationRequest({id: activationRequest.id, attempt: activationRequest.attempt + 1})}>Retry activation check</TerasActionButton> : undefined} /> : null}
               <TerasSurfaceNavButton
                 current={view === "registry"}
                 kicker="01"
                 meta={snapshot ? `${snapshot.records.length}${instancePage ? " loaded" : ""}` : "—"}
-                onClick={() => { setView("registry"); setPageHistory([null]); }}
+                onClick={() => { setActivationRequest(null); setView("registry"); setPageHistory([null]); }}
                 title="Registry"
                 tone="ok"
               />
@@ -206,7 +266,7 @@ export function WorkspaceRegistryWorkspace({
                 current={view === "eligible"}
                 kicker="02"
                 meta={snapshot ? `${snapshot.eligible_promotions.length}${instancePage ? " loaded" : ""}` : "—"}
-                onClick={() => { setView("eligible"); setPageHistory([null]); }}
+                onClick={() => { setActivationRequest(null); setView("eligible"); setPageHistory([null]); }}
                 title="Eligible"
                 tone="warn"
               />
@@ -254,17 +314,17 @@ export function WorkspaceRegistryWorkspace({
             actionsCurrent={liveActionExecutable && !retained && !refreshing && selectionCurrent}
             retained={retained}
             fixtureMode={fixtureMode}
-            onLifecycle={setLifecycleRecord}
+            onLifecycle={record => { setLifecycleEntryAction(undefined); setLifecycleRecord(record); }}
             onPromote={candidate => { reviewedPromotionCandidate.current = candidate; setPromotionTarget(candidate.target); }}
             onPromotionHistory={record => { reviewedPromotionCandidate.current = null; setPromotionTarget({ kind: record.kind, name: record.name, record_id: record.id }); }}
             onRetry={() => void refresh()}
             query={query}
-            onQueryChange={value => { setQuery(value); setPageHistory([null]); }}
+            onQueryChange={value => { setActivationRequest(null); setQuery(value); setPageHistory([null]); }}
             pageCurrent={selectionCurrent}
             pagePending={refreshing}
             canPreviousPage={pageHistory.length > 1}
-            onPreviousPage={() => setPageHistory(current => current.slice(0, -1))}
-            onNextPage={() => { if (instancePage?.next_after) setPageHistory(current => [...current, instancePage.next_after]); }}
+            onPreviousPage={() => { setActivationRequest(null); setPageHistory(current => current.slice(0, -1)); }}
+            onNextPage={() => { if (instancePage?.next_after) { setActivationRequest(null); setPageHistory(current => [...current, instancePage.next_after]); } }}
             snapshot={snapshot}
             view={view}
           />
@@ -272,6 +332,7 @@ export function WorkspaceRegistryWorkspace({
       </TerasModalShell>
       {intakeOpen && snapshot && (fixtureMode || (liveActionExecutable && !retained)) ? <WorkspaceRegistryIntakeDialog key={intakeProviderId ?? "new-onboarding"} snapshot={snapshot} fixtureMode={fixtureMode} initialProviderId={intakeProviderId}
         onActivateRepository={(name, route) => { setIntakeOpen(false); setView(route === "lifecycle" ? "registry" : "eligible"); setQuery(name); setPageHistory([null]); }}
+        onReviewRepositoryActivation={id => { setIntakeOpen(false); setView("eligible"); setQuery(id.slice(5)); setPageHistory([null]); setActivationRequest({id, attempt: 0}); }}
         onClose={() => { setIntakeOpen(false); void refresh(); }} /> : null}
       {promotionTarget ? (
         <WorkspaceRegistryPromotionWorkflow
@@ -290,9 +351,11 @@ export function WorkspaceRegistryWorkspace({
       {lifecycleRecord ? (
         <WorkspaceRegistryLifecycleWorkflow
           fixtureMode={fixtureMode}
+          initialAction={lifecycleEntryAction}
           onClose={() => {
             runtime.reset();
             setLifecycleRecord(null);
+            setLifecycleEntryAction(undefined);
           }}
           record={lifecycleRecord}
           onRefreshSource={refresh}

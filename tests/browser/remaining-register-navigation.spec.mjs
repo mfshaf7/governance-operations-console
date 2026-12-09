@@ -70,23 +70,49 @@ for(const width of [1280,1700]){
   await page.screenshot({path:test.info().outputPath('definitions-search.png')});expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);
  });
  test(`Repository requests page independently of the overview and retain search, status and retry at ${width}`,async({page})=>{
-  await page.setViewportSize({width,height:width===1280?800:1000});let unavailable=false;const queries=[];
+  await page.setViewportSize({width,height:width===1280?800:1000});let unavailableAt=null;let deniedAt=null;const queries=[];
   const requests=Array.from({length:61},(_,i)=>({proposalId:'idea-'+(1000+i),title:'Repository request '+i,recordRef:'openproject://work_packages/'+(1000+i),recordVersion:'version-'+i,sourceCurrent:true,gateState:i===60?'resolved':'pending',resolvedRepositoryRef:i===60?'repo:sample':null,resolution:null,recovery:null}));
   const h=await open(page,'REPOSITORY',async(route,{path,url})=>{
    if(path==='/api/proposals'){await route.fulfill({json:{mode:'live',status:'current',error:null,observedAt:new Date().toISOString(),records:[fixture.repo.gate]}});return true;}
    if(path==='/api/workspace-continuity'){await route.fulfill({json:fixture.repo.continuity});return true;}
    if(path==='/api/repositories/requests/register'){
-    if(unavailable){await route.fulfill({status:503,json:{error:'Synthetic request source unavailable'}});return true;}
     const selection={query:url.searchParams.get('q')??'',status:url.searchParams.get('status')??'attention'},offset=Number(url.searchParams.get('cursor')??0);queries.push({selection,offset});
+    if (offset === deniedAt) {
+      await route.fulfill({status:403,json:{error:'Synthetic request access denied'}});
+      return true;
+    }
+    if (offset === unavailableAt) {
+      await route.fulfill({status:503,json:{error:'Synthetic request source unavailable'}});
+      return true;
+    }
     const matched=requests.filter(r=>(selection.status==='all'||selection.status==='resolved'?selection.status==='all'||r.gateState==='resolved':r.gateState!=='resolved')&&(!selection.query||r.title.toLowerCase().includes(selection.query)));
     await route.fulfill({json:{mode:'live',status:'current',error:null,records:matched.slice(offset,offset+25),page:{selection,total:null,next_cursor:offset+25<matched.length?String(offset+25):null}}});return true;
    }return false;
   });
-  const w=page.getByRole('dialog',{name:'Repository Control',exact:true});await w.getByRole('radio',{name:/^Requests/}).click();const pager=w.getByRole('navigation',{name:'Repository requests pages',exact:true});
-  await expect(pager.getByRole('status')).toHaveText('Showing 1–25 · Page 1');await pager.getByRole('button',{name:'Next page',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 26–50 · Page 2');await w.getByRole('searchbox',{name:'Search repository requests',exact:true}).fill('request 59');await expect(pager.getByRole('status')).toHaveText('Showing 1–1 · Page 1');await w.getByRole('searchbox',{name:'Search repository requests',exact:true}).clear();await expect(pager.getByRole('status')).toHaveText('Showing 1–25 · Page 1');await w.locator('[data-repository-requests-surface] tbody tr').first().click();await pager.getByRole('button',{name:'Next page',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 26–50 · Page 2');await expect(w.getByRole('heading',{name:'Repository request 0',exact:true})).toBeVisible();await pager.getByRole('button',{name:'Previous',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 1–25 · Page 1');
-  await w.getByRole('button',{name:'Filter request status',exact:true}).click();await page.getByRole('option',{name:'Resolved history',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 1–1 · Page 1');await expect(w.locator('[data-repository-requests-surface] tbody')).toContainText('Repository request 60');
-  unavailable=true;await w.getByRole('button',{name:'Refresh requests',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Page unavailable');await expect(w.getByRole('alert')).toContainText('Synthetic request source unavailable');
-  unavailable=false;await w.getByRole('button',{name:'Refresh requests',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 1–1 · Page 1');await footerGeometry(pager);
+  const w=page.getByRole('dialog',{name:'Repositories',exact:true});await w.getByRole('radio',{name:/^Requests/}).click();const pager=w.getByRole('navigation',{name:'Repository requests pages',exact:true});
+  await expect(pager.getByRole('status')).toHaveText('Showing 1–25 · Page 1');await pager.getByRole('button',{name:'Next',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 26–50 · Page 2');await w.getByRole('searchbox',{name:'Search repository requests',exact:true}).fill('request 59');await expect(pager.getByRole('status')).toHaveText('Showing 1–1 · Page 1');await w.getByRole('searchbox',{name:'Search repository requests',exact:true}).clear();await expect(pager.getByRole('status')).toHaveText('Showing 1–25 · Page 1');await w.locator('[data-repository-requests-surface] tbody tr').first().click();await pager.getByRole('button',{name:'Next',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 26–50 · Page 2');await expect(w.getByRole('heading',{name:'Repository request 0',exact:true})).toBeVisible();await pager.getByRole('button',{name:'Previous',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 1–25 · Page 1');
+  await w.getByRole('button',{name:'Filter request status',exact:true}).click();await page.getByRole('option',{name:'Resolved requests',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 1–1 · Page 1');await expect(w.locator('[data-repository-requests-surface] tbody')).toContainText('Repository request 60');
+  await w.getByRole('button',{name:'Filter request status',exact:true}).click();
+  await page.getByRole('option',{name:'Needs attention',exact:true}).click();
+  await expect(pager.getByRole('status')).toHaveText('Showing 1–25 · Page 1');
+  const table = w.getByRole('table',{name:'Repository requests',exact:true});
+  await expect(table.getByRole('columnheader')).toHaveText(['No.','Proposal ID','Request','Status','Action']);
+  await expect(table.locator('tbody tr').first()).toContainText('#1000');
+  unavailableAt = 25;
+  await pager.getByRole('button',{name:'Next',exact:true}).click();
+  await expect(pager.getByRole('alert')).toContainText('Synthetic request source unavailable');
+  await expect(table.locator('tbody tr')).toHaveCount(25);
+  await expect(table.locator('tbody tr').first()).toContainText('Read-only');
+  unavailableAt = null;
+  await pager.getByRole('button',{name:'Retry',exact:true}).click();
+  await expect(pager.getByRole('status')).toHaveText('Showing 26–50 · Page 2');
+  await expect(table.locator('tbody tr').first().getByRole('cell').first()).toHaveText('26');
+  await footerGeometry(pager);
+  deniedAt = 50;
+  await pager.getByRole('button',{name:'Next',exact:true}).click();
+  await expect(pager.getByRole('alert')).toContainText('Synthetic request access denied');
+  await expect(table).toHaveCount(0);
+  await expect(w.getByRole('heading',{name:'Repository request 25',exact:true})).toHaveCount(0);
   expect(queries.some(q=>q.offset===25)).toBe(true);expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);
  });
 }

@@ -1,4 +1,4 @@
-import type { TerasMetadataItem } from "@/teras";
+import type { TerasDialogMetadataFact } from "@/teras";
 import type { RepositoryWorkspaceRecord } from "../../../read-model/repository-workspace-read-model.ts";
 
 export function repositoryBlockerSeverityLabel(
@@ -10,7 +10,7 @@ export function repositoryBlockerSeverityLabel(
 export function repositoryBlockerDetail(
   blocker: RepositoryWorkspaceRecord["blockers"][number],
 ) {
-  return `${blocker.detail} Required fix: ${blocker.action} Responsible component: ${blocker.owner}.`;
+  return `${blocker.detail} Next: ${blocker.action}`;
 }
 
 export function repositoryPostureGroupStateLabel(
@@ -72,16 +72,19 @@ export function repositoryPostureItemStateLabel(
   }
 }
 
+export function repositoryEvidenceRecordTitle(group: RepositoryWorkspaceRecord["admissionPosture"][number]) {
+  return group.id === "admission" ? "Workspace registration" : group.id === "provider-state" ? "GitHub status" : group.title;
+}
+
 export function repositoryAdmissionPostureDialogProjection(
   group: RepositoryWorkspaceRecord["admissionPosture"][number] | null,
 ) {
   const setup = group?.id === "provisioning";
   const registration = group?.id === "admission";
   const provider = group?.id === "provider-state";
+  const title = group ? repositoryEvidenceRecordTitle(group) : "Record details";
   return {
-    closeLabel: group
-      ? `Close ${group.title} posture details`
-      : "Close posture details",
+    closeLabel: `Close ${title.toLowerCase()}`,
     description: setup
       ? "What was recorded when the repository was created or linked."
       : registration
@@ -90,8 +93,8 @@ export function repositoryAdmissionPostureDialogProjection(
           ? "The latest available GitHub check, with earlier observations kept separate."
           : "The recorded checks for this repository.",
     kicker: "Repository record",
-    title: registration ? "Workspace registration" : provider ? "GitHub status" : group?.title ?? "Record details",
-    facts: group?.items.flatMap((item): TerasMetadataItem[] => {
+    title,
+    facts: group?.items.flatMap((item): TerasDialogMetadataFact[] => {
       if (registration && item.label === "Authority revision") return [];
       let label = item.label;
       let value = item.statusLabel ?? repositoryPostureItemStateLabel(item.state);
@@ -102,7 +105,7 @@ export function repositoryAdmissionPostureDialogProjection(
           value = item.value ? "Recorded" : "Not recorded";
           detail = "The original GitHub repository ID is kept in technical details.";
         } else if (item.label === "Settings at that time") {
-          label = "Setup checks";
+          label = "Checks at the time";
           value = item.value === "verified" ? "Verified at setup" : value;
         } else if (item.label === "Original receipt") {
           label = "Setup confirmation";
@@ -111,7 +114,7 @@ export function repositoryAdmissionPostureDialogProjection(
         }
       } else if (registration) {
         if (item.label === "Workspace inventory") {
-          label = "Workspace registration";
+          label = "Registration status";
           value = ({ active: "Registered", retired: "Retired", suspended: "Suspended", unavailable: "Not verified" } as Record<string, string>)[item.value] ?? "Needs review";
           detail = item.value === "active" ? "This repository is included in the managed workspace."
             : item.value === "retired" ? "Its workspace record is retired. This does not indicate whether GitHub is archived."
@@ -122,7 +125,7 @@ export function repositoryAdmissionPostureDialogProjection(
           value = item.state === "ready" ? "Available" : value;
           detail = "Review whether this repository should join the managed workspace.";
         } else if (item.label === "Active inventory") {
-          label = "Workspace registration";
+          label = "Registration status";
           detail = "This setup record does not prove that workspace registration is complete.";
         }
       } else if (provider) {
@@ -134,7 +137,7 @@ export function repositoryAdmissionPostureDialogProjection(
             : value === "Unavailable" ? "GitHub status could not be confirmed. Earlier observations remain separate."
             : "No current GitHub check is available here. Open History to check it.";
         } else if (item.label === "Earlier lookup") {
-          label = "Previous observation";
+          label = "Previous GitHub status";
           value = item.value;
           detail = "An earlier observation is retained for reference. It does not confirm the current state.";
         } else if (item.label === "Checked at") {
@@ -143,9 +146,9 @@ export function repositoryAdmissionPostureDialogProjection(
           detail = "Time of the GitHub response, shown in your browser’s local time. Exact time is in technical details.";
         }
       }
-      return [{ label, value, detail, tone: item.tone }];
+      return [{ label, value, detail }];
     }) ?? [],
-    scope: setup ? "This is setup evidence, not a current GitHub health check. Open History for a fresh check."
+    scope: setup ? "These checks were recorded at setup. For a current GitHub check, open History."
       : registration ? "Workspace registration is separate from GitHub availability, deployment readiness and Security approval."
       : provider ? "A GitHub lookup does not change workspace registration or authorize repository changes." : null,
     technicalFacts: group ? [

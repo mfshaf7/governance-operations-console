@@ -4,7 +4,7 @@ import {repositoryUiFixture} from '../support/repository-ui-fixture.mjs';
 import {providerLookupFor,lifecycleAuditFor} from '../support/repository-history-fixture.mjs';
 import {projectRepositoryProvisioningResults} from '../../src/domain-workspaces/repository/live-runtime/repository-custody-live-projection.ts';
 import {repositoryProviderObservation,projectRepositoryProviderObservations} from '../../src/domain-workspaces/repository/live-runtime/repository-provider-observation.ts';
-import {repositoryHistoryReceiptFacts,repositoryHistoryTimelineRows} from '../../src/domain-workspaces/repository/presentation/dialogs/history/repository-history-view-model.ts';
+import {repositoryHistoryTimelineRows} from '../../src/domain-workspaces/repository/presentation/dialogs/history/repository-history-view-model.ts';
 import {repositoryPostureGroupStateLabel} from '../../src/domain-workspaces/repository/presentation/dialogs/admission/repository-admission-view-model.ts';
 async function fixture(){const {result}=await repositoryUiFixture();return {result,record:projectRepositoryProvisioningResults([],{result})[0]};}
 
@@ -43,14 +43,14 @@ test('a valid response for another immutable provider identity cannot describe t
  const observation=repositoryProviderObservation(record,{audit,mode:'live',status:'current',observedAt:'2026-06-21T10:00:00Z',error:null},undefined,false,{readback,loading:false,error:null});
  assert.equal(observation.current,false);assert.equal(observation.retained,null);assert.equal(observation.audit,null);assert.equal(observation.label,'Unavailable');
 });
-test('history selects the latest receipt per kind by completion time and deduplicates only identical receipts',async()=>{
+test('history preserves exact receipts in completion order and deduplicates only identical receipts',async()=>{
  const {result}=await fixture();const older=structuredClone(result);
  older.receipt.completed_at='2026-06-20T08:00:00Z';older.receipt_ref.digest=`sha256:${'c'.repeat(64)}`;
  for(const receipts of [[result,older,result],[older,result]]){
   const rows=repositoryHistoryTimelineRows([],null,receipts);assert.equal(rows.length,2);assert.equal(rows[0].timestamp,older.receipt.completed_at);
-  const facts=repositoryHistoryReceiptFacts([],null,receipts,false);
-  assert.match(facts.find(item=>item.label==='Provisioning').value,new RegExp(result.receipt.completed_at));
-  assert.ok(facts.every(item=>!item.label.startsWith('Local')));
+  assert.equal(rows[1].timestamp, result.receipt.completed_at);
+  assert.equal(rows[1].reference, result.receipt_ref.uri);
+  assert.equal(rows[0].digest, older.receipt_ref.digest);
  }
 });
 test('history chronology compares instants across time zones and retains distinct simultaneous receipts',async()=>{
@@ -60,6 +60,5 @@ test('history chronology compares instants across time zones and retains distinc
  c.receipt.completed_at=b.receipt.completed_at;c.receipt_ref.digest=`sha256:${'e'.repeat(64)}`;
  const rows=repositoryHistoryTimelineRows([],null,[b,c,a]);
  assert.equal(rows.length,3);assert.equal(rows[0].timestamp,a.receipt.completed_at);
- const facts=repositoryHistoryReceiptFacts([],null,[b,a],false);
- assert.ok(facts.find(item=>item.label==='Provisioning').value.endsWith(b.receipt.completed_at));
+ assert.deepEqual(rows.slice(1).map(row => row.digest), [b.receipt_ref.digest, c.receipt_ref.digest]);
 });

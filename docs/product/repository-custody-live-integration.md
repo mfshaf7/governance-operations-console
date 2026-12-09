@@ -58,13 +58,14 @@ identities, and polls only while visible. Reloading the browser does not erase
 retained successful custody or provisioning records. Missing or malformed
 owner truth leaves the source offline without fixture fallback.
 
-1. In Repository Control's **Repositories** view, choose **Link existing
+1. In the **Repositories** workspace, choose **Link existing
    repository** under **Add a repository**. This also works with an empty
    register and does not need a Proposal request or repository-creation access.
    Enter the GitHub root URL and choose **Check repository**. The existing
    configured GitHub connection supplies the immutable ID, canonical account,
-   name and visibility. A selected unlinked record can also use its existing
-   **Link Existing Repository** action.
+   name and visibility. Editing the URL clears the verified identity. If GitHub
+   reports the repository is archived, unarchive it in GitHub and check again.
+   Repository details are available separately for inspection.
 2. Review Repository use and Workspace repository, then record the
    approval note.
 3. The Console server creates one canonical, digest-bound `link-existing`
@@ -74,7 +75,9 @@ owner truth leaves the source offline without fixture fallback.
 5. The Console validates request, execution, decision, provider identity,
    credential binding, readback, receipt, and downstream-handoff references
    before projecting the result.
-6. A retryable provider failure reuses the same request identity. A corrected
+6. If the link outcome is unconfirmed, choose **Check link status**. The
+   Console reads the exact original request. If the owner records a retryable
+   failure, **Retry link** reuses the original request identity. A corrected
    non-retryable request receives a new request identity.
 7. Success reports custody as linked. Workspace Intake, active inventory,
    Delivery Catalog, product admission, and provisioning remain separate
@@ -101,6 +104,21 @@ not configured. The form explains that condition and keeps submission disabled;
 it never substitutes provisioning authority or treats lookup success as a link.
 Both custody credential-binding reference variables above must be supplied by
 the approved Platform composition before real linking is operational.
+
+## Confirm a repository for a Proposal
+
+Open the original request in **Repositories → Requests** after creating
+or attaching a repository for it. For an attachment, the verifying operator
+can start from the original private approval note and edit it before
+confirmation. An older request without a retained note needs a new
+confirmation note. The original note is never returned by register or history.
+
+Choose **Check repository readiness** to see whether the recorded repository
+meets the currently selected route. If onboarding is required, open the
+linked repository in **Workspace Registry**, complete its onboarding, then
+return to the same Repository Control request and check again. The owner
+verifies the current Proposal version, custody and route at confirmation. After
+the confirmation is recorded, continue from the original Proposal Handoff.
 
 ## Failure Behavior
 

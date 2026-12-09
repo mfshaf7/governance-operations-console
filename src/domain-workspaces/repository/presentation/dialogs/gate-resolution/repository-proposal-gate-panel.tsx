@@ -4,15 +4,18 @@ import { RepositoryRequestAttachment } from "./repository-request-attachment.tsx
 import {RepositoryPageControls, type RepositoryPageControl} from "../../shared/repository-page-controls.tsx";
 import { repositoryCreationForProposal, repositoryFulfilmentForProposal, repositoryAttachmentProposalId } from "../../../../operation-integrations/proposal-repository-custody.ts";
 import { useEffect, useState } from "react";
-import { TerasActionButton, TerasActionRow, TerasContentTray, TerasFieldStack, TerasLoadingState, TerasMetadataList, TerasNoteField, TerasPanel, TerasPanelHeader, TerasSelectField, TerasSegmentedControl, TerasTechnicalDetails, TerasTrayStack } from "@/teras";
+import { RepositoryReference } from "../../../../operation-integrations/repository-reference.tsx";
+import { TerasActionButton, TerasActionRow, TerasContentTray, TerasDialogMetadata, TerasFieldStack, TerasLoadingState, TerasNoteField, TerasReadoutField, TerasPanel, TerasPanelHeader, TerasSelectField, TerasSegmentedControl, TerasTechnicalDetails, TerasTrayStack } from "@/teras";
 import type { useProposalRepositoryGateRuntime } from "../../../../operation-integrations/use-proposal-repository-gate-runtime.ts";
 import { repositoryRequestState, repositoryRequestStateLabel } from "../../../../operation-integrations/proposal-repository-live-projection.ts";
 import type { RepositoryCustodyWorkflowResult, RepositoryCustodyLinkIntent } from "../../../live-runtime/repository-custody-live-types.ts";
 
-export function RepositoryProposalGatePanel({ subjectRef, custodyResults, custodyCurrent, onDirtyChange, runtime, onCreateRepository, creationAvailable = false, onAttachRepository, attachmentAvailable = false, onBusyChange, onFindByProvider, onReturnToHandoff, historyPage }: {
+export function RepositoryProposalGatePanel({ subjectRef, custodyResults, custodyCurrent, onDirtyChange, runtime, onCreateRepository, creationAvailable = false, onAttachRepository, attachmentAvailable = false, onBusyChange, onFindByProvider, onReadAttachment, onReturnToHandoff, onOpenOnboarding, historyPage }: {
   onFindByProvider?: (providerId: string) => Promise<RepositoryCustodyWorkflowResult[]>;
+  onReadAttachment?: (intent: { repositoryId: string; requestId: string }) => Promise<RepositoryCustodyWorkflowResult>;
   historyPage?: RepositoryPageControl;
   onReturnToHandoff?: (proposalId: string) => void;
+  onOpenOnboarding?: (providerId: string) => void;
   onCreateRepository?: (proposalId: string) => void; creationAvailable?: boolean;
   onAttachRepository?: (intent: RepositoryCustodyLinkIntent) => Promise<RepositoryCustodyWorkflowResult>; attachmentAvailable?: boolean;
   onBusyChange?: (busy: boolean) => void;
@@ -23,12 +26,15 @@ export function RepositoryProposalGatePanel({ subjectRef, custodyResults, custod
   const [method,setMethod] = useState<"create" | "attach">("create");
   const [attachmentDirty,setAttachmentDirty] = useState(false);
   const [attachmentBusy,setAttachmentBusy] = useState(false);
-  useEffect(()=>{onBusyChange?.(attachmentBusy);},[attachmentBusy,onBusyChange]);
+  const [checkingReadiness, setCheckingReadiness] = useState(false);
+  const [readiness, setReadiness] = useState<{ key: string; ready: boolean; error?: string; requiresOnboarding?: boolean }>();
+  const [savedNote, setSavedNote] = useState<{ key: string; note?: string; unavailable?: boolean }>();
+  useEffect(()=>{onBusyChange?.(attachmentBusy || checkingReadiness);},[attachmentBusy,checkingReadiness,onBusyChange]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [drafts, setDrafts] = useState<Record<string, { custodyId: string; notes: string }>>({});
+  const [drafts, setDrafts] = useState<Record<string, { custodyId: string; notes: string | null }>>({});
   const dirty = attachmentDirty || Object.entries(drafts).some(([id, draft]) => {
     const request = runtime.requests.find(request => request.proposalId === id);
-    return Boolean((draft.custodyId || draft.notes.trim()) && (!request || repositoryRequestState(request) !== "resolved"));
+    return Boolean((draft.custodyId || draft.notes?.trim()) && (!request || repositoryRequestState(request) !== "resolved"));
   });
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   const target = subjectRef ?? selectedId;
@@ -39,55 +45,122 @@ export function RepositoryProposalGatePanel({ subjectRef, custodyResults, custod
   const requestId=request?.proposalId;
   const inspectId=subjectRef??requestId;
   useEffect(()=>{if(inspectId)void runtime.inspect(inspectId);},[inspectId,runtime.observedAt,runtime.inspect]);
-  const inspection=runtime.inspection?.id===requestId?runtime.inspection:null;
+  const inspection = runtime.inspection?.id === inspectId ? runtime.inspection : null;
+  const loadingOriginal = Boolean(inspectId && (!inspection || inspection.state === "loading"));
   const inspected=Boolean(requestId&&inspection?.state==="current"&&inspection.version===request?.recordVersion);
   const resolved = Boolean(request && repositoryRequestState(request) === "resolved");
+  const unconfirmed = Boolean(inspectId && runtime.unconfirmed?.proposalId === inspectId && !resolved);
   const repositoryRef = request?.resolution?.resolved_repo_ref ?? request?.resolvedRepositoryRef;
   const current = Boolean(request?.sourceCurrent&&inspected);
-  const draft = request ? drafts[request.proposalId] ?? { custodyId: "", notes: "" } : { custodyId: "", notes: "" };
-  const notes = recovery?.notes ?? draft.notes;
+  const draft = request ? drafts[request.proposalId] ?? { custodyId: "", notes: null } : { custodyId: "", notes: null };
   const options = [...new Map(custodyResults.filter(result => result.status === "succeeded" && result.receipt_ref && result.provider_readback &&
       request && repositoryFulfilmentForProposal(result, request.proposalId))
     .map(result => [result.request.request_id, result])).values()];
   const custodyId = recovery?.custody_request_id ?? (draft.custodyId || (options.length === 1 ? options[0].request.request_id : ""));
   const custody = options.find(result => result.request.request_id === custodyId);
+  const providerId = custody?.provider_readback?.repository_identity.provider_repository_id;
+  const attachedId = custody?.request.action === "link-existing" && current && !resolved && !recovery ? custodyId : null;
+  const attachmentKey = attachedId && requestId && providerId ? JSON.stringify([attachedId, requestId, providerId]) : null;
+  const loadedNote = savedNote?.key === attachmentKey ? savedNote : undefined;
+  const notes = recovery?.notes ?? draft.notes ?? loadedNote?.note ?? "";
+  useEffect(() => {
+    if (!attachedId || !requestId || !providerId || !attachmentKey) return;
+    const controller = new AbortController();
+    const query = new URLSearchParams({ proposal_id: requestId, provider_repository_id: providerId });
+    void fetch(`/api/repositories/custody/requests/${encodeURIComponent(attachedId)}/attachment-note?${query}`, {
+      cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+    }).then(async response => {
+      if (!response.ok) throw new Error("Note unavailable.");
+      const value = await response.json();
+      if (typeof value.note !== "string") throw new Error("Note unavailable.");
+      if (!controller.signal.aborted) setSavedNote({ key: attachmentKey, note: value.note });
+    }).catch(() => {
+      if (!controller.signal.aborted) setSavedNote({ key: attachmentKey, unavailable: true });
+    });
+    return () => controller.abort();
+  }, [attachedId, requestId, providerId, attachmentKey]);
   const needsSelection = options.length > 1 || Boolean(draft.custodyId && !custody);
   const creation = request ? custodyResults.filter(result => repositoryCreationForProposal(result, request.proposalId))
     .sort((a, b) => a.request.requested_at.localeCompare(b.request.requested_at)).at(-1) : undefined;
-  const readyToConfirm = Boolean(recovery || options.length);
+  const hasRepositoryResult = Boolean(recovery || options.length);
+  const selectedReceipt = custody?.receipt_ref;
+  const readinessKey = request && selectedReceipt ? JSON.stringify([request.proposalId, request.recordVersion, custodyId, selectedReceipt]) : null;
+  const currentReadiness = readiness?.key === readinessKey ? readiness : undefined;
+  const ready = Boolean(currentReadiness?.ready);
   const creationStatus = creation?.status === "applying" ? "Creation in progress" : creation ? "Creation needs attention" : "Needs repository";
   const canSubmit = Boolean(request && !resolved && current && custodyCurrent &&
-    !runtime.pending && notes.trim() && (recovery || custody?.receipt_ref));
+    !runtime.pending && !unconfirmed && !runtime.checking && !checkingReadiness && notes.trim() && notes.length <= 1000 &&
+    (recovery || (selectedReceipt && ready)));
+  async function checkReadiness() {
+    if (!request || !selectedReceipt || !readinessKey || !current || !custodyCurrent || checkingReadiness) return;
+    setCheckingReadiness(true);
+    setReadiness(undefined);
+    try {
+      const response = await fetch(`/api/proposals/${encodeURIComponent(request.proposalId)}/repository-readiness`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(30000),
+        body: JSON.stringify({ proposalId: request.proposalId, recordRef: request.recordRef, recordVersion: request.recordVersion,
+          custodyRequestId: custodyId, custodyReceiptRef: selectedReceipt }),
+      });
+      const result = await response.json();
+      if (!response.ok || result.ready !== true) {
+        setReadiness({ key: readinessKey, ready: false,
+          error: typeof result.error === "string" ? result.error : "Repository readiness could not be verified.",
+          requiresOnboarding: response.status === 409 && result.code === "proposal_repository_onboarding_required" });
+        return;
+      }
+      setReadiness({ key: readinessKey, ready: true });
+    } catch {
+      setReadiness({ key: readinessKey, ready: false, error: "The readiness check did not return a verified result. Check again to continue." });
+    } finally {
+      setCheckingReadiness(false);
+    }
+  }
   function update(patch: Partial<typeof draft>) {
     if (request) setDrafts(current => ({ ...current, [request.proposalId]: { ...draft, ...patch } }));
   }
   return <TerasPanel frame="padded" treatment="rail" fit="content" tone={resolved ? "ok" : "warn"}>
-    <TerasPanelHeader kicker="From Proposal" title={request?.title ?? "Request unavailable"}
+    <TerasPanelHeader kicker="From Proposal" title={request?.title ?? (loadingOriginal ? "Repository request" : "Request unavailable")}
       description={resolved ? request?.resolution ? "The repository requirement has been confirmed." : !inspected ? "The current Proposal records this repository requirement as resolved. Reading its original confirmation evidence." : "The current Proposal records this repository requirement as resolved. Its original confirmation receipt is not available in this view." : recovery ?
         "Finish the interrupted confirmation using its original receipt and notes." :
-        readyToConfirm ? "Review the repository associated with this request, then confirm it." :
+        hasRepositoryResult ? "Check whether this repository can be used for the Proposal, then confirm it." :
         "Create a repository, or attach one already created to fulfil this request."}
-      statusLabel={runtime.pending ? "Recording" : !current ? runtime.status === "loading" ? "Loading" : "Read-only" : request ? resolved ? repositoryRequestStateLabel(request) : readyToConfirm ? "Ready to confirm" : custodyCurrent ? creationStatus : "Results unavailable" : "Unavailable"}
+      statusLabel={runtime.pending ? "Recording" : loadingOriginal ? "Loading" : unconfirmed ? "Confirmation unconfirmed" : !current ? "Read-only" : request ? resolved ? repositoryRequestStateLabel(request) : ready ? "Ready to confirm" : hasRepositoryResult ? "Repository verified" : custodyCurrent ? creationStatus : "Results unavailable" : "Unavailable"}
       statusTone={resolved ? "ok" : "warn"} />
     <TerasTrayStack spacing="loose" topOffset="section">
       <RepositoryPageControls page={historyPage} label="requests" />
-      {runtime.error ? <p role="alert">{runtime.error}</p> : null}
-      {inspection?.state==="loading" ? <TerasLoadingState inline label="Reading original request…" /> : null}
-      {inspection?.error ? <TerasContentTray kicker="Original request unavailable" description={inspection.error} /> : null}
-      {!current ? <><p role="status">{request ? "This retained request is read-only. Refresh its source before confirming." :
-        target ? "The requested Proposal requirement is not available. Refresh its source or return to Requests." :
-        "No current repository request is available."}</p>
-        <TerasActionButton emphasis="secondary" onClick={() => { if(requestId)void runtime.inspect(requestId);else void runtime.refresh(); }}>Refresh request</TerasActionButton></> : null}
+      {loadingOriginal ? <TerasLoadingState inline label="Loading request details…" /> : null}
+      {!loadingOriginal && !current ? <TerasContentTray
+        title={inspection?.error ? "Request details could not be loaded" : "Request unavailable"}
+        description={inspection?.error ?? "The current Proposal requirement could not be confirmed."}
+        actions={inspection?.error && inspectId && !unconfirmed
+          ? <TerasActionButton emphasis="secondary" onClick={() => void runtime.inspect(inspectId, true)}>Retry</TerasActionButton>
+          : undefined} /> : null}
+      {runtime.error && !unconfirmed && !recovery ? <p role="alert">{runtime.error}</p> : null}
+      {unconfirmed && inspectId ? <TerasContentTray kicker="Confirmation status"
+        title="Check the original confirmation"
+        description="We couldn’t tell whether confirmation was saved. Check the original confirmation before trying again."
+        actions={<TerasActionButton emphasis="secondary" busy={runtime.checking} disabled={runtime.checking}
+          onClick={() => void runtime.checkConfirmation(inspectId)}>Check confirmation</TerasActionButton>}>
+        {runtime.error ? <p role="alert">{runtime.error}</p> : null}
+      </TerasContentTray> : null}
       {request ? <>
         {!subjectRef ? <TerasSelectField label="Proposal request" aria-label="Proposal repository request" value={request.proposalId}
-          onValueChange={setSelectedId} disabled={runtime.pending || attachmentBusy || attachmentDirty}
+          onValueChange={setSelectedId} disabled={runtime.pending || attachmentBusy || attachmentDirty || checkingReadiness}
           options={runtime.requests.map(entry => ({ label: entry.title, value: entry.proposalId }))} /> : null}
-        {repositoryRef ? <TerasMetadataList items={[{label: "Repository", value: repositoryRef}]} /> : null}
+        {resolved && current && repositoryRef ? <TerasContentTray kicker="Recorded result" title="Repository confirmed"
+          description="The confirmed repository is recorded on the original Proposal.">
+          <TerasDialogMetadata ariaLabel="Confirmed repository" items={[
+            { label: "Repository", value: <RepositoryReference reference={repositoryRef} /> },
+          ]} />
+          {request.resolution?.notes ? <TerasReadoutField label="Confirmation notes" value={request.resolution.notes} /> : null}
+        </TerasContentTray> : null}
         {!resolved ? !custodyCurrent ? <TerasContentTray kicker="Repository result" title="Results unavailable"
-          description="Repository creation results could not be verified. Refresh Repositories before creating or confirming a repository." /> :
-          !readyToConfirm ? <TerasFieldStack spacing="loose">
+          description="Couldn’t verify repository creation or links. Refresh Repositories before creating, linking or confirming one." /> :
+          !hasRepositoryResult ? <TerasFieldStack spacing="loose">
             <TerasActionRow><TerasSegmentedControl ariaLabel="Repository method" value={method} onValueChange={setMethod} disabled={runtime.pending || attachmentBusy}
               options={[{value:"create",label:"Create new"},{value:"attach",label:"Already created"}]} /></TerasActionRow>
+            {method === "attach" ? <TerasContentTray kicker="Already created"
+              description="Attach a repository already created for this request. To reuse another project’s repository, change the repository choice in the Proposal." /> : null}
             {method === "create" ? <TerasContentTray kicker="Create new"
             title={creation ? creationStatus : "Create the requested repository"}
             description={creation ? "A creation attempt is already recorded for this request. Review its result and continue the same attempt where available." :
@@ -96,22 +169,46 @@ export function RepositoryProposalGatePanel({ subjectRef, custodyResults, custod
               onClick={() => onCreateRepository(request.proposalId)}>{creation ? "Review repository creation" : "Create repository for this request"}</TerasActionButton></TerasActionRow> : null}
           </TerasContentTray> : null}
           {onAttachRepository ? <div hidden={method!=="attach"}><RepositoryRequestAttachment key={request.proposalId}
-            onFindByProvider={onFindByProvider} proposalId={request.proposalId} results={custodyResults.filter(result=>{
+            onFindByProvider={onFindByProvider} onReadResult={onReadAttachment} proposalId={request.proposalId} results={custodyResults.filter(result=>{
               const origin=repositoryAttachmentProposalId(result);
               return (!origin || origin===request.proposalId) && !runtime.requests.some(other=>other.proposalId!==request.proposalId && other.resolution?.custody_request_id===result.request.request_id);
             })} enabled={current && custodyCurrent && !runtime.pending} attachmentAvailable={attachmentAvailable} onAttach={onAttachRepository}
-            onDirtyChange={setAttachmentDirty} onBusyChange={setAttachmentBusy} onAttached={notes=>update({notes})} /></div> : null}
+            onDirtyChange={setAttachmentDirty} onBusyChange={setAttachmentBusy}
+            onAttached={(notes, result) => update({ notes, custodyId: result.request.request_id })} /></div> : null}
           </TerasFieldStack> : <TerasFieldStack spacing="loose">
-          {recovery ? null : needsSelection ? <TerasSelectField label="Repository result" aria-label="Repository result" value={custodyId}
-            disabled={!current || runtime.pending} onValueChange={value => update({ custodyId: value })}
+          {recovery ? <TerasContentTray kicker="Confirmation incomplete" title="Finish the original confirmation"
+            description="The repository and confirmation notes are saved. The confirmation still needs to be recorded in Proposal history.">
+            <TerasDialogMetadata ariaLabel="Saved confirmation" items={[
+              { label: "Repository", value: <RepositoryReference reference={recovery.resolved_repo_ref} /> },
+            ]} />
+            {runtime.error && !unconfirmed ? <p role="alert">{runtime.error}</p> : null}
+          </TerasContentTray> : needsSelection ? <TerasSelectField label="Repository result" aria-label="Repository result" value={custodyId}
+            disabled={!current || runtime.pending || checkingReadiness} onValueChange={value => update({ custodyId: value, notes: null })}
             helper="Only verified creation or attachment results associated with this request are listed."
             options={[{label: "Select a verified result for this request", value: ""},
               ...options.map(entry => ({label: entry.provider_readback!.canonical_url, value: entry.request.request_id}))]} /> :
-            <TerasContentTray kicker={custody?.request.action==="link-existing"?"Attached repository":"Created repository"} title={custody?.provider_readback?.canonical_url}
-              description="This verified repository is associated with the request. Review the result and confirm." />}
-          <TerasNoteField label="Confirmation notes" aria-label="Repository resolution notes" value={notes}
+            <TerasContentTray kicker={custody?.request.action === "link-existing" ? "Attachment recorded" : "Creation recorded"} title="Verified repository"
+              description="GitHub confirmed this repository. Review it before confirming the Proposal’s choice.">
+              {custody?.provider_readback?.canonical_url ? <RepositoryReference reference={custody.provider_readback.canonical_url} /> : null}
+            </TerasContentTray>}
+          {!recovery && !unconfirmed && custody && current ? <TerasContentTray kicker="Repository readiness"
+            title={ready ? "Repository ready for this Proposal" : currentReadiness?.requiresOnboarding ? "Onboarding required" : "Check before confirming"}
+            description={ready ? "Confirm this repository to continue to Handoff."
+              : currentReadiness?.error ?? "Check whether this repository is registered and meets the Proposal’s destination requirements."}
+            actions={ready ? undefined : <TerasActionRow>
+              {currentReadiness?.requiresOnboarding && providerId && onOpenOnboarding ? <TerasActionButton
+                disabled={checkingReadiness} onClick={() => onOpenOnboarding(providerId)}>Continue onboarding in Registry</TerasActionButton> : null}
+              <TerasActionButton emphasis={currentReadiness?.requiresOnboarding ? "secondary" : "primary"}
+                busy={checkingReadiness} disabled={runtime.pending} onClick={() => void checkReadiness()}>
+                {checkingReadiness ? "Checking repository readiness…" : currentReadiness ? "Check readiness again" : "Check repository readiness"}
+              </TerasActionButton>
+            </TerasActionRow>} /> : null}
+          <TerasNoteField label="Confirmation notes" aria-label="Repository resolution notes" value={notes} maxLength={1000}
+            helper={loadedNote?.note ? "You can edit the original attachment note before confirming."
+              : loadedNote?.unavailable ? "Couldn’t read the original attachment note. Enter your confirmation notes here." : undefined}
             placeholder="Explain why this repository meets the Proposal’s requirement."
-            disabled={!current || Boolean(recovery) || runtime.pending} onValueChange={value => update({ notes: value })} />
+            disabled={!current || Boolean(recovery) || runtime.pending || unconfirmed} onValueChange={value => update({ notes: value })} />
+          {!recovery && !unconfirmed ? <p>Confirming the repository satisfies this requirement for Proposal Handoff.</p> : null}
           <TerasActionButton disabled={!canSubmit} onClick={() => {
             if (!canSubmit || !request) return;
             void runtime.resolve({ proposalId: request.proposalId, recordRef: request.recordRef,

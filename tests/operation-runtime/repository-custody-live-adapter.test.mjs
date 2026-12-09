@@ -409,7 +409,10 @@ function jsonResponse(body, status = 200) {
 test("request attachment records an explicit reviewed association without changing standalone linkage",async()=>{
  let request;
  const attached=await linkExistingRepositoryCustody({...intent(),proposalId:"idea-851",createdForRequest:true},{env,fetchImpl:async(_url,init)=>{
-  request=JSON.parse(init.body);return jsonResponse(successfulResult(request),201);
+  const attachment = JSON.parse(init.body);
+  assert.equal(attachment.attachment_note, intent().approvalNote);
+  request = attachment.request;
+  return jsonResponse(successfulResult(request), 201);
  }});
  assert.equal(attached.request.correlation.correlation_id,"repo-request://proposal/idea-851");
  assert.equal(attached.request.action,"link-existing");

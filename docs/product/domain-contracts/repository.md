@@ -17,12 +17,29 @@ actions.
 Repository is a focused control modal. It is not a Delivery fullscreen
 workspace and not a Proposal-style workflow ladder.
 
-Repository Control has **Requests** and **Repositories** views. Repositories
+The **Repositories** workspace has **Requests** and **Repositories** views. Repositories
 shares Proposal's summary/action overview, register and selected-record launcher.
 Requests has a register and selected context for canonical Proposal requirements.
 Confirmation fields belong in its focused request dialog. Canonical Proposal and
 Console attention navigation open that dialog at the exact request; repository
 creation contains only creation actions.
+
+Repository data and repository creation have separate status dialogs. The
+summary counts current repository and workspace records and identifies partial
+coverage. The register can retry a failed search or page without clearing a
+current summary. On a temporary page failure, the register shows its last
+verified rows as read-only. Retry reads the failed page again. A changed search
+or filter starts at row 1. A denied read clears retained rows.
+
+Requests shows the original Proposal ID and its next action. Inspect reads the
+original request when opened. If confirmation is unconfirmed, use Check
+confirmation. This reads the original Proposal before enabling another
+confirmation. Recorded confirmations keep their repository link and notes
+read-only. Return to Handoff opens the original Proposal.
+
+In Repository History, select an event on the timeline to read its exact
+evidence. Current registration and GitHub status have separate sections.
+Retry affects the failed source and leaves other readable events in place.
 
 The context panel distinguishes required work from available inspection. An
 active registered repository shows registration complete and does not offer a
@@ -32,7 +49,7 @@ checks; classification and active Inventory remain distinct owner decisions.
 Unavailable actions show their reason. Creation capability cannot represent the
 availability of custody, lifecycle or other independent owner operations.
 
-For a live repository ready to register, `Review workspace registration` is the
+For a live repository ready to register, **Continue onboarding in Registry** is the
 primary action and repository inspection is secondary. The inspection dialog
 offers the same canonical registration path, with identical source and capability
 checks. If registration is unavailable, its reason remains visible; local
@@ -87,24 +104,23 @@ references; OOS owns WGCF readiness, provider interaction, replay, recovery,
 and the terminal receipt. A missing, rejected, stale, or malformed authority
 result remains unavailable and never falls back to local Repository state.
 
-Repository lifecycle submits one of five guarded intents through the
-same-origin Console boundary: `transfer-workspace-custody`,
-`archive-provider`, `unarchive-provider`, `retire-workspace-record`, or
-`restore-workspace-record`. The browser supplies reviewed operator intent only.
-The Console server re-reads OOS lifecycle audit state, constructs authority and
-impact references, and submits the exact request. OOS owns current-state checks,
-WGCF decision use, provider credentials, mutation, readback, replay, reversal
-binding, receipts, and audit history. A first lifecycle action may initialize
-only from an exact successful OOS custody result; fixture or page-local state is
-never live authority.
+Repository Control offers GitHub archive and unarchive. These require the
+immutable provider identity, an active Workspace Registry record, the current
+GitHub state and the configured owner connection. Retirement and restoration
+open the existing Workspace Registry review for the verified registration.
+Previous custody transfers remain in History. The Console server builds the
+reviewed GitHub request and OOS owns the provider credential, evaluation,
+application, readback, recovery and receipt. An exact successful custody
+result can initialize the lifecycle ledger for an eligible first action.
 
 Repository admission may produce the repo owner/ref needed by Delivery, Proposal,
 Prototype, or another operation. It does not directly mutate Delivery ART
 metadata. When Delivery needs the admitted repository as an `owner_repo` value,
 the handoff goes through the Delivery Catalog Owner Repo add/link/sync workflow.
-An admitted Repository record exposes `Reconcile Delivery Catalog`, which opens
-the Delivery Catalog at that exact repository. Existing values are selected;
-missing values open a reviewed add draft. The same-origin Console adapter asks
+Open Delivery Catalog passes the exact active Workspace Registry record ID.
+Catalog selects the matching value or opens the authorized add review. If
+the active registration cannot be confirmed, the surface explains the read
+failure or the missing eligible record. The same-origin Console adapter asks
 OOS for a current WGCF repository-readiness reference when the canonical
 Catalog projection does not already carry one, then submits the reviewed
 Catalog mutation. OOS owns readiness evaluation and verification, Catalog
@@ -126,12 +142,20 @@ decision still does not add the repository to active `repos.yaml`; the
 active-inventory promotion workflow owns that later governed change and
 receipt.
 
-The staged `Prepare Workspace Intake` action consumes successful matching OOS
-custody, collects explicit owner/validation metadata, and opens the shared
-Intake Decision / Review / Result workflow with an OOS-derived source candidate.
-It does not classify in page-local Repository state, promote Inventory, grant
-source access or reconcile Catalog. Missing current custody/capability disables
-entry; owner readback failures remain explicit. See
+For an installation-managed registration, the onboarding form explains the
+current scope before collecting details. It covers a source-only project with
+repository-owned checks and no separate security repository. The form keeps an
+unsupported choice and explains the owner review required before submission.
+The owner still validates the selected scope and source. For an approved
+record, Review activation rechecks the exact Registry identity against current
+eligibility and opens that promotion review.
+
+From **Repositories**, `Continue onboarding in Registry` opens the exact
+repository connection. `Review onboarding` in Workspace Registry collects the
+repository purpose, source checks and security requirement, and opens the shared
+Intake review with an OOS-derived source candidate. Inventory activation,
+source access and Catalog use each have their own controls. Missing current
+custody or capability disables entry. Owner read failures are shown in place. See
 [`../workspace-intake-live-integration.md`](../workspace-intake-live-integration.md).
 
 That same Intake preparation surface hosts the staged **Repository Owner Setup**
@@ -183,7 +207,7 @@ Proposal and Repository. It fits content and ends with a bottom-right action.
 Review and Inspect use the same domain-owned content composition inside their
 existing dialogs. A distinct Repository details dialog title sits above one
 neutral identity panel containing the repository name, its source purpose once,
-GitHub repository and responsible workspace owner. The HTTPS GitHub link is
+the GitHub repository and its workspace repository name. The HTTPS GitHub link is
 visibly underlined and opens in a separate browser tab with no opener access.
 Current workspace registration and the existing
 identity-bound GitHub observation remain separate facts; registration never
@@ -286,26 +310,20 @@ The second step uses a back action, not a close-only path.
 
 ## Repository Lifecycle
 
-Lifecycle actions are available only for records with immutable provider
-identity. The wizard shows all five actions and disables those incompatible
-with the current lifecycle state. Transfer requires source and target owner
-acceptance. Provider archive and unarchive require a server-held credential
-binding. Retirement and restore apply only to the workspace record and never
-delete the provider repository. Unarchive and restore bind the exact successful
-receipt they reverse.
+The Action step separates On GitHub from In this workspace. Choose an
+available action to review its effect. Archive and unarchive preserve
+registration. Retire and restore open the exact Registry record and preserve
+the repository on GitHub. Workspace Registry supplies workspace status. The
+identity-checked GitHub lookup supplies current provider status.
 
-The Review step records impact disposition when a blocking finding exists,
-shows the response fields only for recorded blocking findings, and explains
-that current impact is checked again before applying. It
-requires an approval note, and requires explicit confirmation of the exact
-action. The existing wizard explains each action's effect, including the
-difference between GitHub archive and workspace retirement. The apply button
-names the selected action. Unsent edits are protected by the shared discard
-guard on close and History navigation; Back retains input. Pending execution
-disables edits and exits. A missing acknowledgement retains the reviewed draft
-and retry identity. Confirmation is bound to the reviewed owner state and
-custody request; changed input or state requires confirmation again. Submission
-also rechecks action eligibility and current execution availability.
+Review identifies the repository, impact findings and reviewed effect. Review
+requires an approval note and explicit confirmation of the current facts.
+Changes in the draft or source state invalidate that confirmation. Back
+preserves input and the shared discard guard protects unsent edits. Pending
+execution blocks duplicate submission. When a response is interrupted, Check
+action status reads the retained original request, even after closing and
+reopening the dialog. Retry is offered after the owner confirms it is allowed
+and uses the original command identity.
 The Result step displays only validated OOS decision, execution,
 receipt, and audit truth. Live Repository History combines identity-bound
 custody and provisioning receipts with the OOS lifecycle audit, preserving

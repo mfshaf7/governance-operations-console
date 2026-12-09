@@ -1,3 +1,4 @@
+import { isGitHubRepositoryCoordinate, isGitHubRepositoryName } from "../../operation-contracts/repository-provider-reference.ts";
 import { assertRepositoryProviderLookup } from "../live-runtime/repository-provider-lookup.ts";
 import { repositoryWorkspaceName, repositoryWorkspaceReferenceHelp } from "../domain/repository-workspace-reference.ts";
 import { assertRepositoryConnections } from "../live-runtime/repository-connections.ts";
@@ -33,7 +34,6 @@ import type {
 const repositoryCustodyOosTimeoutMs = 12_000;
 const requestIdPattern = /^repository-custody-request:[A-Za-z0-9._:-]+$/;
 const repositoryIdPattern = /^[1-9][0-9]*$/;
-const repositoryCoordinatePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
 type RepositoryCustodyOosConfig = ConsoleOosOperatorConfiguration &
   Readonly<{
@@ -102,7 +102,7 @@ export async function linkExistingRepositoryCustody(
     await repositoryCustodyOosRequest(
       config,
       "/v1/repository-custody/requests",
-      { body: JSON.stringify(request), method: "POST" },
+      { body: JSON.stringify(intent.proposalId ? { request, attachment_note: intent.approvalNote.trim() } : request), method: "POST" },
       fetchImpl,
     ),
   );
@@ -198,6 +198,26 @@ export async function readRepositoryCustodyResult(
     );
   }
   return result;
+}
+
+export async function readRepositoryAttachmentNote(
+  requestId: string, proposalId: string, providerRepositoryId: string,
+  { env = process.env, fetchImpl = fetch }: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch } = {},
+) {
+  assertRepositoryCustodyRequestId(requestId);
+  if (!/^idea-[1-9][0-9]*$/.test(proposalId) || !repositoryIdPattern.test(providerRepositoryId)) {
+    throw new RepositoryCustodyOosError("Select the exact Proposal and repository.", "repository_attachment_note_selector_invalid", 400);
+  }
+  const query = new URLSearchParams({ proposal_id: proposalId, provider_repository_id: providerRepositoryId });
+  const result = await repositoryCustodyOosRequest(resolveConsoleOosOperatorConfiguration(env),
+    `/v1/repository-custody/requests/${encodeURIComponent(requestId)}/attachment-note?${query}`,
+    { method: "GET" }, fetchImpl);
+  if (!isRecord(result) || result.schema_version !== 1 || result.request_id !== requestId ||
+      result.proposal_id !== proposalId || result.provider_repository_id !== providerRepositoryId ||
+      typeof result.note !== "string" || Buffer.byteLength(result.note) > 4096) {
+    throw new RepositoryCustodyOosError("The attachment note could not be verified.", "repository_attachment_note_invalid", 502);
+  }
+  return { note: result.note };
 }
 
 export async function resumeRepositoryProvisioning(
@@ -449,6 +469,7 @@ function assertRepositoryCustodyLinkIntent(
       "shared-owner-repo",
     ].includes(value.custodyKind) ||
     value.approvalNote.trim().length < 12 ||
+    (value.proposalId !== undefined && value.approvalNote.trim().length > 1000) ||
     Number.isNaN(Date.parse(value.requestedAt))
   ) {
     throw new RepositoryCustodyOosError(
@@ -471,9 +492,8 @@ function assertRepositoryProvisionIntent(value: RepositoryProvisionIntent) {
   }
   if (
     (value.proposalId !== undefined && !/^idea-[1-9][0-9]*$/.test(value.proposalId)) ||
-    !repositoryCoordinatePattern.test(value.repositoryOwner.trim()) ||
-    !repositoryCoordinatePattern.test(value.repositoryName.trim()) ||
-    value.repositoryName.trim().toLowerCase().endsWith(".git") ||
+    !isGitHubRepositoryCoordinate(value.repositoryOwner) ||
+    !isGitHubRepositoryName(value.repositoryName) ||
     !value.repositoryDescription.trim() ||
     value.repositoryDescription.trim().length > 350 ||
     !value.workspaceOwnerRef.trim() ||

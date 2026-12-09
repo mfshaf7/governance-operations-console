@@ -39,6 +39,8 @@ export function useRepositoryLifecycleLiveRuntime() {
   const [pendingRepositoryId, setPendingRepositoryId] = useState<string | null>(
     null,
   );
+  const [originalRequests, setOriginalRequests] = useState<Readonly<Record<string, RepositoryLifecycleCommandIntent>>>({});
+  const [checkedRequests, setCheckedRequests] = useState<ReadonlySet<string>>(new Set());
 
   const refresh = useCallback(
     async ({
@@ -57,11 +59,15 @@ export function useRepositoryLifecycleLiveRuntime() {
       try {
         const response = await fetch(
           lifecycleRepositoryPath(provider, providerRepositoryId),
-          { cache: "no-store" },
+          { cache: "no-store", signal: AbortSignal.timeout(15_000) },
         );
         const body: unknown = await response.json().catch(() => null);
         if (!response.ok) throw clientError(body);
         const snapshot = assertRepositoryLifecycleLiveSnapshot(body);
+        if (snapshot.audit && (snapshot.audit.repository_identity.provider !== provider ||
+            snapshot.audit.repository_identity.provider_repository_id !== providerRepositoryId)) {
+          throw new RepositoryLifecycleClientError("The status belongs to a different repository.", "repository_lifecycle_identity_mismatch");
+        }
         if (readVersions.current.get(repositoryId) !== version) return snapshot;
         setSnapshotsByRepositoryId((current) => ({
           ...current,
@@ -84,7 +90,14 @@ export function useRepositoryLifecycleLiveRuntime() {
   );
 
   const execute = useCallback(async (intent: RepositoryLifecycleCommandIntent) => {
+    setOriginalRequests(current => ({ ...current, [intent.repositoryId]: intent }));
+    setCheckedRequests(current => {
+      const next = new Set(current);
+      next.delete(intent.repositoryId);
+      return next;
+    });
     setPendingRepositoryId(intent.repositoryId);
+    setResultsByRepositoryId(current => withoutKey(current, intent.repositoryId));
     setErrorsByRepositoryId((current) => withoutKey(current, intent.repositoryId));
     try {
       const response = await fetch("/api/repositories/lifecycle/requests", {
@@ -95,6 +108,7 @@ export function useRepositoryLifecycleLiveRuntime() {
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) throw clientError(body);
       const result = assertRepositoryLifecycleWorkflowResult(body);
+      assertOriginalLifecycleResult(result, intent);
       setResultsByRepositoryId((current) => ({
         ...current,
         [intent.repositoryId]: result,
@@ -111,6 +125,9 @@ export function useRepositoryLifecycleLiveRuntime() {
           },
         }));
       }
+      if (result.status !== "applying" && !result.retryable) {
+        setOriginalRequests(current => withoutKey(current, intent.repositoryId));
+      }
       return result;
     } catch (error) {
       const failure = normalizeClientError(error);
@@ -125,27 +142,35 @@ export function useRepositoryLifecycleLiveRuntime() {
   }, []);
 
   const read = useCallback(
-    async ({
-      repositoryId,
-      requestId,
-    }: {
-      repositoryId: string;
-      requestId: string;
-    }) => {
+    async (intent: RepositoryLifecycleCommandIntent) => {
+      const { repositoryId, requestId } = intent;
       setPendingRepositoryId(repositoryId);
       setErrorsByRepositoryId((current) => withoutKey(current, repositoryId));
+      setCheckedRequests(current => {
+        const next = new Set(current);
+        next.delete(repositoryId);
+        return next;
+      });
       try {
         const response = await fetch(
           `/api/repositories/lifecycle/requests/${encodeURIComponent(requestId)}`,
-          { cache: "no-store" },
+          { cache: "no-store", signal: AbortSignal.timeout(15_000) },
         );
         const body: unknown = await response.json().catch(() => null);
         if (!response.ok) throw clientError(body);
         const result = assertRepositoryLifecycleWorkflowResult(body);
+        assertOriginalLifecycleResult(result, intent);
         setResultsByRepositoryId((current) => ({
           ...current,
           [repositoryId]: result,
         }));
+        if (result.audit) setSnapshotsByRepositoryId(current => ({ ...current, [repositoryId]: {
+          audit: result.audit, error: null, mode: "live", observedAt: new Date().toISOString(), status: "current",
+        } }));
+        if (result.status !== "applying" && !result.retryable) {
+          setOriginalRequests(current => withoutKey(current, repositoryId));
+        }
+        setCheckedRequests(current => new Set(current).add(repositoryId));
         return result;
       } catch (error) {
         const failure = normalizeClientError(error);
@@ -165,12 +190,24 @@ export function useRepositoryLifecycleLiveRuntime() {
     refreshingRepositoryIds,
     errorsByRepositoryId,
     execute,
+    originalRequests,
+    checkedRequests,
     pendingRepositoryId,
     read,
     refresh,
     resultsByRepositoryId,
     snapshotsByRepositoryId,
   };
+}
+
+function assertOriginalLifecycleResult(result: RepositoryLifecycleWorkflowResult, intent: RepositoryLifecycleCommandIntent) {
+  const identity = result.request.repository_identity;
+  if (result.request.request_id !== intent.requestId || result.request.action !== intent.action ||
+      identity.provider !== intent.provider || identity.provider_repository_id !== intent.providerRepositoryId ||
+      result.audit && (result.audit.repository_identity.provider !== identity.provider ||
+        result.audit.repository_identity.provider_repository_id !== identity.provider_repository_id)) {
+    throw new RepositoryLifecycleClientError("The response could not be verified against the original repository action.", "repository_lifecycle_identity_mismatch");
+  }
 }
 
 function lifecycleRepositoryPath(

@@ -11,6 +11,7 @@ import {
   applyProposalCommand,
   applyProposalDeliveryHandoff,
   captureProposal,
+  checkProposalRepositoryReadiness,
   commandProposalTargetApplication,
   readProposalTargetApplication,
   listProposalRegister,
@@ -25,7 +26,7 @@ import {
 
 const noStoreHeaders = { "Cache-Control": "no-store" };
 
-export async function resolveProposalRepositoryGateRoute(request: NextRequest, proposalId: string) {
+export async function resolveProposalRepositoryGateRoute(request: NextRequest, proposalId: string, check = false) {
   try {
     const value: unknown = await request.json().catch(() => null);
     if (!isRecord(value) || value.proposalId !== proposalId || !/^idea-[1-9][0-9]*$/.test(proposalId) ||
@@ -35,11 +36,13 @@ export async function resolveProposalRepositoryGateRoute(request: NextRequest, p
         typeof value.custodyRequestId !== "string" || !/^repository-custody-request:[A-Za-z0-9._:-]+$/.test(value.custodyRequestId) ||
         !isRecord(value.custodyReceiptRef) || typeof value.custodyReceiptRef.uri !== "string" ||
         typeof value.custodyReceiptRef.digest !== "string" || !/^sha256:[a-f0-9]{64}$/.test(value.custodyReceiptRef.digest) ||
-        typeof value.notes !== "string" || !value.notes.trim() || value.notes.length > 1000) {
-      throw new ProposalOosError("Review the exact Proposal source, successful custody receipt and resolution notes.", "proposal_repository_resolution_intent_invalid", 400);
+        (check ? Object.hasOwn(value, "notes") : typeof value.notes !== "string" || !value.notes.trim() || value.notes.length > 1000)) {
+      throw new ProposalOosError("Review the exact Proposal source and successful repository result.", "proposal_repository_resolution_intent_invalid", 400);
     }
-    const result = await resolveProposalRepositoryGate({ proposalId, recordRef: String(value.recordRef), recordVersion: value.recordVersion,
-      custodyRequestId: value.custodyRequestId, custodyReceiptRef: { uri: value.custodyReceiptRef.uri, digest: value.custodyReceiptRef.digest }, notes: value.notes });
+    const selection = { proposalId, recordRef: String(value.recordRef), recordVersion: value.recordVersion,
+      custodyRequestId: value.custodyRequestId, custodyReceiptRef: { uri: value.custodyReceiptRef.uri, digest: value.custodyReceiptRef.digest } };
+    if (check) return NextResponse.json(await checkProposalRepositoryReadiness(selection), { headers: noStoreHeaders });
+    const result = await resolveProposalRepositoryGate({ ...selection, notes: String(value.notes) });
     return NextResponse.json(result, { headers: noStoreHeaders, status: result.replayed ? 200 : 201 });
   } catch (error) { return proposalErrorResponse(error); }
 }

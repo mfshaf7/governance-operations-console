@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { TerasRegisterPagination, TerasActionButton, TerasActionRow, TerasContentTray, TerasDraftCloseGuardDialog,
-  TerasFieldStack, TerasLoadingState, TerasList, TerasMetadataList, TerasModalShell, TerasNoteField,
+  TerasDialogMetadata, TerasFieldStack, TerasLoadingState, TerasList, TerasModalShell, TerasNoteField,
   TerasSelectField, TerasSignalItem, TerasTechnicalDetails, TerasTextField } from "@/teras";
 import { WorkspaceIntakeDialog } from "@/console-integration/workspace-intake/presentation/workspace-intake-dialog.tsx";
 import { useWorkspaceIntakeLiveRuntime } from "@/console-integration/workspace-intake/live-runtime/use-workspace-intake-live-runtime.ts";
@@ -23,12 +23,13 @@ function withOwnerChecks(draft: RepositoryIntakeDraft, setup: IntakeOwnerSetup |
     validationNotes: `Recorded check plan from ${setup.repository}: ${setup.notes}\nThis is a plan, not evidence that these checks have passed.${draft.validationNotes.trim() ? `\nAdditional notes: ${draft.validationNotes.trim()}` : ""}` };
 }
 
-export function RepositoryIntakeDialog({ repository, custodyResult, ownerRepositories = [], classification, preview = false, onActivate, onClose }: {
+export function RepositoryIntakeDialog({ repository, custodyResult, ownerRepositories = [], classification, internalRegistration = false, preview = false, onActivate, onClose }: {
   repository: RepositoryWorkspaceRecord;
   custodyResult?: RepositoryCustodyWorkflowResult;
   preview?: boolean;
   ownerRepositories?: readonly string[];
   classification?: WorkspaceIntakeDecision;
+  internalRegistration?: boolean;
   onActivate?: () => void;
   onClose: () => void;
 }) {
@@ -58,11 +59,17 @@ export function RepositoryIntakeDialog({ repository, custodyResult, ownerReposit
   const targetName = custody?.target.name, custodyRequestId = custody?.requestId;
   const busy = runtime.pending || preparing;
   const needsCatalog = repositoryIntakeRequiresCatalog(draft.validationPosture);
-  const checks = useIntakeOwnerSetup(null, false, !preview && needsCatalog && !manualChecks ? checkOwner : "");
+  const internalBlocker = !internalRegistration ? null
+    : draft.securityBinding === "true" ? "This setup cannot register a project that needs a separate security repository. Your answer is kept. Ask your workspace administrator for the security review route."
+      : draft.validationPosture && draft.validationPosture !== "covered-by-owner-repo" ? "This setup supports checks maintained in this repository. Your choice is kept. Ask your workspace administrator about shared source checks."
+        : draft.repoClass && draft.repoClass !== "product-source" || draft.graphRole && draft.graphRole !== "product-runtime-source"
+          ? "This setup covers project source and documentation repositories. Your chosen role is kept for review with your workspace administrator."
+          : null;
+  const checks = useIntakeOwnerSetup(null, false, !preview && !internalRegistration && needsCatalog && !manualChecks ? checkOwner : "");
   const effectiveDraft = withOwnerChecks(draft, needsCatalog && !manualChecks && checks.current ? checks.setup : null);
   const issues = repositoryIntakeMissingFields(effectiveDraft);
   if (needsCatalog && !manualChecks && !checks.current) {
-    issues.push(preview ? "This sample has no shared check plan. Choose repository-owned checks to inspect the review." : checkOwner ? "Wait for the selected repository’s check plan, or refresh it." : "Choose the repository that owns the registered checks.");
+    issues.push(preview ? "This sample has no shared check plan. Choose checks maintained in this repository to inspect the review." : checkOwner ? "Wait for the selected repository’s check plan, or refresh it." : "Choose the repository with the shared checks.");
   }
   const formState = JSON.stringify({ draft, repositoryType, checkOwner, manualChecks, customSecurityOwner });
   const dirty = recordedFormState !== null ? formState !== recordedFormState
@@ -109,7 +116,7 @@ export function RepositoryIntakeDialog({ repository, custodyResult, ownerReposit
         requested_record: requested, source: {class: "direct", ref: "preview://repository-onboarding/sample", digest: `sha256:${"0".repeat(64)}`}, evidence_refs: [] } });
       return;
     }
-    if (!custody || busy || !runtime.requestPage || runtime.requestPage.pending_request_count) return;
+    if (!custody || busy || internalBlocker || !runtime.requestPage || runtime.requestPage.pending_request_count) return;
     setAttempted(true); setPreparationError(null);
     if (issues.length) { errorRef.current?.focus(); return; }
     setPreparing(true);
@@ -136,38 +143,42 @@ export function RepositoryIntakeDialog({ repository, custodyResult, ownerReposit
   if (!preview && ownerSetup && targetName && custodyRequestId) return <RepositoryOwnerBootstrapDialog key={`${targetName}:${custodyRequestId}`} ownerRepo={targetName} custodyRequestId={custodyRequestId} returnLabel="Back to onboarding details" onClose={() => { setOwnerSetup(false); refreshJournal(); }} />;
   if (review) return <WorkspaceIntakeDialog preview={preview} singleReview candidate={review.candidate} repositoryCustody={review.custody}
     onRequestRecorded={() => setRecordedFormState(formState)}
+    onReviewRepositorySetup={ownerSetupAvailable && targetName && custodyRequestId ? () => { setReview(null); setOwnerSetup(true); } : undefined}
     initialRequestId={review.requestId} initialDecision={review.decision} onRepositoryNextAction={decision => { if (decision === "proposed") { setReview(null); setOwnerSetup(true); } else if (decision === "admitted") onActivate?.(); }} onNewCandidate={returnToForm} returnLabel="Back to onboarding details" onClose={returnToForm} />;
   return <><TerasModalShell busy={busy} busyLabel={preparing ? "Preparing onboarding review…" : "Loading recorded onboarding…"} bodyLayout="scroll" height="content" width="standard"
     kicker="Workspace Registry" title="Repository onboarding details" surfaceId="repository-intake-preparation"
     description="Review its purpose, how source changes are checked and whether a separate security repository is required. Known details are collected automatically."
     onClose={() => requestLeave(onClose)} footer={<>
       <TerasActionButton emphasis="secondary" disabled={busy} onClick={() => requestLeave(onClose)}>Back to onboarding</TerasActionButton>
-      <TerasActionButton busy={busy} disabled={busy || (!preview && (!custody || !runtime.requestPage || Boolean(runtime.requestPage.pending_request_count)))} onClick={() => void prepare()}>
+      <TerasActionButton busy={busy} disabled={busy || Boolean(internalBlocker) || (!preview && (!custody || !runtime.requestPage || Boolean(runtime.requestPage.pending_request_count)))} onClick={() => void prepare()}>
         {busy ? "Preparing review…" : preview ? "Preview onboarding review" : "Review onboarding"}
       </TerasActionButton>
     </>}>
     <TerasFieldStack spacing="loose">
       {preview ? <TerasContentTray kicker="Design preview" description="Edit this sample repository and inspect its onboarding review. Submission, source setup and activation are disabled; no real records are changed." /> : <RepositoryDevelopmentScope visibility={custodyResult?.provider_readback?.visibility} />}
+      {internalRegistration ? <TerasContentTray kicker="Registration scope" description="This installation can register a project repository whose source checks live in that repository. Projects with shared checks or a separate Security repository need a registration review with your workspace administrator." /> : null}
+      {internalBlocker ? <TerasContentTray role="status" kicker="Review unavailable" description={internalBlocker} /> : null}
       {restoredAnswers ? <TerasContentTray role="status" kicker="Recorded answers loaded" description="Your previous completed onboarding answers are filled in. Review or change them before submitting a new decision; loading them does not approve or activate this repository." /> : null}
       <TerasContentTray kicker="Repository" description={preview ? "Illustrative repository details for this example. No repository has been created or linked." : "Collected from the completed creation or attachment. You do not need to enter provider IDs or request references."}>
-        <TerasMetadataList items={[
+        <TerasDialogMetadata ariaLabel="Verified repository details" items={[
           { label: "Repository", value: repository.githubUrl },
-          { label: "Workspace name", value: preview ? repository.name : targetName ?? "Matching custody unavailable" },
+          { label: "Visibility", value: custodyResult?.provider_readback?.visibility ?? repository.visibility ?? "Unverified" },
+          { label: "Workspace name", value: preview ? repository.name : targetName ?? "Repository link not verified" },
         ]} />
       </TerasContentTray>
-      <TerasContentTray kicker="1. Purpose" description="Choose its responsibility. This fills the category and validation role for your review.">
+      <TerasContentTray kicker="1. Purpose" description="Choose what this repository is for. The Console fills in the related registration details.">
         <TerasFieldStack spacing="normal">
           <TerasSelectField label="What will this repository contain?" value={repositoryType} disabled={busy}
             options={[{ label: "Choose a repository type", value: "" }, ...repositoryIntakeTypes, { label: "Another repository type", value: "custom" }]}
             onValueChange={value => { if (busy) return; setRepositoryType(value); setDraft(current => repositoryIntakeTypeDraft(current, value)); if (value === "custom") setAdvancedOpen(true); }} />
           {repositoryType === "custom" ? <TerasTextField label="Repository category" placeholder="Use the agreed category name, such as product-source. Lowercase letters, numbers and hyphens."
             value={draft.repoClass} disabled={busy} onValueChange={value => update("repoClass", value)} /> : null}
-          <TerasNoteField label="What does this repository own?" minimumHeight="medium" value={draft.notes} disabled={busy}
+          <TerasNoteField label="What is this repository for?" minimumHeight="medium" value={draft.notes} disabled={busy}
             placeholder="For example: Maintains the client portal source and tests. Hosting, shared services and security policies remain with their responsible components."
             onValueChange={value => update("notes", value)} />
         </TerasFieldStack>
       </TerasContentTray>
-      <TerasContentTray kicker="2. Checking source changes" description="Choose who maintains source review and quality checks. You do not need a finished app or application test plan to onboard.">
+      <TerasContentTray kicker="2. Checking source changes" description="Choose where this repository’s source checks are maintained. You do not need a finished app or application test plan to onboard.">
         <TerasFieldStack spacing="normal">
           <TerasSelectField label="How are source changes checked?" value={draft.validationPosture} disabled={busy}
             helper={repositoryCheckApproaches.find(item => item.value === draft.validationPosture)?.detail ?? "Choose who runs the checks. For an app or library, this is normally maintained in the repository itself."}
@@ -179,14 +190,14 @@ export function RepositoryIntakeDialog({ repository, custodyResult, ownerReposit
               }
             }} />
           {restoredAnswers && needsCatalog && manualChecks ? <TerasContentTray kicker="Recorded shared checks" description={`${draft.catalogRefs.split(",").filter(Boolean).length} existing check IDs are retained from your recorded answers. Advanced settings lets you review or change them.`} /> : null}
-          {needsCatalog && !manualChecks ? <>
+          {needsCatalog && !manualChecks && !internalRegistration ? <>
             <TerasSelectField label="Repository with the shared check plan" value={checkOwner} disabled={busy}
               helper="Reads the selected repository’s recorded check IDs and plan automatically. No check is created or run."
               options={[{ label: "Choose a repository with shared checks", value: "" }, ...ownerRepositories.map(value => ({ label: value, value }))]}
               onValueChange={value => { setPreparationError(null); setCheckOwner(value); }} />
             {checks.current && checks.setup ? <TerasContentTray kicker="Recorded check plan" description={checks.setup.notes} /> : null}
-            {checkOwner ? <TerasContentTray kicker={checks.status === "loading" ? "Reading check plan" : checks.error ? "Check plan unavailable" : "Check bindings"}
-              description={checks.error ?? (checks.status === "loading" ? "Reading the selected repository’s current plan…" : checks.setup?.catalogRefs.length ? `${checks.setup.catalogRefs.length} registered check binding(s) collected.` : "This repository has no registered checks for this approach. Choose another repository or use repository-run tests.")}
+            {checkOwner ? <TerasContentTray kicker={checks.status === "loading" ? "Reading check plan" : checks.error ? "Check plan unavailable" : "Shared checks"}
+              description={checks.error ?? (checks.status === "loading" ? "Reading the selected repository’s current plan…" : checks.setup?.catalogRefs.length ? `${checks.setup.catalogRefs.length} registered checks found.` : "This repository has no registered checks for this approach. Choose another repository or use repository-run tests.")}
               actions={<TerasActionButton emphasis="secondary" disabled={busy || checks.status === "loading"} onClick={() => { setPreparationError(null); void checks.load(); }}>Refresh check plan</TerasActionButton>} /> : null}
           </> : null}
           <TerasNoteField label={needsCatalog && !manualChecks ? "Additional check notes (optional)" : "Source-check notes (optional)"}
@@ -201,7 +212,7 @@ export function RepositoryIntakeDialog({ repository, custodyResult, ownerReposit
             helper="Use the agreed project requirements. This records responsibility; it does not grant access or waive security review."
             options={[{ label: "Choose the security requirement", value: "" }, { label: "No separate security repository required", value: "false" }, { label: "A separate security repository is required", value: "true" }]}
             onValueChange={value => update("securityBinding", value)} />
-          {draft.securityBinding === "true" ? <>
+          {draft.securityBinding === "true" && !internalRegistration ? <>
             <TerasSelectField label="Security repository" value={customSecurityOwner ? "custom" : draft.securityOwner} disabled={busy}
               helper="Select the repository that maintains the required policies and reviews. Its linkage must be verified before activation."
               options={[{ label: "Choose a security repository", value: "" }, ...ownerRepositories.map(value => ({ label: value, value })), { label: "A repository outside this list", value: "custom" }]}
@@ -212,7 +223,7 @@ export function RepositoryIntakeDialog({ repository, custodyResult, ownerReposit
         </TerasFieldStack>
       </TerasContentTray>
       <TerasActionRow><TerasActionButton emphasis="secondary" disabled={busy} onClick={() => setAdvancedOpen(open => !open)}>{advancedOpen ? "Hide advanced settings" : "Advanced settings"}</TerasActionButton></TerasActionRow>
-      {advancedOpen ? <TerasContentTray kicker="Advanced settings" description="Override derived metadata only for an agreed repository configuration. Canonical validation still checks every choice.">
+      {advancedOpen ? <TerasContentTray kicker="Advanced settings" description="Change these settings only if your repository needs a different registration configuration.">
         <TerasFieldStack spacing="normal">
           <TerasSelectField label="Workspace role" value={draft.graphRole} disabled={busy}
             helper="Normally filled from the repository type. Proposed and implementation-only profiles support only the roles shown here."
@@ -230,7 +241,7 @@ export function RepositoryIntakeDialog({ repository, custodyResult, ownerReposit
       <TerasContentTray kicker="Repository setup" description={ownerSetupAvailable
         ? "The repository is recorded for onboarding. Inspect or complete its source-review controls here, then return to the onboarding overview to review approval and activation."
         : "First choose Review onboarding and Record for setup and review. Once that request completes, source setup becomes available. Project use stays blocked until activation."}
-        actions={<TerasActionButton emphasis="secondary" disabled={!custody || busy || !ownerSetupAvailable} onClick={() => setOwnerSetup(true)}>Review repository setup</TerasActionButton>} />
+        actions={custody && ownerSetupAvailable ? <TerasActionButton emphasis="secondary" disabled={busy} onClick={() => setOwnerSetup(true)}>Review repository setup</TerasActionButton> : undefined} />
       {runtime.pending && !runtime.requestPage ? <TerasLoadingState label="Loading onboarding history…" skeleton="details" /> : null}
       {runtime.error || runtime.requestPage && (runtime.requestPage.records.length > 0 || runtime.hasPreviousRequestPage || runtime.requestPage.next_cursor) ? <TerasContentTray kicker="Previous onboarding requests"
         description={runtime.requestPage ? runtime.requestPage.pending_request_count
@@ -244,7 +255,8 @@ export function RepositoryIntakeDialog({ repository, custodyResult, ownerReposit
         {!runtime.error && runtime.requestPage && (runtime.requestPage.records.length > 0 || runtime.hasPreviousRequestPage || runtime.requestPage.next_cursor) ? <TerasRegisterPagination label="Repository onboarding requests" offset={runtime.requestPageOffset} count={runtime.requestPage?.records.length ?? 0} page={runtime.requestPageNumber}
           pending={runtime.pending} unavailable={Boolean(runtime.error)} hasPrevious={!busy && runtime.hasPreviousRequestPage} hasNext={!busy && Boolean(runtime.requestPage?.next_cursor)}
           onPrevious={()=>void runtime.previousRequestPage().catch(()=>undefined)} onNext={()=>void runtime.nextRequestPage().catch(()=>undefined)} /> : null}
-        {runtime.requestPage?.records.length ? <TerasList frame="contained" scrollHeight="short">
+        {runtime.requestPage?.records.length ? <TerasList frame="contained"
+          scrollHeight={runtime.requestPage.records.length > 2 ? "medium" : undefined}>
           {runtime.requestPage.records.map(entry => <TerasSignalItem key={entry.request_id}
             label={repository.name} title={`${entry.classification === "admitted" ? "Approval for activation" : entry.classification === "proposed" ? "Setup and review" : "Outside managed workspace"} · ${entry.status.replaceAll("-", " ")}`} detail={new Date(entry.updated_at).toLocaleString()}
             {...(busy ? { statusLabel: "Reading" } : { ariaLabel: `Open registration request ${entry.request_id}`, actionLabel: "Open request", onSelect: () => requestLeave(() => setReview({ requestId: entry.request_id, decision: entry.classification,
@@ -262,7 +274,7 @@ export function RepositoryIntakeDialog({ repository, custodyResult, ownerReposit
         ...(runtime.requestPage?.records ?? []).map(entry => ({ label: "Original registration request", value: entry.request_id })),
       ]} />
       {(attempted && issues.length > 0) || preparationError || runtime.error || (!preview && !custody) ? <div ref={errorRef} tabIndex={-1} role="alert">
-        <TerasContentTray kicker="Check registration details" description={preparationError ?? runtime.error?.message ?? (!custody ? "A successful custody receipt for this exact repository is required." : undefined)}>
+        <TerasContentTray kicker="Check registration details" description={preparationError ?? runtime.error?.message ?? (!custody ? "Couldn’t verify that this repository was created or linked in Repositories." : undefined)}>
           {attempted && issues.length ? <ul>{issues.map(issue => <li key={issue}>{issue}</li>)}</ul> : null}
         </TerasContentTray>
       </div> : null}
