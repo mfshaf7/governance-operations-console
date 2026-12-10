@@ -1,0 +1,41 @@
+.compactShell[data-width="medium"][data-height="fill"] {
+  --teras-modal-height-cap: 43rem;
+}
+
+.timeline {
+  min-width: 0;
+}
+
+.checkName {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.checkName svg {
+  flex-shrink: 0;
+  color: var(--amber);
+}
+
+.note {
+  margin: 0 0 0.65rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .troubleshootingTransition {
+    animation: troubleshootingEnter 180ms ease-out;
+  }
+}
+
+@keyframes troubleshootingEnter {
+  from {
+    opacity: 0.5;
+    transform: translateX(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}

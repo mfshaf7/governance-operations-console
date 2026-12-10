@@ -120,11 +120,12 @@ while a local draft or receipt exists, the UI must show stale, conflict, or
 review-only posture before continuing. It must not apply a local receipt against
 an unknown source version or render local handoff as source-routed backend truth.
 
-Visible Proposal summary cards must be computed from the current effective
-proposal projection rows. They must not
-read the fixture `summary` field directly because that field is only seed
-read-model context and does not include console-captured records or locally
-recorded workflow outcomes.
+Proposal summary cards use counts from the Proposal register read with the
+current search and source filter. Total covers all states except Retired.
+Review covers Captured, Triaged, and Ready to route. Waiting covers
+proposals waiting on a repository or source decision. Each card selects the
+corresponding register status. Disconnected preview counts its effective rows
+using the same groups, including local capture and workflow outcomes.
 
 ## Primary Surfaces
 

@@ -31,8 +31,10 @@ export function RepositoryControlOverviewPanel({
   onOpenRepositoryRequestDraft,
   requestSubmittedAt,
   summary,
+  summaryLoading,
+  statusFilter,
+  onStatusChange,
   workspaceStatus,
-  partial = false, unavailable = false,
 }: {
   canOpenRepositoryRequest: boolean;
   canLinkRepository: boolean;
@@ -46,8 +48,10 @@ export function RepositoryControlOverviewPanel({
   onOpenRepositoryRequestDraft: () => void;
   requestSubmittedAt: string | null;
   summary: RepositoryWorkspaceSummaryMetric[];
+  summaryLoading: boolean;
+  statusFilter: string;
+  onStatusChange: (value: string) => void;
   workspaceStatus: OperationSurfaceStatusModel;
-  partial?: boolean; unavailable?: boolean;
 }) {
   const status = projectOperationSurfaceStatusModel(workspaceStatus);
   const items = status.items.filter(item => item.id !== "boundary").map(item => {
@@ -78,14 +82,20 @@ export function RepositoryControlOverviewPanel({
   return (
     <TerasRecordControlOverviewGrid>
       <TerasRecordControlSummaryPanel
-        description={preview ? "Counts cover the repositories in this preview."
-          : unavailable ? "Totals are unavailable until the repository list and registration status can be checked."
-            : partial ? "Counts cover only the repositories checked so far."
-              : "Counts cover repository records and their current workspace registration status."}
+        description={summaryLoading ? "Loading totals for this search…" : summary.some(item => item.value === "—")
+          ? "Totals are unavailable. You can still use the register filters."
+          : "Select a count to filter the register by workspace registration status."}
         kicker="Summary"
-        metrics={summary.map(item => ({
-          ...item, value: unavailable ? "—" : item.value, label: item.id === "ready" ? "Ready to register" : item.id === "admitted" ? "Registered" : item.id === "blocked" ? "Needs attention" : item.label,
-        }))}
+        metrics={summary.map(item => {
+          const target = item.id === "total" ? "all" : item.id;
+          return {
+            ...item, label: item.id === "ready" ? "Ready to register" : item.id === "admitted" ? "Registered" : item.id === "blocked" ? "Needs attention" : item.label,
+            action: item.value !== "—" ? {
+              pressed: statusFilter === target,
+              onClick: () => onStatusChange(statusFilter === target ? "all" : target),
+            } : undefined,
+          };
+        })}
         statusButtonAttribute="data-repository-status-button"
         title="Repository overview"
         surfaceStatus={{ ...status, items, detailPresentation: "compact", detailWidth: "compact" }}

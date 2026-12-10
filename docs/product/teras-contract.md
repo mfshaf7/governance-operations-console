@@ -628,6 +628,10 @@ row, keyboard focus, sticky header, compact density, and scroll frame behavior
 for those intents. Domain code supplies display-ready cell content, row ids,
 selection handlers, action handlers, and source-specific projection only.
 
+Use the title treatment for the record name, including names with no
+description. Render standalone facts such as Route and Visibility as
+regular-weight cell text.
+
 Every table supplies a stable, human-readable `ariaLabel`. It identifies the
 register for assistive technology and scopes its optional column-width
 preferences. Do not include record ids or user-entered content in that label.
@@ -837,11 +841,41 @@ Summary metrics use `TerasSummaryCard` and `TerasSummaryCardGrid`. The
 do not introduce domain-named summary-card variants for Proposal, Repository,
 Prototype, or future compact controls.
 
+When a summary metric maps to a register filter, make the summary card a
+keyboard-operable toggle with a visible selected state. Keep the label and
+value aligned with the passive card, including while the count loads. Card
+activation and the filter control must select the same value. Activating
+the selected card clears that status filter. Keep search and other filters
+and return the register to its first page when the status changes. Give grouped counts and
+totals with exclusions explicit filter values that match their membership.
+
+Count across all matching register pages under the current search and
+non-status filters. Applying a status filter must leave the other summary
+counts and the last known source status visible for that same scope. Show the
+loading state in the register when the rows require a new read. Apply local
+filters immediately when the register already has the complete dataset. Use
+the register's authoritative status rules and read compact counts without downloading all
+rows to the browser.
+Use passive cards for metrics that have no matching register filter. Show a
+loading or unavailable state until a complete count is available. Check these
+behaviors during every register walkthrough, including grouped statuses,
+empty results, and pagination.
+
 Non-summary card collections use `TerasCardGrid`. Do not create surface-named
 card grid wrappers such as dashboard, proposal, repository, or prototype card
 grids when the grid only arranges neutral Teras cards.
 
-Framed content sections use `TerasContentTray`. Use `TerasTrayStack` only for
+Framed content sections use `TerasContentTray`. Use `actionsLayout="inline"`
+for brief guidance with a related action or filter. Read the purpose or
+failure reason on the left and operate the control on the right. Long
+forms continue to use full-width fields with their own labels and help.
+Use the compact kicker for a short label in an inline tray. Tray kickers and
+metadata card labels use 0.56rem text and 0.14em letter spacing. Metadata card
+values use 0.8rem text. Metadata card descriptions and tray descriptions use
+0.72rem text.
+Preserve the established text hierarchy when moving a control into the
+inline layout.
+Use `TerasTrayStack` only for
 arranging trays or related content; it must not become a second framed content
 primitive. Status facts are structured data and should project through the
 owning status surface or `TerasMetadataList`, not through a separate

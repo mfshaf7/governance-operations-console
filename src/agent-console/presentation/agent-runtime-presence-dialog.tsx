@@ -1,6 +1,6 @@
 "use client";
 
-import { TerasDialog, TerasMetadataList } from "@/teras";
+import { TerasDialog, TerasDialogMetadata, TerasPanel, TerasPanelHeader, TerasTechnicalDetails } from "@/teras";
 
 import {
   agentRuntimeGovernanceLabel,
@@ -31,11 +31,11 @@ function runtimeActivityLabel(runtime: AgentRuntimePresence) {
   }
 
   if (runtime.state === "failed") {
-    return "Provider unavailable";
+    return "The assistant service is offline."
   }
 
   if (runtime.state === "waiting") {
-    return "Waiting for a fresh provider observation";
+    return "Checking the assistant connection."
   }
 
   return "No active request";
@@ -75,75 +75,43 @@ export function AgentRuntimePresenceDialog({
     <TerasDialog
       contentOverflow="auto"
       height="content"
-      description="Live runtime identity, responsibility, activity, and model-profile linkage."
-      kicker="Agent Runtime"
+      description="Inspect this panel’s current activity and model observation."
+      kicker="Agent panel"
       onClose={onClose}
       open={open}
-      title="Runtime Details"
+      title={runtime.displayName}
       width="standard"
     >
-      <TerasMetadataList
-        wrap
-        items={[
-          { label: "Runtime", value: runtime.displayName },
+      <TerasPanel frame="padded" treatment="rail" tone={stateTone} fit="content">
+        <TerasPanelHeader
+          kicker="Panel state"
+          title="Current activity"
+          description={runtimeActivityLabel(runtime)}
+          statusLabel={agentRuntimeStateLabel[runtime.state]}
+          statusTone={stateTone}
+        />
+      </TerasPanel>
+      <TerasDialogMetadata ariaLabel="Agent panel details" items={[
+        { label: "Workspace", value: runtime.ownerSurface },
+        { label: "Mode", value: interactionModeLabel(runtime.interactionMode) },
+        { label: "Observed model", value: runtime.model ?? "Not observed" },
+        { label: "Last activity", value: formatRuntimeTimestamp(runtime.lastActivityAt) },
+      ]} />
+      <TerasTechnicalDetails items={[]}>
+        <TerasDialogMetadata ariaLabel="Agent technical details" items={[
           { label: "Runtime ID", value: runtime.runtimeId },
-          {
-            label: "State",
-            tone: stateTone,
-            value: agentRuntimeStateLabel[runtime.state],
-          },
-          { label: "Originating surface", value: runtime.ownerSurface },
-          {
-            label: "Interaction Mode",
-            value: interactionModeLabel(runtime.interactionMode),
-          },
           { label: "Provider", value: runtime.provider },
-          { label: "Observed model", value: runtime.model ?? "No effective model observed" },
-          {
-            detail: runtime.modelProfileVersion
-              ? `Version ${runtime.modelProfileVersion}`
-              : "Profile version not observed; this reference does not establish current profile approval",
-            label: "Configured profile",
-            value: runtime.modelProfileRef ?? "No governed profile",
-          },
-          {
-            label: "Governance",
-            tone:
-              runtime.governancePosture === "governed"
-                ? "ok"
-                : runtime.governancePosture === "unresolved"
-                  ? "warn"
-                  : "info",
-            value: agentRuntimeGovernanceLabel[runtime.governancePosture],
-          },
-          {
-            label: "Current Activity",
-            value: runtimeActivityLabel(runtime),
-          },
-          {
-            label: "Latest Invocation",
-            value: runtime.invocationRef ?? "No invocation recorded",
-          },
-          {
-            label: "Durable Run",
-            value: runtime.operationRunRef ?? "No durable run",
-          },
-          { label: "Registration Authority", value: runtime.sourceAuthority },
-          { label: "Registration Ref", value: runtime.sourceRef },
-          {
-            label: "Started",
-            value: formatRuntimeTimestamp(runtime.startedAt),
-          },
-          {
-            label: "Last Activity",
-            value: formatRuntimeTimestamp(runtime.lastActivityAt),
-          },
-          {
-            label: "Last Heartbeat",
-            value: formatRuntimeTimestamp(runtime.lastHeartbeatAt),
-          },
-        ]}
-      />
+          { label: "Configured profile", value: runtime.modelProfileRef ?? "No governed profile",
+            detail: runtime.modelProfileVersion ? `Version ${runtime.modelProfileVersion}` : "Profile version not observed." },
+          { label: "Request policy", value: agentRuntimeGovernanceLabel[runtime.governancePosture] },
+          { label: "Latest invocation", value: runtime.invocationRef ?? "No invocation recorded" },
+          { label: "Durable run", value: runtime.operationRunRef ?? "No durable run" },
+          { label: "Registration authority", value: runtime.sourceAuthority },
+          { label: "Registration reference", value: runtime.sourceRef },
+          { label: "Started", value: formatRuntimeTimestamp(runtime.startedAt) },
+          { label: "Last heartbeat", value: formatRuntimeTimestamp(runtime.lastHeartbeatAt) },
+        ]} />
+      </TerasTechnicalDetails>
     </TerasDialog>
   );
 }

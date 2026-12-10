@@ -25,6 +25,27 @@ source responsibility rules and native Teras modal foundation remain binding.
 - Priority details/actions follow the filtered queue. No match has no actionable
   selected priority.
 
+## System Health recovery
+
+Open System Health, select a service in Services or Events, and choose
+**View recovery guide** below the troubleshooting summary. The guide
+explains what to check for that service and what information to share
+with an administrator. **Open Health advisor** in the troubleshooting
+panel footer opens the advisor in the right zone. **Back** restores the
+troubleshooting view at the same service and returns focus to the opener.
+Ask a troubleshooting question to use the selected service’s observed
+readiness, recent events and recovery guidance. The Console binds those
+observations on the server. A disconnected preview keeps the question field
+visible with sending disabled. Under **AI connection**, **Open Agent
+diagnostics** shows the service observation and the open panels in this
+browser. **Inspect** opens one panel’s activity and model information.
+
+In Events, select **Startup and recovery** and choose **View startup
+recovery guide** to interpret the last recorded attempt. These read-only
+guides ship with the Console UI and open without an external document or
+service request. For customer packaging, provide a local copy of the
+startup guide and verify it opens with the Console stopped.
+
 ## Governance Activity
 
 The existing inline panel and Activity History share display projections over

@@ -242,7 +242,7 @@ export function RecentAiActivityPanel({ onOpenItem, relatedWorkspaceOpen }: {
         ) : (
           <p className={styles.activityCoverage} role={snapshot.error ? "status" : undefined}>{head.message}</p>
         )}
-        <div className={styles.runtimeList} ref={recentList}>
+        <div aria-label="Recent requests" className={styles.runtimeList} ref={recentList} role="group">
           {head.items.map(item => (
             <ActivityRow
               key={item.id}

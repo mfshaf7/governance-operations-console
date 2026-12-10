@@ -87,9 +87,9 @@ export const agentRuntimeStateLabel: Record<
   AgentRuntimeActivityState,
   string
 > = {
-  failed: "Failed",
+  failed: "Offline",
   idle: "Idle",
-  waiting: "Waiting",
+  waiting: "Checking",
   working: "Working",
 };
 

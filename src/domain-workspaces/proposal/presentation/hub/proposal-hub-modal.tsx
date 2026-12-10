@@ -102,7 +102,7 @@ export function ProposalHubModal({
     return sourceLoading || sourceError ? (
       <TerasModalShell surfaceId="proposal-workflow-source" title="Proposal Hub" kicker="Selected Proposal"
         width="medium" height="content" bodyLayout="scroll" onClose={onClose}>
-        {sourceError ? <TerasContentTray kicker="Details unavailable" description={sourceError}
+        {sourceError ? <TerasContentTray actionsLayout="inline" role="alert" kicker="Proposal details unavailable" description={sourceError}
           actions={<TerasActionButton emphasis="secondary" onClick={onRetrySource}>Retry details</TerasActionButton>} />
           : <TerasLoadingState fill label="Loading current proposal…" skeleton="details" />}
       </TerasModalShell>
@@ -181,7 +181,7 @@ export function ProposalHubModal({
     </TerasDialog>
   );
   if(sourceLoading || sourceError) return <><TerasModalShell surfaceId="proposal-workflow-source" title="Proposal Hub" kicker="Selected Proposal" width="medium" height="content" bodyLayout="scroll" onClose={onClose}>
-    {sourceError ? <TerasContentTray kicker="Details unavailable" description={sourceError} actions={<TerasActionButton emphasis="secondary" onClick={onRetrySource}>Retry details</TerasActionButton>} /> : <TerasLoadingState fill label="Loading current proposal…" skeleton="details" />}
+    {sourceError ? <TerasContentTray actionsLayout="inline" role="alert" kicker="Proposal details unavailable" description={sourceError} actions={<TerasActionButton emphasis="secondary" onClick={onRetrySource}>Retry details</TerasActionButton>} /> : <TerasLoadingState fill label="Loading current proposal…" skeleton="details" />}
   </TerasModalShell>{feedback}</>;
 
 

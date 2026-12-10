@@ -1,5 +1,7 @@
 "use client";
 import { useWorkspaceViewState } from "../../../../console-integration/registers/workspace-view-state.ts";
+import { useRegisterSummary } from "../../../../console-integration/registers/use-register-summary.ts";
+import { proposalRegisterStatuses } from "../../domain/proposal-types.ts";
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
@@ -37,7 +39,7 @@ import type { ProposalWorkflowSourceSnapshot } from "../../work-model/proposal-s
 import {
   proposalFilterRegisterRows,
   proposalWorkspaceSummaryMetrics,
-  proposalStatusFilterOptions,
+  proposalSummaryMetricsFromCounts,
   type ProposalIngressFilter,
   type ProposalStatusFilter,
 } from "../shared/proposal-display-model.ts";
@@ -81,8 +83,11 @@ export function useProposalControlController({
     null,
   );
   const proposalLiveRuntime = useProposalLiveRuntime({query:proposalSearch,status:proposalStatusFilter,ingress:proposalIngressFilter},selectedProposalId,hubProposalId ?? inspectedProposalId);
-  const liveSnapshot = proposalLiveRuntime.snapshot;
-  const previewMode = liveSnapshot?.mode === "disconnected-preview";
+  const { snapshot: liveSnapshot, sourceSnapshot } = proposalLiveRuntime;
+  const previewMode = sourceSnapshot?.mode === "disconnected-preview";
+  const summaryCounts = useRegisterSummary(proposalLiveRuntime.sourceMode === "live"
+    ? `/api/proposals?${new URLSearchParams({view:"summary",query:proposalSearch.trim().toLowerCase(),ingress:proposalIngressFilter})}`
+    : null, proposalRegisterStatuses);
   const runtimeCapabilities = getProposalRuntimeCapabilities();
   const proposalRuntimeProjection = useSyncExternalStore(
     subscribeProposalRuntimeProjection,
@@ -338,24 +343,28 @@ export function useProposalControlController({
       }),
     [proposalIngressFilter, proposalSearch, proposalStatusFilter, proposals, previewMode, liveSnapshot],
   );
-  const selectedProposal = useMemo(
-    () =>
-      proposals.find((proposal) => proposal.id === selectedProposalId) ??
-      (entryIntent?.subjectRef === selectedProposalId ? null : proposals[0] ?? null),
-    [entryIntent, proposals, selectedProposalId],
-  );
-  const proposalStatusOptions = useMemo(
-    () => previewMode ? proposalStatusFilterOptions(proposals) : [
-      {label:"All states",value:"all" as const},...(["captured","triaged","ready-to-route","waiting-on-repository","waiting-on-source","parked","done","retired"] as const).map(value=>({value,label:({captured:"Captured",triaged:"Triaged","ready-to-route":"Review","waiting-on-repository":"Repo needed","waiting-on-source":"Needs source",parked:"Parked",done:"Done",retired:"Delivery retired"})[value]}))],
-    [proposals,previewMode],
-  );
+  const selectedProposal = useMemo(() => {
+    const candidates = liveSnapshot === null && !previewMode && sourceSnapshot?.status === "current"
+      ? projectProposalLiveRecords(sourceSnapshot.records)
+      : proposals;
+    return candidates.find((proposal) => proposal.id === selectedProposalId) ??
+      (entryIntent?.subjectRef === selectedProposalId ? null : candidates[0] ?? null);
+  }, [entryIntent, liveSnapshot, previewMode, proposals, selectedProposalId, sourceSnapshot]);
+  const proposalStatusOptions: {label: string; value: ProposalStatusFilter}[] = [
+    {label:"All states",value:"all"}, {label:"All except retired",value:"non-retired"},
+    {label:"Review",value:"review"}, {label:"Waiting",value:"waiting"},
+    {label:"Parked",value:"parked"}, {label:"Done",value:"done"},
+    {label:"Captured",value:"captured"}, {label:"Triaged",value:"triaged"},
+    {label:"Handoff review",value:"ready-to-route"}, {label:"Repo needed",value:"waiting-on-repository"},
+    {label:"Needs source",value:"waiting-on-source"}, {label:"Delivery retired",value:"retired"},
+  ];
   const summary = useMemo(
-    () => {
-      const metrics = proposalWorkspaceSummaryMetrics(!previewMode && liveSnapshot?.page ? filteredProposals : proposals);
-      return !liveSnapshot || (!previewMode && liveSnapshot.status === "offline" && liveSnapshot.records.length === 0)
-        ? metrics.map(metric=>({...metric,value:"—"})) : metrics;
-    },
-    [proposals,previewMode,liveSnapshot,filteredProposals],
+    () => previewMode
+      ? proposalWorkspaceSummaryMetrics(proposalFilterRegisterRows({
+        ingressFilter: proposalIngressFilter, proposals, search: proposalSearch, statusFilter: "all",
+      }))
+      : proposalSummaryMetricsFromCounts(summaryCounts ?? undefined),
+    [proposals, previewMode, proposalIngressFilter, proposalSearch, summaryCounts],
   );
   const inspectedProposal = useMemo(
     () =>
@@ -505,7 +514,7 @@ export function useProposalControlController({
       outcomeUnknown: captureOutcomeUnknown,
       canRetry: captureCanRetry,
       error: captureError ?? captureRecoveryFailure,
-      available: previewMode || liveSnapshot?.status === "current",
+      available: previewMode || sourceSnapshot?.status === "current",
       canSubmit: canSubmitCapture,
       close: () => { if (!capturePending) setCaptureOpen(false); },
       context: captureContext,
@@ -524,7 +533,7 @@ export function useProposalControlController({
         setCaptureResult(null);
       },
     },
-    source: { loading: liveSnapshot === null, error: liveSnapshot?.error ?? null,
+    source: { loading: liveSnapshot === null, hasRead: sourceSnapshot !== null, error: liveSnapshot?.error ?? null,
       page: liveSnapshot?.page ?? null, pagePending: proposalLiveRuntime.pagePending, pageError: proposalLiveRuntime.pageError,
       pageRecovery: proposalLiveRuntime.pageRecovery,
       hasPrevious:proposalLiveRuntime.hasPrevious,onNext:proposalLiveRuntime.loadMore,onPrevious:proposalLiveRuntime.previousPage,
@@ -635,7 +644,8 @@ export function useProposalControlController({
     selectedProposal,
     selectedProposalHubProjection,
     summary,
-    workspaceStatus: proposalLiveWorkspaceStatus(liveSnapshot),
+    summaryLoading: !previewMode && summaryCounts === undefined && !sourceSnapshot?.error,
+    workspaceStatus: proposalLiveWorkspaceStatus(sourceSnapshot),
   };
 }
 

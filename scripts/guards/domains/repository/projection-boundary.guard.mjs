@@ -74,7 +74,8 @@ export const guard = {
     assertIncludes(failures, controller, [
       "projectRepositoryEffectiveRecordProjections",
       "recordProjectionById",
-      "repositorySummaryFromRecords(overviewRecords)",
+      "repositorySummaryFromRecords(overviewRecords.filter",
+      "repositorySummaryFromCounts(summaryCounts",
       "useRepositoryLifecycleLiveRuntime",
       "openRepositoryLifecycle",
       "runtimeProjection: repositoryRuntimeProjection",

@@ -817,7 +817,7 @@
   margin: 0;
   color: var(--teras-inner-title-muted, rgba(255, 218, 148, 0.62));
   font-family: "IBM Plex Mono", monospace;
-  font-size: 0.5rem;
+  font-size: 0.56rem;
   font-weight: 900;
   letter-spacing: 0.14em;
   line-height: 1.18;
@@ -853,7 +853,7 @@
   display: block;
   margin: 0.18rem 0 0;
   color: rgba(255, 247, 231, 0.95);
-  font-size: 0.68rem;
+  font-size: 0.8rem;
   font-weight: 500;
   line-height: 1.35;
   overflow-wrap: anywhere;
@@ -906,7 +906,7 @@
   display: block;
   margin-top: 0.18rem;
   color: rgba(245, 239, 226, 0.56);
-  font-size: 0.58rem;
+  font-size: 0.72rem;
   line-height: 1.32;
   overflow-wrap: anywhere;
 }
@@ -1212,7 +1212,14 @@
   --teras-summary-card-rgb: 255, 193, 90;
 }
 
-.terasSummaryCard:hover {
+button.terasSummaryCard {
+  display: grid;
+  align-content: start;
+  cursor: pointer;
+  text-align: left;
+}
+
+button.terasSummaryCard:is(:hover, :focus-visible, [aria-pressed="true"]) {
   border-color: rgba(var(--teras-summary-card-rgb), 0.86);
   background:
     radial-gradient(circle at 12% 0%, rgba(var(--teras-summary-card-rgb), 0.2), transparent 42%),
@@ -1227,7 +1234,11 @@
     0 0 0 1px rgba(var(--teras-summary-card-rgb), 0.16),
     0 22px 58px rgba(var(--teras-summary-card-rgb), 0.22),
     0 16px 38px rgba(0, 0, 0, 0.34);
-  transform: translateY(-2px);
+}
+
+button.terasSummaryCard:focus-visible {
+  outline: 2px solid rgba(var(--teras-summary-card-rgb), 0.9);
+  outline-offset: 2px;
 }
 
 .terasSummaryCard[data-variant="prominent"] {
@@ -1238,6 +1249,7 @@
 .terasSummaryCardContent {
   position: relative;
   min-width: 0;
+  display: block;
 }
 
 .terasSummaryCardLabel,
@@ -1246,6 +1258,7 @@
 }
 
 .terasSummaryCardLabel {
+  display: block;
   overflow: hidden;
   color: rgba(255, 218, 148, 0.68);
   font-family: "IBM Plex Mono", monospace;
@@ -3282,7 +3295,7 @@
   font-family: "IBM Plex Mono", monospace;
   font-size: 0.56rem;
   font-weight: 900;
-  letter-spacing: 0;
+  letter-spacing: 0.14em;
   line-height: 1;
   text-transform: uppercase;
 }
@@ -3323,6 +3336,42 @@
 
 .terasContentTrayActions > * {
   flex: 0 0 auto;
+}
+
+.terasContentTrayInline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.52rem 0.85rem;
+}
+
+.terasContentTrayCopy {
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+
+.terasContentTrayCopy > .terasContentTrayTitle + .terasContentTrayDescription {
+  margin-top: 0.34rem;
+}
+
+.terasContentTrayInlineActions {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+
+.terasContentTrayInlineActions > * {
+  min-width: 0;
+}
+
+.terasContentTrayInlineActions > a {
+  font-size: 0.72rem;
+  line-height: 1.42;
+}
+
+.terasContentTrayInline + .terasContentTrayBody {
+  margin-top: 0.64rem;
 }
 
 .terasContentTray[data-tone="muted"] button:disabled {

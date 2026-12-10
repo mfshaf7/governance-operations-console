@@ -6,6 +6,7 @@ import { assertProposalLiveSnapshot, assertProposalOosHistory, assertProposalOos
 import type { ProposalLiveRecord, ProposalLiveSnapshot, ProposalRegisterSelection } from "./proposal-live-types.ts";
 
 const proposalPollIntervalMs = 15_000;
+const previewSourceSelection: ProposalRegisterSelection = { query: "", status: "all", ingress: "all" };
 type PageRecovery = "next" | "previous" | "refresh";
 
 function message(value: unknown) { return isProposalLiveApiError(value) ? value.error : value instanceof Error ? value.message : "Proposal source is unavailable."; }
@@ -23,7 +24,9 @@ function mergeHistory(previous: ProposalLiveRecord, next: ProposalLiveRecord) {
 }
 export function useProposalSourceRead(selection: ProposalRegisterSelection, selectedId: string, pinnedId: string | null) {
   const {pageSize}=useRegisterPageSize("Proposal");
-  const [snapshot, setSnapshot] = useState<ProposalLiveSnapshot | null>(null);
+  const [sourceSnapshot, setSnapshot] = useState<ProposalLiveSnapshot | null>(null);
+  const [settledPageKey, setSettledPageKey] = useState<string | null>(null);
+  const [sourceMode, setSourceMode] = useState<ProposalLiveSnapshot["mode"] | null>(null);
   const [details, setDetails] = useState<ProposalLiveRecord | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -36,12 +39,15 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
   const [pageRecovery, setPageRecovery] = useState<PageRecovery>("refresh");
   const [historyPending, setHistoryPending] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
-  const filterKey=JSON.stringify(selection),key=JSON.stringify([filterKey,pageSize]), keyRef = useRef(key), selectionRef = useRef(selection), sequence = useRef(0), detailSequence = useRef(0);
+  const sourceSelection = sourceMode === "disconnected-preview" ? previewSourceSelection : selection;
+  const filterKey=JSON.stringify(sourceSelection),key=JSON.stringify([filterKey,pageSize]), keyRef = useRef(key), selectionRef = useRef(sourceSelection), sequence = useRef(0), detailSequence = useRef(0);
+  // Connected pages are scoped to a selection. Disconnected preview filters local records.
+  const snapshot = settledPageKey === key || sourceSnapshot?.mode === "disconnected-preview" ? sourceSnapshot : null;
   const snapshotRef = useRef(snapshot), detailsRef = useRef(details), mounted = useRef(true);
   const reading = useRef<{key:string;promise:Promise<ProposalLiveSnapshot>} | null>(null);
   const pageRead = useRef<AbortController | null>(null);
   const pageErrorRef = useRef(pageError);
-  keyRef.current = key; selectionRef.current = selection; snapshotRef.current = snapshot; detailsRef.current = details;
+  keyRef.current = key; selectionRef.current = sourceSelection; snapshotRef.current = snapshot; detailsRef.current = details;
   pageErrorRef.current = pageError;
 
   const readPage = useCallback(async (cursor: string | null = null) => {
@@ -84,15 +90,18 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
         const next = await readPage(cursorRef.current);
         if (mounted.current && token === sequence.current && boundKey === keyRef.current) {
           if(afterMutation){setPreviousPages([]);setPageOffset(0);}
-          setSnapshot(next); setPageError(null);
+          setSourceMode(next.mode);
+          setSnapshot(next); setSettledPageKey(boundKey); setPageError(null);
         }
         return next;
       } catch(error) {
         const offline:ProposalLiveSnapshot = {mode:"live",status:"offline",observedAt:new Date().toISOString(),records:[],error:message(error)};
         if (mounted.current && token === sequence.current && boundKey === keyRef.current) {
           if([401,403].includes(Number((error as {status?:number}).status))){setDetails(null);detailSequence.current++;}
-          setSnapshot(previous => ![401,403].includes(Number((error as {status?:number}).status)) && previous?.mode === "live" ? {...offline,
-          observedAt:previous.observedAt,records:previous.records.map(row=>({...row,projection:{...row.projection,projection_state:"stale"}}))} : offline);
+          const previous = snapshotRef.current;
+          setSnapshot(!denied(error) && previous?.mode === "live" ? {...offline,
+            observedAt:previous.observedAt,records:previous.records.map(row=>({...row,projection:{...row.projection,projection_state:"stale"}}))} : offline);
+          setSettledPageKey(boundKey);
         }
         return offline;
       }
@@ -105,8 +114,16 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
   useEffect(() => {
     const controller = new AbortController();
     pageRead.current = controller;
-    mounted.current = true; cursorRef.current=null;setPreviousPages([]);setPageOffset(0);setSnapshot(null); if(lastFilter.current!==filterKey)setDetails(null);lastFilter.current=filterKey; setDetailError(null); setPageError(null);
-    const debounce = window.setTimeout(()=>void refresh(), selection.query ? 350 : 0);
+    mounted.current = true;
+    cursorRef.current = null;
+    setPreviousPages([]);
+    setPageOffset(0);
+    setSettledPageKey(null);
+    if (lastFilter.current !== filterKey) setDetails(null);
+    lastFilter.current = filterKey;
+    setDetailError(null);
+    setPageError(null);
+    const debounce = window.setTimeout(()=>void refresh(), sourceSelection.query ? 350 : 0);
     const timer = window.setInterval(()=>{if(document.visibilityState === "visible" && !pageErrorRef.current)void refresh();},proposalPollIntervalMs);
     return ()=>{controller.abort();window.clearTimeout(debounce);window.clearInterval(timer);sequence.current++;detailSequence.current++;};
   }, [key,refresh]);
@@ -197,5 +214,5 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
     if(!row && currentId===details.projection.proposal_id)return {...snapshot,records:[...snapshot.records,{...details,selectedOnly:true}]};
     return snapshot;
   },[snapshot,details,currentId]);
-  return {snapshot:effectiveSnapshot,refresh,refreshSelected,detailLoading,detailError,loadMore,previousPage,hasPrevious:previousPages.length>0,pageOffset,pageNumber:previousPages.length+1,pagePending,pageError,pageRecovery,loadHistory,historyPending,historyError};
+  return {snapshot:effectiveSnapshot,sourceSnapshot,sourceMode,refresh,refreshSelected,detailLoading,detailError,loadMore,previousPage,hasPrevious:previousPages.length>0,pageOffset,pageNumber:previousPages.length+1,pagePending,pageError,pageRecovery,loadHistory,historyPending,historyError};
 }

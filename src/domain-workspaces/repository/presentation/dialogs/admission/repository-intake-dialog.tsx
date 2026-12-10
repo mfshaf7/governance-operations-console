@@ -196,7 +196,7 @@ export function RepositoryIntakeDialog({ repository, custodyResult, ownerReposit
               options={[{ label: "Choose a repository with shared checks", value: "" }, ...ownerRepositories.map(value => ({ label: value, value }))]}
               onValueChange={value => { setPreparationError(null); setCheckOwner(value); }} />
             {checks.current && checks.setup ? <TerasContentTray kicker="Recorded check plan" description={checks.setup.notes} /> : null}
-            {checkOwner ? <TerasContentTray kicker={checks.status === "loading" ? "Reading check plan" : checks.error ? "Check plan unavailable" : "Shared checks"}
+            {checkOwner ? <TerasContentTray actionsLayout="inline" kicker={checks.status === "loading" ? "Reading check plan" : checks.error ? "Check plan unavailable" : "Shared checks"}
               description={checks.error ?? (checks.status === "loading" ? "Reading the selected repository’s current plan…" : checks.setup?.catalogRefs.length ? `${checks.setup.catalogRefs.length} registered checks found.` : "This repository has no registered checks for this approach. Choose another repository or use repository-run tests.")}
               actions={<TerasActionButton emphasis="secondary" disabled={busy || checks.status === "loading"} onClick={() => { setPreparationError(null); void checks.load(); }}>Refresh check plan</TerasActionButton>} /> : null}
           </> : null}
@@ -238,20 +238,17 @@ export function RepositoryIntakeDialog({ repository, custodyResult, ownerReposit
             onValueChange={value => update("catalogRefs", value)} /> : null}
         </TerasFieldStack>
       </TerasContentTray> : null}
-      <TerasContentTray kicker="Repository setup" description={ownerSetupAvailable
-        ? "The repository is recorded for onboarding. Inspect or complete its source-review controls here, then return to the onboarding overview to review approval and activation."
+      <TerasContentTray kicker="Repository setup" actionsLayout="inline" description={ownerSetupAvailable
+        ? "Review or complete source controls before returning to onboarding for approval and activation."
         : "First choose Review onboarding and Record for setup and review. Once that request completes, source setup becomes available. Project use stays blocked until activation."}
         actions={custody && ownerSetupAvailable ? <TerasActionButton emphasis="secondary" disabled={busy} onClick={() => setOwnerSetup(true)}>Review repository setup</TerasActionButton> : undefined} />
       {runtime.pending && !runtime.requestPage ? <TerasLoadingState label="Loading onboarding history…" skeleton="details" /> : null}
-      {runtime.error || runtime.requestPage && (runtime.requestPage.records.length > 0 || runtime.hasPreviousRequestPage || runtime.requestPage.next_cursor) ? <TerasContentTray kicker="Previous onboarding requests"
+      {runtime.error || runtime.requestPage && (runtime.requestPage.records.length > 0 || runtime.hasPreviousRequestPage || runtime.requestPage.next_cursor) ? <TerasContentTray kicker="Previous onboarding requests" actionsLayout="inline"
         description={runtime.requestPage ? runtime.requestPage.pending_request_count
           ? "A registration request is still pending. Open it below before starting another."
           : runtime.requestPage.records.length ? "Open an earlier request to inspect its original decision and result." : "No previous registration requests."
           : runtime.error ? "Registration history could not be read. Refresh it before starting a review." : "Reading registration history…"}
-        actions={<TerasActionRow>
-          {runtime.error ? <TerasActionButton emphasis="secondary" disabled={!targetName || !custodyRequestId || busy} onClick={refreshJournal}>Retry onboarding history</TerasActionButton> : null}
-
-        </TerasActionRow>}>
+        actions={runtime.error ? <TerasActionButton emphasis="secondary" disabled={!targetName || !custodyRequestId || busy} onClick={refreshJournal}>Retry onboarding history</TerasActionButton> : undefined}>
         {!runtime.error && runtime.requestPage && (runtime.requestPage.records.length > 0 || runtime.hasPreviousRequestPage || runtime.requestPage.next_cursor) ? <TerasRegisterPagination label="Repository onboarding requests" offset={runtime.requestPageOffset} count={runtime.requestPage?.records.length ?? 0} page={runtime.requestPageNumber}
           pending={runtime.pending} unavailable={Boolean(runtime.error)} hasPrevious={!busy && runtime.hasPreviousRequestPage} hasNext={!busy && Boolean(runtime.requestPage?.next_cursor)}
           onPrevious={()=>void runtime.previousRequestPage().catch(()=>undefined)} onNext={()=>void runtime.nextRequestPage().catch(()=>undefined)} /> : null}

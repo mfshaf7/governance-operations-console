@@ -26,7 +26,7 @@ test("preview activity stays in the existing dock with keyboard-accessible histo
     await page.setViewportSize({ width, height: 1000 });
     const overflow = await activity.evaluate(node => node.scrollWidth - node.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
-    const list = activity.locator('[class*="runtimeList"]');
+    const list = activity.getByRole("group", { name: "Recent requests", exact: true });
     await list.hover(); await page.mouse.wheel(0, 10000);
     await expect.poll(() => list.evaluate(node => node.scrollTop > 0)).toBe(true);
     await expect(activity.getByRole("button", { name: /^Inspect activity: Suggest a story breakdown ·/ })).toBeInViewport();
@@ -56,14 +56,19 @@ test("preview activity stays in the existing dock with keyboard-accessible histo
   await expect(historyRow).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(history).toBeFocused();
-  const runtimeTrigger = page.getByRole("button", { name: "Open Agent Runtime status", exact: true });
+  const runtimeTrigger = page.getByRole("button", { name: "Open System Health", exact: true });
   await runtimeTrigger.click();
-  const status = page.getByRole("dialog", { name: "Agent Runtime Status", exact: true });
-  await status.getByText("Open panel diagnostics", { exact: true }).click();
-  await expect(status.getByRole("button", { name: "Inspect Docking Agent", exact: true })).toBeVisible();
+  const health = page.getByRole("dialog", { name: "System Health", exact: true });
+  await health.getByRole("row", { name: /^AI connection\b/ }).click();
+  const diagnosticsTrigger = health.getByRole("button", { name: "Open Agent diagnostics", exact: true });
+  await diagnosticsTrigger.click();
+  const diagnostics = page.getByRole("dialog", { name: "Agent diagnostics", exact: true });
+  await expect(diagnostics.getByRole("button", { name: "Inspect Docking Agent", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(diagnosticsTrigger).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(runtimeTrigger).toBeFocused();
-  await page.getByRole("complementary", { name: "Agent runtime", exact: true }).screenshot({ path: testInfo.outputPath("recent-ai-activity-dock.png") });
+  await page.getByRole("complementary", { name: "System status and AI activity", exact: true }).screenshot({ path: testInfo.outputPath("recent-ai-activity-dock.png") });
   expect(writes).toEqual([]);
 });
 for (const status of ["current", "offline"]) test(`live ${status} never displays preview activity`, async ({ page }) => {

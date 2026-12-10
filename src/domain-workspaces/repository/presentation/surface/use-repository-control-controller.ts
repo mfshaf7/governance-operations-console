@@ -1,5 +1,7 @@
 "use client";
 import { useWorkspaceViewState } from "../../../../console-integration/registers/workspace-view-state.ts";
+import { useRegisterSummary } from "../../../../console-integration/registers/use-register-summary.ts";
+import { repositoryMatchesSelection, repositoryRegisterStatuses } from "../../read-model/repository-register-selection.ts";
 
 import { repositoryCreationForProposal, repositoryCreationProposalId } from "../../../operation-integrations/proposal-repository-custody.ts";
 import { useProposalRepositoryGateRuntime, type ProposalCollectionRead } from "../../../operation-integrations/use-proposal-repository-gate-runtime.ts";
@@ -41,15 +43,13 @@ import {
   type RepositoryWorkspaceRecord,
 } from "../../read-model/repository-workspace-read-model.ts";
 import {
-  repositoryRuntimeLaneStatusLabel,
-  repositorySecurityBindingStatusLabel,
-  repositoryStatusFilterOptions,
   type RepositoryStatusFilter,
 } from "../shared/repository-display-model.ts";
 import {
   repositoryCanOpenRepositoryReview,
   repositoryCanResolveProposalGate,
   repositorySummaryFromRecords,
+  repositorySummaryFromCounts,
 } from "../shared/repository-control-projection.ts";
 import { useWorkspaceContinuityRuntime } from "../../../../workspace-continuity/live-runtime/use-workspace-continuity-runtime.ts";
 import { useRepositoryRegistrationStatus } from "../../../../workspace-registry/live-runtime/use-repository-registration-status.ts";
@@ -266,40 +266,13 @@ export function useRepositoryControlController({
     string | null
   >(null);
   const normalizedSearch = search.trim().toLowerCase();
+  const summaryCounts = useRegisterSummary(consoleRuntime.projection?.mode === "live" && view === "repositories"
+    ? `/api/repositories/register?${new URLSearchParams({view:"summary",q:normalizedSearch,account:accountFilter})}`
+    : null, repositoryRegisterStatuses);
   const filteredRecords = useMemo(
     () =>
-      primaryRecordIsolation.fixtureAllowed ? records.filter((record) => {
-        const matchesStatus =
-          statusFilter === "all" || record.admissionState === statusFilter;
-        const matchesSearch = normalizedSearch
-          ? [
-              record.admissionState,
-              record.boundary,
-              record.githubUrl,
-              record.id,
-              record.lastValidation,
-              record.lifecycle,
-              record.name,
-              record.nextAction,
-              record.owner,
-              record.purpose,
-              record.repoClass,
-              record.role,
-              record.routeSource,
-              record.runtimeLane.decision,
-              record.runtimeLane.profileRef,
-              repositoryRuntimeLaneStatusLabel(record.runtimeLane.status),
-              repositorySecurityBindingStatusLabel(
-                record.securityBinding.status,
-              ),
-            ]
-              .join(" ")
-              .toLowerCase()
-              .includes(normalizedSearch)
-          : true;
-
-        return matchesStatus && matchesSearch && (accountFilter === "all" || record.providerIdentity?.owner.toLowerCase() === accountFilter);
-      }) : records,
+      primaryRecordIsolation.fixtureAllowed ? records.filter(record =>
+        repositoryMatchesSelection(record,{query:normalizedSearch,status:statusFilter,account:accountFilter})) : records,
     [normalizedSearch, records, statusFilter, accountFilter,primaryRecordIsolation.fixtureAllowed],
   );
   const selectedRepository = useMemo(
@@ -350,13 +323,11 @@ export function useRepositoryControlController({
         : null,
     [lifecycleRepositoryId, records],
   );
-  const statusOptions = useMemo(
-    () => repositoryStatusFilterOptions(records),
-    [records],
-  );
   const summary = useMemo(
-    () => repositorySummaryFromRecords(overviewRecords),
-    [overviewRecords],
+    () => primaryRecordIsolation.fixtureAllowed ? repositorySummaryFromRecords(overviewRecords.filter(record =>
+      repositoryMatchesSelection(record,{query:normalizedSearch,status:"all",account:accountFilter})))
+      : repositorySummaryFromCounts(summaryCounts ?? undefined),
+    [overviewRecords, primaryRecordIsolation.fixtureAllowed, normalizedSearch, accountFilter, summaryCounts],
   );
   const currentOwnersAvailable = custodyRuntime.sourceStatus === "current" && continuityRuntime.mode === "live";
   function workspaceRegistrationFor(record: RepositoryWorkspaceRecord | null | undefined) {
@@ -809,12 +780,13 @@ export function useRepositoryControlController({
     filters: {
       account: accountFilter,
       onAccountChange: setAccountFilter,
-      accountOptions: [{label: "All accounts", value: "all"}, ...[...new Set([...(connections.value?.connections.map(item=>item.account.toLowerCase())??[]),...records.flatMap(record => record.providerIdentity ? [record.providerIdentity.owner.toLowerCase()] : [])])].sort().map(account => ({label: account, value: account}))],
+      accountOptions: [{label: "All accounts", value: "all"}, ...[...new Set([...(connections.value?.connections.map(item=>item.account.toLowerCase())??[]),...records.flatMap(record => record.providerIdentity ? [record.providerIdentity.owner.toLowerCase()] : []),
+        ...(accountFilter === "all" ? [] : [accountFilter])])].sort().map(account => ({label: account, value: account}))],
       onSearchChange: setSearch,
       onStatusChange: (value:string)=>setStatusFilter(value as RepositoryStatusFilter),
       search,
       status: statusFilter,
-      statusOptions: primaryRecordIsolation.fixtureAllowed ? statusOptions : [{label:"All statuses",value:"all"},{label:"Registered",value:"admitted"},{label:"Ready to register",value:"ready"},{label:"Needs attention",value:"blocked"},{label:"Retired",value:"retired"}],
+      statusOptions: [{label:"All statuses",value:"all"},{label:"Registered",value:"admitted"},{label:"Ready to register",value:"ready"},{label:"Needs attention",value:"blocked"},{label:"Retired",value:"retired"}],
     },
     history: {
       initialFocus: historyFocus,
@@ -871,8 +843,7 @@ export function useRepositoryControlController({
         registrationStatus.retry();
         await Promise.allSettled([custodyRuntime.refresh(), continuityRuntime.load()]);
       },
-      partial: Boolean(custodyRuntime.catalog.cursor || registrationStatus.error),
-      unavailable: !primaryRecordIsolation.fixtureAllowed && (custodyRuntime.sourceStatus !== "current" || continuityRuntime.mode !== "live"),
+      summaryLoading: !primaryRecordIsolation.fixtureAllowed && summaryCounts === undefined && consoleRuntime.projection?.mode === "live",
       onOpenRepositoryRequestDraft: openRepositoryRequestDraft,
       requestSubmittedAt,
       summary,

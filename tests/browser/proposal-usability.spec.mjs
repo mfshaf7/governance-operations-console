@@ -45,6 +45,13 @@ async function open(page,options={}) {
   if(path==='/api/console/capabilities')return route.fulfill({json:fixture.capabilities});
   if(path==='/api/workspace-continuity')return route.fulfill({json:fixture.continuity});
   if(path==='/api/proposals'){
+   if (options.reviewGate && url.searchParams.get('status') === 'review' && !url.searchParams.has('view')) await options.reviewGate;
+   if (options.disconnected) return route.fulfill({json:{
+    mode: 'disconnected-preview', status: 'current', observedAt: new Date().toISOString(), records: [],
+   }});
+   if (options.summaryCounts && url.searchParams.get('view') === 'summary') {
+    return route.fulfill({json:{counts:options.summaryCounts,next_cursor:null}});
+   }
    if(registerFailure)return route.fulfill({status:registerFailure,json:{mode:'live',status:'offline',code:'synthetic_source_unavailable',error:'The proposal backlog is unavailable.'}});
    const query=(url.searchParams.get('query')??'').trim().toLowerCase(),cursor=url.searchParams.get('cursor'),second=cursor==='page:2';
    if(second&&nextFailure)return route.fulfill({status:nextFailure,json:{mode:'live',status:'offline',code:'synthetic_source_unavailable',error:'The next page is unavailable.'}});
@@ -61,7 +68,7 @@ async function open(page,options={}) {
   return route.abort();
  });
  await page.goto(base,{waitUntil:'domcontentloaded',timeout:90000});
- await page.waitForFunction(()=>{const n=document.querySelector('button[title="Open PROPOSAL"]'),k=n&&Object.keys(n).find(k=>k.startsWith('__reactProps$'));return Boolean(k&&n[k].onClick);});
+ await page.waitForFunction(()=>{const n=document.querySelector('button[title="Open PROPOSAL"]'),k=n&&Object.keys(n).find(k=>k.startsWith('__reactProps$'));return Boolean(k);});
  await page.locator('button[title="Open PROPOSAL"]').click();
  await expect(page.locator('[data-proposal-control-surface="true"]')).toBeVisible();
  return {records,writes,reads,errors,releaseCommand,recoverPage:()=>{nextFailure=0;},recoverDetails:()=>{detailFailure=0;},recoverHistory:()=>{historyFailure=0;},recoverRegister:()=>{registerFailure=0;}};
@@ -93,6 +100,44 @@ async function stubAdvisorConversationOwner(page) {
    operatorId: 'operator:fixture',
    snapshot: { kind: 'advisor-conversation', subject_id: id, record: records.get(id) ?? null, recoveries: [] },
   } });
+ });
+}
+
+for (const disconnected of [true, false]) {
+ test(`status filters keep the Proposal summary steady in ${disconnected ? "disconnected preview" : "connected mode"}`, async ({page}) => {
+  let finishReview;
+  const reviewGate = new Promise(resolve => { finishReview = resolve; });
+  const { reads, records } = await open(page, { disconnected, reviewGate,
+   summaryCounts:{captured:26,triaged:0,parked:0,done:0,retired:0,"ready-to-route":0,"waiting-on-repository":0,"waiting-on-source":0},
+  });
+  const summary = page.locator('[data-teras-record-control-summary-panel]');
+  const review = summary.getByRole('button', {name:/^Review \d+$/});
+  const loading = page.locator('[data-proposal-register] [data-teras-loading]');
+  const summaryReads = () => reads.filter(read => read.path === '/api/proposals' && read.query.view === 'summary').length;
+  try {
+   await expect(review).toBeVisible();
+   const summaryText = await summary.innerText();
+   const readsBefore = summaryReads();
+   if (!disconnected) await expect(review.locator("[data-teras-summary-value]")).toHaveText(String(records.length));
+   const register = page.locator('[data-proposal-register]');
+   const rowsBefore = await register.getByRole('row').count();
+   await review.click();
+   await expect(review).toHaveAttribute('aria-pressed','true');
+   if (disconnected) {
+    await expect.poll(() => register.getByRole('row').count()).toBeLessThan(rowsBefore);
+    expect(reads.some(read => read.path === '/api/proposals' && read.query.status === 'review')).toBe(false);
+   } else {
+    await expect(loading).toBeVisible();
+   }
+   expect(await summary.innerText()).toBe(summaryText);
+   expect(summaryReads()).toBe(readsBefore);
+   await expect(page.locator('[data-proposal-selected-launcher] [data-teras-loading]')).toHaveCount(0);
+   finishReview();
+   await expect(loading).toHaveCount(0);
+   await expect(review).toHaveAttribute('aria-pressed','true');
+  } finally {
+   finishReview();
+  }
  });
 }
 

@@ -42,6 +42,7 @@ export const aiActivityTasks: Readonly<Record<string, readonly [string, string]>
   "refinement-metadata": ["Metadata assistance", "Refinement"],
   "execution-tree": ["Execution tree assistance", "Execution"],
   "execution-architecture": ["Technical plan assistance", "Execution"],
+  "runtime-diagnostics": ["Service troubleshooting", "System Health"],
   "work-design-blocker": ["Blocker assistance", "Work Design"],
   "refinement-blocker": ["Blocker assistance", "Refinement"],
   "definition-design": ["Definition design assistance", "Orchestration"],

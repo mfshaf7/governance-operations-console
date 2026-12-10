@@ -1,14 +1,14 @@
 "use client";
 
-import { Bot } from "lucide-react";
+import { Activity } from "lucide-react";
 import { useState } from "react";
 
 import {
   AgentRuntimePresenceDialog,
   AgentRuntimeStatusDialog,
-  deriveAgentProviderReadinessState,
   agentRuntimeStateLabel,
   type AgentRuntimeActivityState,
+  type AgentRuntimePresence,
   type AgentProviderStatus,
   type RecentAiActivity,
   useActiveAgentRuntimes,
@@ -19,6 +19,14 @@ import {
   type ConsoleTone,
 } from "../console-shell-status";
 
+import {
+  TerasActionButton, TerasContentTray, TerasEmptyState, TerasRecordCellText,
+  TerasRecordTable, TerasStatusPill, type TerasRecordTableColumn,
+} from "@/teras";
+import { SystemHealthWorkspace } from "../../runtime-readiness/presentation/system-health-workspace";
+import { summarizeSystemHealth } from "../../runtime-readiness/model/system-health-summary";
+import type { ComponentHealthPage } from "../../runtime-readiness/model/system-component-diagnostics";
+import { projectionUnavailable, useDiagnosticRead, useSystemStatus } from "../../runtime-readiness/state/use-system-status";
 import styles from "./agent-runtime-dock.module.css";
 import { RecentAiActivityPanel } from "./recent-ai-activity-panel";
 
@@ -38,160 +46,102 @@ export function AgentRuntimeDock({
   relatedWorkspaceOpen: boolean;
   providerStatus: AgentProviderStatus | null;
 }) {
+  const [systemHealthOpen, setSystemHealthOpen] = useState(false);
   const [runtimeStatusOpen, setRuntimeStatusOpen] = useState(false);
+  const { status, connectionLost } = useSystemStatus(false);
+  const [readinessRetry, setReadinessRetry] = useState(0);
+  const readiness = useDiagnosticRead<ComponentHealthPage>("/api/system-status/components", true, 15_000, projectionUnavailable, readinessRetry);
+  const componentPage = readiness?.value ?? null;
+  const componentsLost = readiness?.connectionLost ?? false;
+  const health = summarizeSystemHealth(status, connectionLost, componentPage, componentsLost, providerStatus);
   const [selectedRuntimeId, setSelectedRuntimeId] = useState<string | null>(
     null,
   );
   const activeRuntimes = useActiveAgentRuntimes();
+  const panelColumns: TerasRecordTableColumn<AgentRuntimePresence>[] = [
+    { key: "panel", header: "Agent panel", intent: "primary",
+      render: runtime => <TerasRecordCellText title={runtime.displayName} description={runtime.ownerSurface} /> },
+    { key: "status", header: "Status", intent: "status",
+      render: runtime => <TerasStatusPill size="compact" tone={presenceTone[runtime.state]}>
+        {agentRuntimeStateLabel[runtime.state]}
+      </TerasStatusPill> },
+    { key: "inspect", header: "Action", intent: "action",
+      render: runtime => <TerasActionButton size="table-compact" emphasis="secondary"
+        aria-label={`Inspect ${runtime.displayName}`}
+        onClick={() => setSelectedRuntimeId(runtime.runtimeId)}>Inspect</TerasActionButton> },
+  ];
   const selectedRuntime =
     activeRuntimes.find(
       (runtime) => runtime.runtimeId === selectedRuntimeId,
     ) ?? null;
-  const providerState = deriveAgentProviderReadinessState(providerStatus);
-  const providerOnline = providerState === "online";
-  const runtimeHasFailure = activeRuntimes.some(
-    (runtime) => runtime.state === "failed",
-  );
-  const runtimeIsWaiting = activeRuntimes.some(
-    (runtime) => runtime.state === "waiting",
-  );
-  const runtimeTone: ConsoleTone = !providerStatus
-    ? "info"
-    : providerState === "offline" || runtimeHasFailure
-      ? "danger"
-      : providerState === "probing" || runtimeIsWaiting
-        ? "warn"
-        : "ok";
-  const runtimeStateLabel = providerStatus
-    ? providerState === "offline"
-      ? "OFFLINE"
-      : providerState === "probing"
-        ? providerStatus.observedAt
-          ? "STALE"
-          : "UNAVAILABLE"
-        : runtimeHasFailure || runtimeIsWaiting
-          ? "ATTENTION"
-          : "OOS REACHABLE"
-    : "PROBING";
-  const providerLabel = providerStatus
-    ? providerOnline
-      ? "Governed AI Gateway"
-      : providerState === "offline"
-        ? "Governed path unavailable"
-        : providerStatus.observedAt
-          ? "Observation stale"
-          : "Governed path unavailable"
-    : "Resolving governed path";
-  const modelLabel = providerStatus
-    ? providerOnline
-      ? providerStatus.model ?? "configured profile"
-      : providerState === "offline"
-        ? "no model"
-        : providerStatus.model ?? "waiting"
-    : "waiting";
-  const runtimeDetail = providerStatus
-    ? providerOnline
-      ? "OOS reachable; model readiness is not probed"
-      : providerStatus.error ??
-        (providerState === "offline"
-          ? "orchestration path unavailable"
-          : "Fresh governed-path observation unavailable.")
-    : "Checking the governed Agent Console path.";
 
   return (
     <>
-      <aside aria-label="Agent runtime" className={styles.dock} tabIndex={0}>
+      <aside aria-label="System status and AI activity" className={styles.dock} tabIndex={0}>
         <button
-          aria-label="Open Agent Runtime status"
+          aria-label="Open System Health"
           className={consoleStatusCardClass(
-            runtimeTone,
+            health.tone,
             styles.statusCard,
           )}
-          onClick={() => setRuntimeStatusOpen(true)}
+          onClick={() => setSystemHealthOpen(true)}
           type="button"
         >
           <div className={styles.statusHeader}>
             <span className={styles.statusTitle}>
-              <Bot
-                className={`h-4 w-4 ${consoleToneClass[runtimeTone]}`}
+              <Activity
+                className={`h-4 w-4 ${consoleToneClass[health.tone]}`}
               />
-              AGENT RUNTIME
+              SYSTEM STATUS
             </span>
             <span className={styles.statePill}>
-              {runtimeStateLabel}
+              {health.label}
             </span>
           </div>
           <div className={styles.providerShell}>
-            <p className={styles.providerLabel}>Governed Path</p>
+            <p className={styles.providerLabel}>Health summary</p>
             <div className={styles.providerRow}>
-              <p className={styles.providerName}>{providerLabel}</p>
+              <p className={styles.providerName} title={health.title}>{health.title}</p>
               <span className={styles.modelPill}>
-                {modelLabel}
+                {health.attention === "startup" ? "Startup" : health.attention === "assistant" ? "AI connection" : "Services"}
               </span>
             </div>
           </div>
-          <p className={styles.runtimeDetail}>{runtimeDetail}</p>
+          <p className={styles.runtimeDetail}>{health.detail}</p>
           <p className={styles.openHint}>
-            Open Runtime Status
+            Open System Health
           </p>
         </button>
 
         <RecentAiActivityPanel onOpenItem={onOpenActivityItem} relatedWorkspaceOpen={relatedWorkspaceOpen} />
       </aside>
 
+      {systemHealthOpen ? <SystemHealthWorkspace
+        status={status} statusLost={connectionLost} providerStatus={providerStatus}
+        summary={health} componentPage={componentPage} componentsLost={componentsLost}
+        onRetryReadiness={() => setReadinessRetry(previous => previous + 1)}
+        onClose={() => setSystemHealthOpen(false)} onOpenAgent={() => setRuntimeStatusOpen(true)}
+      /> : null}
       <AgentRuntimeStatusDialog
-        activeRuntimeCount={activeRuntimes.length}
         onClose={() => setRuntimeStatusOpen(false)}
         open={runtimeStatusOpen}
         providerStatus={providerStatus}
       >
-        <details>
-          <summary>Open panel diagnostics</summary>
-        <section
-          aria-label="Open agent panels"
-          className={styles.roster}
-        >
-          <div className={styles.rosterHeader}>
-            <p>Open agent panels</p>
-            <span>{activeRuntimes.length}</span>
-          </div>
-          <div className={styles.runtimeList}>
-            {activeRuntimes.length ? (
-              activeRuntimes.map((runtime) => {
-                const tone = presenceTone[runtime.state];
-
-                return (
-                  <button
-                    aria-label={`Inspect ${runtime.displayName}`}
-                    className={styles.runtimeRow}
-                    key={runtime.runtimeId}
-                    onClick={() => setSelectedRuntimeId(runtime.runtimeId)}
-                    type="button"
-                  >
-                    <span className={styles.runtimeRowHeader}>
-                      <strong>{runtime.displayName}</strong>
-                      <span
-                        className={`${styles.runtimeRowStatus} ${consoleToneClass[tone]}`}
-                      >
-                        <span aria-hidden="true" className={styles.statusDot} />
-                        {agentRuntimeStateLabel[runtime.state]}
-                      </span>
-                    </span>
-                    <span className={styles.runtimeRowMeta}>
-                      <span>{runtime.ownerSurface}</span>
-                      <span>{runtime.model ?? runtime.provider}</span>
-                    </span>
-                  </button>
-                );
-              })
-            ) : (
-              <div className={styles.emptyRoster}>
-                No active agent runtime heartbeat.
-              </div>
-            )}
-          </div>
-        </section>
-        </details>
+        <TerasContentTray
+          title="Open agent panels"
+          description="Select Inspect to see a panel’s activity and model."
+          actions={<TerasStatusPill size="compact" tone="muted">{activeRuntimes.length}</TerasStatusPill>}
+          actionsLayout="inline"
+        />
+        {activeRuntimes.length ? (
+          <TerasRecordTable
+            ariaLabel="Open agent panels"
+            columns={panelColumns}
+            density="compact"
+            getRowId={runtime => runtime.runtimeId}
+            rows={activeRuntimes}
+          />
+        ) : <TerasEmptyState>No agent panels are open in this browser.</TerasEmptyState>}
       </AgentRuntimeStatusDialog>
       <AgentRuntimePresenceDialog
         onClose={() => setSelectedRuntimeId(null)}

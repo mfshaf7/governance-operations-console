@@ -52,6 +52,7 @@ export function effectiveRouteLabel(config: ModelConfiguration, scope: string, b
   return choiceLabel(config, route.primary, backendLabels) + (route.fallbacks.length ? " · " + route.fallbacks.length + " fallback(s)" : "");
 }
 export function workflowTaskLabel(task: string) {
+  if (task === "agent-console-assistant-v1/runtime_diagnostics") return "System Health troubleshooting";
   const [profile, kind] = task.split("/");
   return (profile.replace(/-v[0-9]+$/, "").replace(/-/g, " ") + (kind ? " · " + kind.replace(/_/g, " ") : ""))
     .replace(/^[a-z]/, value => value.toUpperCase());

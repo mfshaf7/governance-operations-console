@@ -103,10 +103,11 @@ export function unavailableRuntimeComponentProjection(
   };
 }
 
-export async function readRuntimeComponentProjection(
-  env: NodeJS.ProcessEnv = process.env,
-  now = new Date(),
-): Promise<RuntimeComponentProjection> {
+export async function readPlatformRuntimeObservation(
+  env: NodeJS.ProcessEnv,
+  now: Date,
+  allowRetained = false,
+) {
   let projectionPath: string;
   try {
     projectionPath = resolveConsoleRuntimeObservationConfiguration(env).projectionPath;
@@ -146,7 +147,7 @@ export async function readRuntimeComponentProjection(
   if (
     observedAt.getTime() > now.getTime() + 30_000 ||
     validUntil.getTime() <= observedAt.getTime() ||
-    validUntil.getTime() <= now.getTime()
+    (!allowRetained && validUntil.getTime() <= now.getTime())
   ) {
     throw new RuntimeObservationError(
       "The Platform runtime observation projection is stale.",
@@ -159,6 +160,14 @@ export async function readRuntimeComponentProjection(
     projection.source.reference,
   );
 
+  return projection;
+}
+
+export async function readRuntimeComponentProjection(
+  env: NodeJS.ProcessEnv = process.env,
+  now = new Date(),
+): Promise<RuntimeComponentProjection> {
+  const projection = await readPlatformRuntimeObservation(env, now);
   return {
     artifactType: "console-runtime-component-projection",
     components: projection.components.map((component) =>

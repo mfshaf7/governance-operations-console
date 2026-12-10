@@ -49,6 +49,7 @@ export {
 export type { AgentInputInspection } from "./model/agent-input-policy";
 export {
   agentProviderSafetyMode,
+  agentServiceObservation,
   deriveAgentProviderReadinessState,
   isAgentProviderStatus,
   retainStaleAgentProviderObservation,

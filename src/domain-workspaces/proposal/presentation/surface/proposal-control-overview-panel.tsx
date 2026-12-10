@@ -14,20 +14,25 @@ import {
 } from "@/domain-workspaces/operation-projections";
 
 import type { ProposalWorkspaceSummaryMetric } from "../../read-model/proposal-workspace-read-model.ts";
+import { proposalSummaryFilters, type ProposalStatusFilter } from "../shared/proposal-display-model.ts";
 
 export function ProposalControlOverviewPanel({
-  paged = false,
   canCapture,
   onCaptureProposal,
   previewMode,
   summary,
+  summaryLoading,
+  statusFilter,
+  onStatusChange,
   workspaceStatus,
 }: {
-  paged?: boolean;
   canCapture: boolean;
   onCaptureProposal: () => void;
   previewMode: boolean;
   summary: ProposalWorkspaceSummaryMetric[];
+  summaryLoading: boolean;
+  statusFilter: ProposalStatusFilter;
+  onStatusChange: (value: ProposalStatusFilter) => void;
   workspaceStatus: OperationSurfaceStatusModel;
 }) {
   const status=projectOperationSurfaceStatusModel(workspaceStatus);
@@ -37,9 +42,17 @@ export function ProposalControlOverviewPanel({
   return (
     <TerasRecordControlOverviewGrid>
       <TerasRecordControlSummaryPanel
-        description={paged ? "Counts cover this page and exclude retired Delivery work." : status.items.some(item=>item.stateLabel === "offline") ? "Proposal data is unavailable. Retry the failed read in the register." : "Overview counts exclude retired Delivery work."}
-        kicker={paged ? "Current Page" : "Proposal Summary"}
-        metrics={summary}
+        description={summaryLoading ? "Loading totals for this search…" : summary.some(item => item.value === "—")
+          ? "Totals are unavailable. You can still use the register filters."
+          : "Select a count to filter the register. Totals exclude retired Delivery work."}
+        kicker="Proposal Summary"
+        metrics={summary.map(metric => {
+          const target = proposalSummaryFilters[metric.id];
+          return { ...metric, action: target && metric.value !== "—" ? {
+            pressed: statusFilter === target,
+            onClick: () => onStatusChange(statusFilter === target ? "all" : target),
+          } : undefined };
+        })}
         statusButtonAttribute="data-proposal-status-button"
         title="Proposal overview"
         surfaceStatus={status}

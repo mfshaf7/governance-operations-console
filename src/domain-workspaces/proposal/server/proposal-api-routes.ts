@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isRegisterSummaryCounts } from "../../../console-integration/registers/register-summary-counts.ts";
+import { ownerQueryFetch } from "../../../console-integration/server/owner-query-fetch.ts";
+import { proposalRegisterStatuses } from "../domain/proposal-types.ts";
 
 import type {
   ProposalLiveCaptureRequest,
@@ -64,14 +67,23 @@ export async function listProposalsRoute(request?: NextRequest) {
   try {
     const query = request?.nextUrl.searchParams ?? new URLSearchParams();
     const overview = query.get("view") === "overview";
+    const summary = query.get("view") === "summary";
     if ([...query.keys()].some(key => !["query", "status", "ingress", "cursor", "view"].includes(key) || query.getAll(key).length !== 1) ||
-        (query.get("query")?.length ?? 0) > 200 || query.has("view") && (!overview || ["query", "status", "ingress"].some(key => query.has(key)))) {
+        (query.get("query")?.length ?? 0) > 200 || query.has("view") && !overview && !summary ||
+        overview && ["query", "status", "ingress"].some(key => query.has(key)) || summary && query.has("status")) {
       throw new ProposalOosError("Review the proposal search and filters.", "proposal_query_invalid", 400);
     }
-    const {records, page} = await listProposalRegister(
+    const {records, counts, page} = await listProposalRegister(
       {query: query.get("query") ?? "", status: query.get("status") ?? "all", ingress: query.get("ingress") ?? "all"},
-      query.get("cursor"), { overview },
+      query.get("cursor"), { overview, summary, fetchImpl: ownerQueryFetch(request?.signal).fetchImpl },
     );
+    if (summary) {
+      if (records.length || !isRegisterSummaryCounts(counts, proposalRegisterStatuses) ||
+          Object.values(counts).reduce((total, count) => total + count, 0) > page.source_total) {
+        throw new ProposalOosError("Proposal counts could not be verified.", "proposal_summary_invalid", 502);
+      }
+      return NextResponse.json({ counts, next_cursor: page.next_cursor }, { headers: noStoreHeaders });
+    }
     return NextResponse.json(
       {
         error: null,

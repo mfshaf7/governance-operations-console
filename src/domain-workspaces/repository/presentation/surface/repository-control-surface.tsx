@@ -51,8 +51,9 @@ export function RepositoryControlSurface({
   const overview =
     <RepositoryControlOverviewPanel
       canOpenRepositoryRequest={controller.overview.canOpenRepositoryRequest}
-      partial={controller.overview.partial}
-      unavailable={controller.overview.unavailable}
+      summaryLoading={controller.overview.summaryLoading}
+      statusFilter={controller.filters.status}
+      onStatusChange={controller.filters.onStatusChange}
       canLinkRepository={controller.standaloneLink.enabled}
       preview={controller.overview.preview}
       dataDiagnostic={controller.overview.dataDiagnostic}
@@ -169,7 +170,7 @@ function RepositoryFilters({controller}: {controller: RepositoryControlControlle
     options: controller.filters.accountOptions, value: controller.filters.account};
   const search = {ariaLabel: "Search repositories", onValueChange: controller.filters.onSearchChange,
     placeholder: "Search repositories", value: controller.filters.search};
-  return controller.filters.accountOptions.length > 2
+  return controller.filters.accountOptions.length > 2 || controller.filters.account !== "all"
     ? <TerasFilterBar data-repository-filter-bar="true" filters={[account, status]} search={search} />
     : <TerasFilterBar data-repository-filter-bar="true" filters={[status]} search={search} />;
 }

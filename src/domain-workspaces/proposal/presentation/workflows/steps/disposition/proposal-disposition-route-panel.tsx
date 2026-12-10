@@ -125,7 +125,8 @@ export function ProposalDispositionRoutePanel({
               />
             </TerasFieldGrid>
 
-            {studio && selectedRepositoryLoading && !dispositionCompleted ? <TerasLoadingState inline label="Checking repository list…" /> : studio ? <TerasContentTray kicker="Incubate in Prototype Studio"
+            {studio && selectedRepositoryLoading && !dispositionCompleted ? <TerasLoadingState inline label="Checking repository list…" /> : studio ? <TerasContentTray actionsLayout="inline"
+              kicker={dispositionCompleted || selectedRepositoryReady ? "Incubate in Prototype Studio" : "Prototype Studio repository unavailable"}
               description={dispositionCompleted ? "The recorded source home is Prototype Studio. This choice did not request a separate project repository."
                 : selectedRepositoryReady ? "Explore in Studio's existing repository. A dedicated product repository can wait until the idea progresses. Studio's repository visibility applies to the source stored there."
                 : selectedRepositoryError ?? "Prototype Studio is not available in the current repository list. Refresh the list before recording this choice; no repository is created automatically."}

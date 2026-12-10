@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { effectiveModelLabel } from "../../console-integration/governed-ai/model-selection.ts";
 import { hasSecretLikeMaterial } from "../model/agent-input-policy.ts";
-import { assertAdvisorScope, parseAdvisorReply } from "../model/advisor-drafts.ts";
+import { assertAdvisorScope, parseAdvisorReply, type AdvisorScope } from "../model/advisor-drafts.ts";
 import { AgentConsoleOosError, invokeGovernedAgent } from "./agent-console-oos-client.ts";
 import { buildAdvisorAgentRequest } from "./advisor-draft-request.ts";
 
@@ -27,14 +27,13 @@ async function boundedBody(request: Request) {
   catch { throw Error("Advisor request must be valid UTF-8 JSON."); }
 }
 
-export async function requestAdvisorDraftRoute(request: NextRequest) {
+export async function requestAdvisorDraftRoute(request: NextRequest, resolveScope?: (input: unknown) => Promise<AdvisorScope>) {
     try {
       const body = await boundedBody(request);
       if (!body || typeof body !== "object" || Array.isArray(body) ||
         Object.keys(body).some((key) => !["scope", "prompt", "session", "invocationNonce", "conversation"].includes(key))) {
         throw Error("Malformed advisor request.");
       }
-      const scope = assertAdvisorScope(body.scope);
       if (typeof body.prompt !== "string" || !body.prompt.trim() || body.prompt.length > 2000) throw Error("A manual chat request of at most 2000 characters is required.");
       if (!body.session || !uuid.test(body.session.nonce) || !Number.isFinite(Date.parse(body.session.openedAt)) || !uuid.test(body.invocationNonce)) {
         throw Error("Advisor session binding is invalid.");
@@ -45,6 +44,10 @@ export async function requestAdvisorDraftRoute(request: NextRequest) {
         !["operator", "advisor"].includes(turn.role) || typeof turn.text !== "string" || turn.text.length > 12000)) {
         throw Error("Advisor conversation exceeds its bounded context.");
       }
+      const scope = assertAdvisorScope(resolveScope ? await resolveScope(body.scope) : body.scope);
+      if (scope.role === "runtime-diagnostics" && !resolveScope) {
+        throw Error("Open the selected service in System Health to request troubleshooting.");
+      }
       if (hasSecretLikeMaterial(JSON.stringify({ scope, prompt: body.prompt, conversation }))) {
         throw Error("Secret-like material cannot enter advisor context. Remove it from the selected draft.");
       }
@@ -54,6 +57,9 @@ export async function requestAdvisorDraftRoute(request: NextRequest) {
       const input = buildAdvisorAgentRequest(scope, body.prompt, body.session, body.invocationNonce);
       const result = await invokeGovernedAgent(input, { signal: request.signal, draftContext: { scope, conversation } });
       const reply = parseAdvisorReply(result.text, scope);
+      if (scope.role === "runtime-diagnostics" && hasSecretLikeMaterial(reply.message)) {
+        throw Error("The diagnostic reply included material that cannot be shown.");
+      }
       return NextResponse.json({ ...reply, evidence: {
         profileId: result.modelProfileId, auditRef: result.auditRef, contextRef: result.projectionReceiptRef,
         receiptRef: result.receiptRef, invocationId: result.invocationId,

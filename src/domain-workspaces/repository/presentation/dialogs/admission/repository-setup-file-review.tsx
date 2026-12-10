@@ -37,9 +37,8 @@ export function RepositorySetupFileReview({ files, workflowApproval }: {
             ariaLabel={`View file ${file.path}`} actionLabel="View file" onSelect={() => setSelectedPath(file.path)} />
         ))}
       </TerasList>
-      {workflowApproval ? <TerasContentTray kicker="GitHub workflow" title=".github/workflows/validate.yaml">
-        {workflowApproval}
-      </TerasContentTray> : null}
+      {workflowApproval ? <TerasContentTray kicker="GitHub workflow" title=".github/workflows/validate.yaml" actionsLayout="inline"
+        description="Review this file before approving the workflow for this request." actions={workflowApproval} /> : null}
       {selected ? (
         <TerasDialog open contentOverflow="hidden" height="fill" width="standard"
           kicker="File contents" title={selected.path} description={fileActions[selected.action]}

@@ -81,6 +81,7 @@ export async function invokeGovernedAgent(
 ): Promise<GovernedAgentInvocationResult> {
   const config = options.config ?? resolveConfig();
   const ids = requestIds(input);
+  const diagnostics = options.draftContext?.scope.role === "runtime-diagnostics" ? options.draftContext.scope : undefined;
   if (input.selectedProject && (!options.selectedProjectKnowledge || selectedProjectKey(input.selectedProject) !== selectedProjectKey(options.selectedProjectKnowledge.selection)) ||
       options.selectedProjectKnowledge && (!input.selectedProject || options.draftContext))
     throw new AgentConsoleOosError("Selected item context must be read from its exact owner before sending.", "agent_selected_context_unavailable", 422);
@@ -124,7 +125,7 @@ export async function invokeGovernedAgent(
           scope: input.candidate.scope,
           source_authority: "governance-operations-console",
           source_mode: input.candidate.sourceMode,
-          source_ref: options.selectedProjectKnowledge?.sourceRef ?? input.candidate.refs[0] ?? `console://agent-context/${encodeURIComponent(input.candidate.id)}`,
+          source_ref: diagnostics?.sourceRef ?? options.selectedProjectKnowledge?.sourceRef ?? input.candidate.refs[0] ?? `console://agent-context/${encodeURIComponent(input.candidate.id)}`,
           source_revision: digest(content),
           captured_at: options.selectedProjectKnowledge?.observedAt ?? input.candidate.observedAt ?? input.candidate.projectedAt,
           content,
@@ -176,7 +177,7 @@ export async function invokeGovernedAgent(
   }
   return {
     auditRef: model.audit_ref,
-    ...(Object.hasOwn(model, "effective_selection") ? { effectiveSelection: assertEffectiveModelSelection(model.effective_selection, governedAgentProfileId + "/assistant_response") } : {}),
+    ...(Object.hasOwn(model, "effective_selection") ? { effectiveSelection: assertEffectiveModelSelection(model.effective_selection, `${governedAgentProfileId}/${diagnostics ? "runtime_diagnostics" : "assistant_response"}`) } : {}),
     contextArtifactDigest: context.artifact_digest,
     invocationId: ids.invocationId,
     modelProfileId: model.profile_id,

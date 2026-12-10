@@ -35,6 +35,18 @@ export function agentConnectionPresentation(status: AgentProviderStatus | null):
   return { state, label: labels[state], description: `${observations[state]} The selected model is checked when you send a request.` };
 }
 
+export function agentServiceObservation(status: AgentProviderStatus | null) {
+  const { state } = agentConnectionPresentation(status);
+  const observations = {
+    online: { label: "Service reachable", tone: "info", detail: "The assistant service responded. A model reply has not been verified." },
+    offline: { label: "Service offline", tone: "warn", detail: "Assistant requests may be unavailable. Check the configured connection." },
+    checking: { label: "Checking connection", tone: "info", detail: "The Console is checking whether the assistant service is reachable." },
+    stale: { label: "Last recorded", tone: "stale", detail: "The last assistant service observation is out of date." },
+    unavailable: { label: "Check unavailable", tone: "muted", detail: "The Console could not check the assistant service." },
+  } as const;
+  return observations[state];
+}
+
 export function deriveAgentProviderReadinessState(
   providerStatus: AgentProviderStatus | null,
 ): AgentProviderReadinessState {

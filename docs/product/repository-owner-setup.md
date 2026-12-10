@@ -109,8 +109,13 @@ preserves the draft, and **Resume request** opens the exact pending workflow.
 Retry appears when a read fails. The request ID and recorded source revision
 remain under **Technical details**. Completion describes the source workflow.
 
+If the pull request has merged and temporary access is closing, the selected
+request shows **Merged · closing access**. **Check completion** reads the saved
+request and continues its original closure. The merged revision and access
+closure are shown once confirmed by the service.
+
 Refresh and reopen the original owner request after reload. Publication,
-review, merge, existing checkout and cancellation reuse their original retained
+review, merge, closure, existing checkout and cancellation reuse their original retained
 command and timestamp. Unknown source application uses accepted-source recovery,
 not another draft. Terminal requests stay terminal.
 
