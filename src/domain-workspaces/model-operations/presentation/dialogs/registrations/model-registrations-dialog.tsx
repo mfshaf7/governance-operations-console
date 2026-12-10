@@ -2,18 +2,19 @@
 
 import { useEffect, useState } from "react";
 import {
-  TerasActionButton, TerasActionRow, TerasDialog, TerasEmptyState,
+  TerasActionButton, TerasActionRow, TerasContentTray, TerasDialog, TerasDialogMetadata, TerasDraftCloseGuardDialog, TerasEmptyState, TerasTechnicalDetails,
   TerasFieldStack, TerasFilterBar, TerasMetadataList, TerasPanel, TerasPanelHeader,
   TerasRecordCellText, TerasRecordControlLayout, TerasRecordTable, TerasRegisterPanel, TerasSelectField,
   TerasStatusPill, TerasTextField, TerasRegisterPagination, useRegisterPage, type TerasRecordTableColumn,
 } from "@/teras";
+import { workflowTaskLabel } from "../../../work-model/model-runtime-routing.ts";
 import { modelEffortLabel } from "../../../../../console-integration/governed-ai/model-selection.ts";
 import type { useModelRuntime } from "../../../live-runtime/use-model-runtime.ts";
 import type { useProviderConnections } from "../../../live-runtime/use-provider-connections.ts";
 import type { ModelAction, ModelRegistry } from "../../../work-model/model-runtime-contract.ts";
 import {
-  modelBackendMetadata, modelBackendStatusMetadata, modelBackendQualificationMetadata,
-  modelRegistrationHealthLabel,
+  modelBackendMetadata, modelBackendStatusMetadata, modelBackendQualificationMetadata, modelBackendTechnicalMetadata,
+  modelRegistrationHealthLabels,
   registeredModelsForBackend,
 } from "./model-registrations-view-model.ts";
 
@@ -41,9 +42,11 @@ export function ModelRegistrationsDialog({
   const [backendId, setBackendId] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [search, setSearch] = useState("");
+  const [healthFilter, setHealthFilter] = useState("all");
   const [adding, setAdding] = useState(false);
   const [candidate, setCandidate] = useState("");
   const [localRuntimeOpen, setLocalRuntimeOpen] = useState(false);
+  const [removal, setRemoval] = useState<{ kind: "model" | "connection"; id: string; name: string; revision: number } | null>(null);
   const backend = registry.backends.find(item => item.backend_id === backendId)
     ?? (!backendId ? (preferredBackendId ? registry.backends.find(item=>item.backend_id===preferredBackendId) ?? null : registry.backends[0] ?? null) : null);
   const connection = connections.snapshot?.connections.find(item => item.connection_id === backend?.backend_id);
@@ -52,14 +55,26 @@ export function ModelRegistrationsDialog({
   const blocked = !runtime.fresh || changesBlocked;
   const entryBlocked=(!runtime.fresh&&!runtime.preview)||changesBlocked;
   const rows = registeredModelsForBackend(registry, backend?.backend_id);
-  const filtered = rows.filter(row => row.model.toLowerCase().includes(search.toLowerCase()));
-  const page = useRegisterPage(filtered, JSON.stringify([backend?.backend_id, search.trim().toLowerCase(), open]), 'Registered models');
+  const modelHealth = modelRegistrationHealthLabels(registry, rows.map(row => row.id));
+  const healthOptions = [...new Set([...modelHealth.values(), ...(healthFilter === "all" ? [] : [healthFilter])])].sort();
+  const registerSearch = { ariaLabel: "Search registered models", value: search,
+    onValueChange: setSearch, placeholder: "Search models on this connection…" };
+  const query = search.trim().toLowerCase();
+  const filtered = rows.filter(row => row.model.toLowerCase().includes(query) &&
+    (healthFilter === "all" || healthFilter === modelHealth.get(row.id)));
+  const page = useRegisterPage(filtered, JSON.stringify([backend?.backend_id, query, healthFilter, open]), 'Registered models');
   const selected = filtered.find(row => row.id === selectedId) ?? page.rows[0] ?? null;
   const catalogue = runtime.catalogue?.backend_id === backend?.backend_id ? runtime.catalogue : null;
   const candidates = catalogue?.models.filter(item => !rows.some(row => row.model === item.model)) ?? [];
   const alreadyRegistered = rows.some(row => row.model === candidate);
   const candidateAvailable = backend?.catalogue_supported === false ? Boolean(candidate) : candidates.some(item => item.model === candidate);
-  const backendLabel = backend ? backendLabels[backend.backend_id] : "No backend selected";
+  const backendLabel = backend ? backendLabels[backend.backend_id] : "No connection selected";
+  const configuration = registry.configuration.configuration;
+  const routeReferences = selected ? [
+    ["System default", configuration.default] as const,
+    ...Object.entries(configuration.overrides).map(([task, modelRoute]) => [workflowTaskLabel(task), modelRoute] as const),
+  ].filter(([, modelRoute]) => modelRoute && [modelRoute.primary, ...modelRoute.fallbacks].some(choice => choice.model_id === selected.id)).map(([label]) => label) : [];
+  const removalCurrent = removal?.revision === registry.configuration.revision;
 
   useEffect(() => {
     if (backendId && !registry.backends.some(item => item.backend_id === backendId)) {
@@ -67,8 +82,8 @@ export function ModelRegistrationsDialog({
     }
   }, [backendId, registry, runtime.clearCatalogue]);
 
-  useEffect(()=>{if(open&&preferredBackendId){setBackendId(preferredBackendId);setSelectedId("");setSearch("");setCandidate("");setAdding(false);runtime.clearCatalogue();}},[open,preferredBackendId,runtime.clearCatalogue]);
-  useEffect(() => { if (!open) setLocalRuntimeOpen(false); }, [open]);
+  useEffect(()=>{if(open&&preferredBackendId){setBackendId(preferredBackendId);setSelectedId("");setSearch("");setHealthFilter("all");setCandidate("");setAdding(false);runtime.clearCatalogue();}},[open,preferredBackendId,runtime.clearCatalogue]);
+  useEffect(() => { if (!open) { setLocalRuntimeOpen(false); setRemoval(null); } }, [open]);
 
   const submit = (action: ModelAction, input: Record<string, unknown>) => {
     setAdding(false);
@@ -76,8 +91,8 @@ export function ModelRegistrationsDialog({
   };
   const columns: Array<TerasRecordTableColumn<ModelRow>> = [
     { key: "model", header: "Model", intent: "primary", render: row => <TerasRecordCellText title={row.model} /> },
-    { key: "effort", header: "Reasoning / thinking options", intent: "secondary", render: row => <TerasRecordCellText title={row.supported_efforts.map(modelEffortLabel).join(", ")} /> },
-    { key: "health", header: "Model health", intent: "secondary", render: row => <TerasRecordCellText title={modelRegistrationHealthLabel(registry, row.id)} /> },
+    { key: "effort", header: "Reasoning / thinking options", intent: "secondary", render: row => row.supported_efforts.map(modelEffortLabel).join(", ") },
+    { key: "health", header: "Model health", intent: "secondary", render: row => modelHealth.get(row.id) },
   ];
 
   return <>
@@ -88,23 +103,27 @@ export function ModelRegistrationsDialog({
         overview={<TerasPanel data-model-backend-context="true" frame="padded" treatment="neutral" spacing="compact">
           <TerasPanelHeader kicker="Provider connection" title="Selected connection"
             description="Choose the connection whose models you want to manage."
-            statusLabel={runtime.preview ? "Sample · read-only" : runtime.fresh ? "Revision " + registry.configuration.revision : "Source unavailable"}
+            statusLabel={runtime.preview ? "Sample · read-only" : !runtime.fresh ? "Source unavailable" : backend?.registered ? "Registered" : "Not registered"}
             statusTone={runtime.fresh || runtime.preview ? "info" : "warn"} />
           <TerasSelectField label="Provider connection" disabled={changesBlocked || !runtime.fresh && !runtime.preview}
             value={backend?.backend_id ?? ""}
             options={registry.backends.map(item => ({ value: item.backend_id,
-              label: item.experimental ? backendLabels[item.backend_id] : item.backend_id + " · " + item.provider }))}
+              label: backendLabels[item.backend_id] }))}
             onValueChange={value => {
-              setBackendId(value); setSelectedId(""); setSearch(""); setCandidate(""); setAdding(false); setLocalRuntimeOpen(false); runtime.clearCatalogue();
+              setBackendId(value); setSelectedId(""); setSearch(""); setHealthFilter("all"); setCandidate(""); setAdding(false); setLocalRuntimeOpen(false); runtime.clearCatalogue();
             }} />
           <TerasActionRow layout="split" end={
             <TerasActionRow>
-              <TerasActionButton disabled={blocked || !backend} emphasis="secondary"
-                onClick={() => backend && submit(backend.registered ? "backend.remove" : "backend.register", { backend_id: backend.backend_id })}>
+              <TerasActionButton disabled={blocked || !backend || (backend.registered && rows.length > 0)} emphasis="secondary"
+                onClick={() => {
+                  if (!backend) return;
+                  if (backend.registered) setRemoval({ kind: "connection", id: backend.backend_id, name: backendLabel, revision: registry.configuration.revision });
+                  else submit("backend.register", { backend_id: backend.backend_id });
+                }}>
                 {backend?.registered ? "Unregister connection" : "Register connection"}
               </TerasActionButton>
               {backend?.account_login_supported ? <TerasActionButton disabled={blocked || !backend.registered} emphasis="secondary"
-                onClick={() => submit("account.login.start", { backend_id: backend.backend_id })}>Connect account</TerasActionButton> : null}
+                onClick={() => submit("account.login.start", { backend_id: backend.backend_id })}>Open account sign-in</TerasActionButton> : null}
               {backend?.provider === "ollama" ? <TerasActionButton emphasis="secondary" size="table-compact"
                 onClick={() => setLocalRuntimeOpen(true)}>Inspect runtime</TerasActionButton> : null}
               <TerasActionButton emphasis="secondary" disabled={changesBlocked}
@@ -113,27 +132,32 @@ export function ModelRegistrationsDialog({
           }>
             <TerasMetadataList shape="line" treatment="chip" wrap items={modelBackendStatusMetadata(registry, backend)} />
           </TerasActionRow>
+          {backend?.registered && rows.length > 0 ? <TerasContentTray kicker="Connection in use" description={`Remove its ${rows.length} registered model${rows.length === 1 ? "" : "s"} before unregistering this connection.`} /> : null}
           {backend?.experimental ? <TerasMetadataList shape="line" treatment="chip" wrap items={modelBackendQualificationMetadata(backend)} /> : null}
+          {backend ? <TerasTechnicalDetails items={modelBackendTechnicalMetadata(registry, backend)} /> : null}
         </TerasPanel>}
         register={<TerasRegisterPanel data-model-registrations-register="true" density="compact-control"
-          footer={<TerasRegisterPagination label="Registered models" disabled={runtime.pending} offset={page.offset} count={page.rows.length} total={filtered.length} page={page.page} pending={runtime.refreshing} unavailable={!runtime.fresh && !runtime.preview} hasPrevious={page.hasPrevious} hasNext={page.hasNext} onPrevious={page.previous} onNext={page.next} />}
+          footer={<TerasRegisterPagination density="compact" label="Registered models" disabled={runtime.pending} offset={page.offset} count={page.rows.length} total={filtered.length} page={page.page} pending={runtime.refreshing} unavailable={!runtime.fresh && !runtime.preview} hasPrevious={page.hasPrevious} hasNext={page.hasNext} onPrevious={page.previous} onNext={page.next} nextLabel="Next" />}
           kicker="Model inventory" title="Registered models" description={"Models registered through " + backendLabel + "."}
           actions={<TerasActionRow>
             <TerasStatusPill tone="info">{filtered.length}/{rows.length} matched</TerasStatusPill>
             <TerasActionButton disabled={!backend} onClick={() => setAdding(true)}>Register model</TerasActionButton>
           </TerasActionRow>}
-          filterBar={<TerasFilterBar search={{ ariaLabel: "Search registered models", value: search,
-            onValueChange: setSearch, placeholder: "Search models on this backend..." }} />}>
-          {filtered.length ? <TerasRecordTable ariaLabel="Registered models" fill columns={columns} rows={page.rows} getRowId={row => row.id}
+          filterBar={healthOptions.length > 1 || healthFilter !== "all" ?
+            <TerasFilterBar search={registerSearch} filters={[{
+              label: "Filter model health", value: healthFilter, onValueChange: setHealthFilter,
+              options: [{ value: "all", label: "All health states" }, ...healthOptions.map(value => ({ value, label: value }))],
+            }]} /> : <TerasFilterBar search={registerSearch} />}>
+          {filtered.length ? <TerasRecordTable ariaLabel="Registered models" fill columns={columns} rows={page.rows} rowOffset={page.offset} getRowId={row => row.id}
             selectedRowId={selected?.id} onSelect={row => setSelectedId(row.id)} />
-            : <TerasEmptyState>{rows.length ? "No models match this search on the selected backend."
+            : <TerasEmptyState>{rows.length ? "No models match these filters on the selected connection."
               : "No models are registered on this backend. Use Register model to add one."}</TerasEmptyState>}
         </TerasRegisterPanel>}
         selected={selected ? <RegisteredModelInspector key={selected.id} registry={registry}
-          modelId={selected.id} backendLabel={backendLabel}
-          verificationBlocked={blocked || !backend?.registered || !canProbe} removalBlocked={blocked}
+          modelId={selected.id} backendLabel={backendLabel} selectionOutsidePage={!page.rows.includes(selected)}
+          verificationBlocked={blocked || !backend?.registered || !canProbe} removalBlocked={blocked || routeReferences.length > 0} routeReferences={routeReferences}
           onVerify={() => submit("model.register", { backend_id: selected.backend_id, model: selected.model })}
-          onRemove={() => submit("model.remove", { model_id: selected.id })} /> : <TerasEmptyState fill>Select a registered model to inspect its verification details.</TerasEmptyState>} />
+          onRemove={() => setRemoval({ kind: "model", id: selected.id, name: selected.model, revision: registry.configuration.revision })} /> : <TerasEmptyState fill>Select a registered model to inspect its verification details.</TerasEmptyState>} />
     </TerasDialog>
 
     <TerasDialog open={open && adding} onClose={() => setAdding(false)} title="Register model"
@@ -141,10 +165,11 @@ export function ModelRegistrationsDialog({
       kicker="Model registrations" width="standard" height="content" contentOverflow="auto"
       actions={<TerasActionButton emphasis="secondary" onClick={() => setAdding(false)}>Back to registrations</TerasActionButton>}>
       <TerasFieldStack>
-        <TerasMetadataList shape="line" wrap items={modelBackendMetadata(registry, backend)} />
+        <TerasDialogMetadata ariaLabel="Connection details" items={modelBackendMetadata(registry, backend).map(({label, ...fact}) => ({...fact, label: String(label)}))} />
         {runtime.preview ? <TerasEmptyState>Design preview: edit sample selections. Discovery uses a sample catalogue; registration is disabled.</TerasEmptyState>
           : !runtime.fresh ? <TerasEmptyState>The model service is unavailable. Refresh source state before registering a model.</TerasEmptyState>
           : !backend?.registered ? <TerasEmptyState>Register this connection before discovering or verifying models.</TerasEmptyState> : null}
+        {runtime.error && !runtime.catalogue ? <TerasContentTray kicker="Discovery unavailable" description={runtime.error} /> : null}
         {backend?.catalogue_supported === false
           ? <TerasTextField label="Exact model ID" value={candidate} onValueChange={setCandidate}
               disabled={entryBlocked || (!backend.registered&&!runtime.preview)} maxLength={200} autoComplete="off" spellCheck={false} />
@@ -155,7 +180,7 @@ export function ModelRegistrationsDialog({
                 options={[{ value: "", label: "Choose an unregistered model" }, ...candidates.map(item => ({ value: item.model, label: item.model }))]}
                 onValueChange={setCandidate} />
               {!candidates.length ? <TerasEmptyState>{catalogue
-                ? "No unregistered models were returned. Existing models can be verified from the registered-model list."
+                ? "No eligible unregistered models were found on this connection. Verify an existing model from Registered models."
                 : "Discover the models available through this connection."}</TerasEmptyState> : null}
             </>}
         {alreadyRegistered ? <TerasEmptyState>This model is already registered. Select it in Registered models to verify or update it.</TerasEmptyState> : null}
@@ -165,6 +190,19 @@ export function ModelRegistrationsDialog({
           }}>Verify & register model</TerasActionButton></TerasActionRow>
       </TerasFieldStack>
     </TerasDialog>
+    <TerasDraftCloseGuardDialog open={open && removal !== null}
+      kicker="Model registrations" title={removal?.kind === "connection" ? "Unregister this connection?" : "Remove this model registration?"}
+      description={removalCurrent ? `${removal?.name} has no saved dependencies. This removes its registration from the Console configuration.`
+        : "The configuration changed. Review the current registration before trying again."}
+      keepEditingLabel="Cancel" leaveLabel={removalCurrent ? removal?.kind === "connection" ? "Unregister connection" : "Remove registration" : "Back to registrations"}
+      onKeepEditing={() => setRemoval(null)}
+      onLeave={() => {
+        if (removal && removalCurrent && !blocked) {
+          if (removal.kind === "connection") submit("backend.remove", { backend_id: removal.id });
+          else submit("model.remove", { model_id: removal.id });
+        }
+        setRemoval(null);
+      }} />
     {open && localRuntimeOpen && backend?.provider === "ollama" ? <LocalExceptionRuntimeDialog open onClose={() => setLocalRuntimeOpen(false)} /> : null}
   </>;
 }

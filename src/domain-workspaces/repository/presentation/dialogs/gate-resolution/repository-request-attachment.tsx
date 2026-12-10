@@ -157,8 +157,9 @@ export function RepositoryRequestAttachment({proposalId, results, enabled, attac
       </TerasContentTray> : lookup && error ? <div role="alert"><TerasRecordMetaText tone="danger">{error}</TerasRecordMetaText></div> : null}
       {pendingOperation === "lookup" ? <p role="status">Checking repository details…</p> : null}
       {lookup ? <>
-        <TerasContentTray kicker="Verified repository" title={<RepositoryReference reference={lookup.canonical_url} />}>
+        <TerasContentTray kicker="Verified repository" title={lookup.name}>
           <TerasDialogMetadata ariaLabel="Verified repository facts" items={[
+            { label: "GitHub repository", value: <RepositoryReference reference={lookup.canonical_url} /> },
             { label: "Visibility", value: lookup.visibility === "private" ? "Private" : lookup.visibility === "internal" ? "Internal" : "Public" },
             { label: "GitHub status", value: preview ? "Sample only" : lookup.provider_lifecycle_state === "active" ? "Active" : "Archived" },
           ]} />

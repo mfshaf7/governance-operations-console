@@ -58,7 +58,11 @@ export function TerasStatusDetailDialog({
         />
       ) : null}
       {activeStatus?.detailActions ? <TerasActionRow>{activeStatus.detailActions}</TerasActionRow> : null}
-      {activeStatus?.technicalFacts?.length ? <TerasTechnicalDetails items={activeStatus.technicalFacts} /> : null}
+      {activeStatus?.technicalFacts?.length ? (
+        <TerasTechnicalDetails items={[]}>
+          <TerasDialogMetadata ariaLabel="Technical status facts" items={activeStatus.technicalFacts} />
+        </TerasTechnicalDetails>
+      ) : null}
     </TerasDialog>
   );
 }

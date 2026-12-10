@@ -1,6 +1,6 @@
 "use client";
 
-import { TerasLoadingState, TerasDialog, TerasEmptyState, TerasMetadataList } from "@/teras";
+import { TerasLoadingState, TerasDialog, TerasEmptyState, TerasDialogMetadata, TerasActionButton } from "@/teras";
 
 import {
   resolveConsoleFixtureIsolation,
@@ -32,18 +32,18 @@ export function LocalExceptionRuntimeDialog({
     <TerasDialog
       contentOverflow="auto"
       height="content"
-      description="Local model inventory is a separate exception-runtime projection and does not establish governed profile availability."
-      kicker="Runtime Inspector"
+      description="See the reported local model inventory. Verify a registered model separately before using it for a workflow."
+      kicker="Model registrations"
       onClose={onClose}
       open={open}
       width="standard"
-      title="Local Exception Runtime"
+      title="Local model runtime"
     >
-      {runtime ? <TerasMetadataList items={localExceptionRuntimeMetadata(runtime)} />
-        : snapshot ? <TerasEmptyState>{snapshot.error ?? "Local runtime inventory is unavailable."}</TerasEmptyState> : <TerasLoadingState label="Loading local runtime inventory…" skeleton="details" />}
+      {runtime ? <TerasDialogMetadata ariaLabel="Local runtime details" items={localExceptionRuntimeMetadata(runtime).map(({label, ...fact}) => ({...fact, label: String(label)}))} />
+        : snapshot ? <TerasEmptyState>{snapshot.error ?? "Local runtime inventory is unavailable."}<TerasActionButton emphasis="secondary" onClick={() => void source.refresh()}>Retry runtime inventory</TerasActionButton></TerasEmptyState> : <TerasLoadingState label="Loading local runtime inventory…" skeleton="details" />}
       {runtime && runtime.models.length === 0 ? (
         <TerasEmptyState>
-          No local runtime inventory has been admitted to this projection.
+          No local models were reported.
         </TerasEmptyState>
       ) : null}
     </TerasDialog>

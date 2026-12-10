@@ -19,10 +19,11 @@ for (const width of [1280, 1700]) for (const outcome of ["ready", "error"]) {
         return route.fulfill({ status: 503, json: { error: "Layout qualification excludes writes." } });
       }
       if (path === "/api/model-operations") {
-        const response = outcome === "ready" ? route.fetch() : null;
+        const response = outcome === "ready" ? route.fetch().catch(() => null) : null;
         await gate;
         if (outcome === "error") return route.fulfill({ status: 503, json: { error: "Synthetic model source unavailable" } });
-        return route.fulfill({ response: await response });
+        const ready = await response;
+        return ready ? route.fulfill({ response: ready }) : route.abort();
       }
       return route.continue();
     });
@@ -52,7 +53,7 @@ for (const width of [1280, 1700]) for (const outcome of ["ready", "error"]) {
         return button && Object.keys(button).some(key => key.startsWith("__reactProps$"));
       });
       await page.locator('button[title="Open MODEL"]').click();
-      const control = page.getByRole("dialog", { name: "Model Operations Control", exact: true });
+      const control = page.getByRole("dialog", { name: "Model Operations", exact: true });
       const loading = control.getByRole("status").filter({ hasText: "Loading purpose profiles" });
       await expect(loading).toBeVisible();
       await expect.poll(() => page.evaluate(() => window.__modelGeometry.length)).toBeGreaterThan(0);
@@ -62,7 +63,7 @@ for (const width of [1280, 1700]) for (const outcome of ["ready", "error"]) {
       await control.getByRole("radio", { name: "Models & routing", exact: true }).click();
       await expect(control.getByRole("heading", { name: "Choose models by workflow", exact: true })).toBeVisible();
       await control.getByRole("radio", { name: "Purpose profiles", exact: true }).click();
-      await expect(control.getByRole("heading", { name: "Governed profile register", exact: true })).toBeVisible();
+      await expect(control.getByRole("heading", { name: "Purpose profile register", exact: true })).toBeVisible();
       await control.screenshot({ path: test.info().outputPath("model-settled.png") });
       const frames = await page.evaluate(() => { window.__watchModelGeometry = false; return window.__modelGeometry; });
       await test.info().attach("model-geometry", { body: JSON.stringify(frames, null, 2), contentType: "application/json" });

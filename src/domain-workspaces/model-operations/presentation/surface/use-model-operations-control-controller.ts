@@ -19,6 +19,7 @@ import {modelProfileOptionsPreview} from "../../read-model/fixtures/model-review
 import {modelProfileDraftFromRequest} from "../../work-model/profile-requests/model-profile-review-model.ts";
 import {modelProfileRequestsPreview} from "../../read-model/fixtures/model-review-preview.fixture.ts";
 import { modelOperationsReadModel } from "../../read-model/model-operations-read-model.ts";
+import { modelOperationsSummaryFromProfiles, modelProfileAvailability } from "../../read-model/selectors/model-profile-selectors.ts";
 import type { ModelProfileRecord } from "../../read-model/types/model-operations-types.ts";
 import {
   emptyModelProfileRequestDraft,
@@ -53,9 +54,8 @@ export function useModelOperationsControlController(enabled = true) {
     useWorkspaceViewState<ModelProfileLifecycleFilter>('model-profiles:lifecycle', "all");
   const [access, setAccess] = useWorkspaceViewState<ModelProfileAccessFilter>('model-profiles:access', "all");
   const [provider, setProvider] = useWorkspaceViewState('model-profiles:provider', "all");
-  const [selectedProfileId, setSelectedProfileId] = useWorkspaceViewState('model-profiles:selectedProfileId',
-    readModel.profiles[0]?.policy.profileId ?? null,
-  );
+  const [selectedProfileId, setSelectedProfileId] =
+    useWorkspaceViewState<string | null>('model-profiles:selectedProfileId', null);
   const [dashboardProfileId, setDashboardProfileId] = useState<string | null>(null);
   const dashboardProfile = readModel.profiles.find(
     (profile) => profile.policy.profileId === dashboardProfileId,
@@ -69,32 +69,38 @@ export function useModelOperationsControlController(enabled = true) {
     useState<ModelProfileRequestProjection | null>(null);
 
   const requestOptions=useModelProfileRequestOptions(requestOpen,fixtureIsolation.fixtureAllowed);
-  const filteredProfiles = useMemo(
+  const matchingProfiles = useMemo(
     () =>
       filterModelProfiles({
-        access,
+        access: "all",
         lifecycle,
         profiles: readModel.profiles,
         provider,
         search,
       }),
-    [access, lifecycle, provider, readModel.profiles, search],
+    [lifecycle, provider, readModel.profiles, search],
   );
-  const selectedProfile =
-    readModel.profiles.find(
-      (profile) => profile.policy.profileId === selectedProfileId,
-    ) ??
-    filteredProfiles[0] ??
-    readModel.profiles[0] ??
-    null;
+  const summary = useMemo(() => modelOperationsSummaryFromProfiles(matchingProfiles), [matchingProfiles]);
+  const filteredProfiles = useMemo(() => access === "all" ? matchingProfiles
+    : matchingProfiles.filter(profile => modelProfileAvailability(profile) === access), [access, matchingProfiles]);
+  const selectedProfile = filteredProfiles.find(profile => profile.policy.profileId === selectedProfileId);
+  const [requestEdited, setRequestEdited] = useState(false);
+  const requestDirty = requestEdited && !requestResult && !liveRuntime.recoveryId;
+
+  function discardRequestDraft() {
+    setRequestOpen(false);
+    setRequestEdited(false);
+    setRequestDraft(emptyModelProfileRequestDraft());
+  }
 
   const openRequest = () => {
     if (liveRuntime.pending) return;
-    if (requestDraft.requestId && !requestResult && Object.entries(requestDraft).some(([key,value])=>key!=="requestId" && key!=="environment" && key!=="dataClassification" && String(value).trim())) {
+    if (requestDirty) {
       setRequestOpen(true); return;
     }
     const id=`model-profile-request:console-${globalThis.crypto.randomUUID()}`;
     setRequestDraft(fixtureIsolation.fixtureAllowed ? {...modelProfileDraftFromRequest(modelProfileRequestsPreview()[0]),requestId:id,workflowId:modelProfileOptionsPreview().workflows[0].workflow_id,setupDigest:modelProfileOptionsPreview().workflows[0].setup_digest,operationalExpectations:""} : emptyModelProfileRequestDraft(id));
+    setRequestEdited(false);
     setRequestResult(null);
     setRequestOpen(true);
   };
@@ -103,6 +109,7 @@ export function useModelOperationsControlController(enabled = true) {
     if(!consoleActionExecutable(fixtureIsolation,"durable-command")||!liveRuntime.current||liveRuntime.snapshot?.status!=="current")return;
     const result = await liveRuntime.submitCreate(requestDraft);
     setRequestResult(result);
+    if (result) setRequestEdited(false);
   };
 
   return {
@@ -133,6 +140,7 @@ export function useModelOperationsControlController(enabled = true) {
     profiles: {
       all: readModel.profiles,
       filtered: filteredProfiles,
+      summary,
     },
     readModel,
     source: {
@@ -146,9 +154,11 @@ export function useModelOperationsControlController(enabled = true) {
           ? liveRuntime.snapshot.error ?? "Current Purpose profile evidence is unavailable."
           : !liveRuntime.current && liveRuntime.snapshot
             ? "Showing the last loaded profiles while checking current source state."
-            : "Canonical profile records and caller-specific readiness projections.",
+            : "Search profiles by name, purpose or the workflow that uses them.",
     },
     request: {
+      dirty: requestDirty,
+      discardDraft: discardRequestDraft,
       preview: fixtureIsolation.fixtureAllowed,
       options:requestOptions,
       submitAvailable:consoleActionExecutable(fixtureIsolation,"durable-command")&&liveRuntime.current&&liveRuntime.snapshot?.status==="current",
@@ -174,7 +184,10 @@ export function useModelOperationsControlController(enabled = true) {
       updateDraft: <TKey extends keyof ModelProfileRequestDraft>(
         key: TKey,
         value: ModelProfileRequestDraft[TKey],
-      ) => setRequestDraft((current) => ({ ...current, [key]: value })),
+      ) => {
+        setRequestEdited(true);
+        setRequestDraft(current => ({ ...current, [key]: value }));
+      },
     },
     requestSupport: {
       close: () => setRequestSupportOpen(false),

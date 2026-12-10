@@ -13,7 +13,7 @@ export function modelBackendStatusMetadata(registry: ModelRegistry, backend: Mod
   const observation = health?.backends.find(row => row.backend_id === backend?.backend_id);
   return [
     { label: "Registration", value: backend?.registered ? "Registered" : "Not registered" },
-    { label: "Backend health", value: backend?.registered ? providerHealthLabel(observation) : "Not checked",
+    { label: "Connection health", value: backend?.registered ? providerHealthLabel(observation) : "Not checked",
       detail: health ? "Checked " + new Date(health.checked_at).toLocaleTimeString() : "No current service health observation" },
   ];
 }
@@ -29,8 +29,9 @@ export function modelBackendMetadata(registry: ModelRegistry, backend: ModelBack
   return [...modelBackendStatusMetadata(registry, backend), ...modelBackendQualificationMetadata(backend)];
 }
 
-export function modelRegistrationHealthLabel(registry: ModelRegistry, modelId: string) {
-  return providerHealthLabel(currentProviderHealth(registry)?.models.find(row => row.model_id === modelId));
+export function modelRegistrationHealthLabels(registry: ModelRegistry, modelIds: readonly string[]) {
+  const observations = new Map(currentProviderHealth(registry)?.models.map(row => [row.model_id, row]));
+  return new Map(modelIds.map(id => [id, providerHealthLabel(observations.get(id))]));
 }
 
 export type ModelInspectionRow = {
@@ -63,7 +64,7 @@ export function modelRegistrationInspection(registry: ModelRegistry, modelId: st
         : observedDigest && model.model_digest ? "Matches the registered model content."
         : "A current comparison is unavailable.", tone: contentChanged ? "warn" : "muted" },
     ...(runtimeChanged ? [{ id: "runtime-change", label: "Runtime version changed", value: "Verify again",
-      detail: "The observed runtime differs from the registered version.", tone: "warn" as const }] : []),
+      detail: `Registered on ${model.runtime_version}. Currently reported as ${observation?.observed_runtime_version}.`, tone: "warn" as const }] : []),
     ...(observation?.code === "registration-changed" && !runtimeChanged && !contentChanged
       ? [{ id: "registration-change", label: "Registration changed", value: "Review needed",
         detail: "The model service reports changed registration metadata.", tone: "warn" as const }] : []),
@@ -77,4 +78,12 @@ export function modelRegistrationInspection(registry: ModelRegistry, modelId: st
     ...(success ? [{ label: "Last success evidence", value: success.reference }] : []),
   ];
   return { healthLabel, healthTone, summary, technical };
+}
+
+
+export function modelBackendTechnicalMetadata(registry: ModelRegistry, backend: ModelBackend): TerasMetadataItem[] {
+  return [
+    { label: "Connection reference", value: backend.backend_id },
+    { label: "Configuration revision", value: registry.configuration.revision },
+  ];
 }

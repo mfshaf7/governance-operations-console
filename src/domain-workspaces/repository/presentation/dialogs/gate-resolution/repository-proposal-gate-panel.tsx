@@ -189,7 +189,11 @@ export function RepositoryProposalGatePanel({ subjectRef, custodyResults, custod
               ...options.map(entry => ({label: entry.provider_readback!.canonical_url, value: entry.request.request_id}))]} /> :
             <TerasContentTray kicker={custody?.request.action === "link-existing" ? "Attachment recorded" : "Creation recorded"} title="Verified repository"
               description="GitHub confirmed this repository. Review it before confirming the Proposal’s choice.">
-              {custody?.provider_readback?.canonical_url ? <RepositoryReference reference={custody.provider_readback.canonical_url} /> : null}
+              {custody?.provider_readback?.canonical_url ? (
+                <TerasDialogMetadata ariaLabel="Verified repository" items={[
+                  { label: "GitHub repository", value: <RepositoryReference reference={custody.provider_readback.canonical_url} /> },
+                ]} />
+              ) : null}
             </TerasContentTray>}
           {!recovery && !unconfirmed && custody && current ? <TerasContentTray kicker="Repository readiness"
             title={ready ? "Repository ready for this Proposal" : currentReadiness?.requiresOnboarding ? "Onboarding required" : "Check before confirming"}

@@ -11,7 +11,9 @@ import {modelOperationsPreview} from './src/domain-workspaces/model-operations/r
 import {projectLiveModelOperationsReadModel} from './src/domain-workspaces/model-operations/live-runtime/model-operations-live-projection.ts';
 const repo=await repositoryUiFixture(),registry=modelRuntimePreviewRegistry(),digest='sha256:'+'a'.repeat(64),backend=registry.backends[0].backend_id,seed=Object.values(registry.configuration.configuration.models).find(r=>r.backend_id===backend);
 for(let i=0;i<60;i++)registry.configuration.configuration.models['sha256:'+(i+256).toString(16).padStart(64,'0')]={...seed,model:'batch-model-'+String(i).padStart(3,'0')};
-registry.tasks=[...registry.tasks,...Array.from({length:60},(_,i)=>'batch-task-'+String(i).padStart(3,'0'))];
+const additionalTasks = Array.from({length:60},(_,i)=>'batch-task-'+String(i).padStart(3,'0'));
+registry.tasks.push(...additionalTasks);
+for (const task of additionalTasks) registry.routing.tasks[task] = { source_task:null, parent_task:null };
 const profiles=Array.from({length:61},(_,i)=>({profile_id:'sample-profile-'+String(i).padStart(3,'0'),lifecycle:'active',purpose:'planning',allowed_callers:['sample-project/planning'],selected_environments:['dev-integration'],activation:{activation_allowed:true,reason:'Synthetic policy'},security_review_ref:{uri:'review://sample',digest}}));
 process.stdout.write(JSON.stringify({repo,registry,operations:modelOperationsPreview(),readModel:projectLiveModelOperationsReadModel({sourceProjection:{source:{source_version:'a'.repeat(40)},digest,profiles}})}));
 `],{encoding:'utf8'}));
@@ -33,29 +35,88 @@ async function footerGeometry(footer){
  await footer.scrollIntoViewIfNeeded();const r=await footer.evaluate(n=>({bottom:n.getBoundingClientRect().bottom,viewport:innerHeight,font:parseFloat(getComputedStyle(n.querySelector('[role="status"] p')).fontSize),overflow:n.scrollWidth-n.clientWidth}));
  expect(r.bottom).toBeLessThanOrEqual(r.viewport);expect(r.font).toBeLessThanOrEqual(11);expect(r.overflow).toBeLessThan(2);
 }
+function openModelRegisters(page) {
+ return open(page,'MODEL',async(route,{path})=>{
+  if(path==='/api/model-operations'){await route.fulfill({json:{mode:'live',status:'current',observedAt:new Date().toISOString(),requests:[],source:{authority:'platform-engineering'},readModel:fixture.readModel}});return true;}
+  if(path==='/api/model-operations/runtime/registry'){await route.fulfill({json:fixture.registry});return true;}
+  if(path==='/api/model-operations/runtime/requests'){await route.fulfill({json:{requests:[],next_cursor:null}});return true;}
+  return false;
+ });
+}
+
+test('Model register paging distinguishes an automatic selection from an explicitly selected record',async({page})=>{
+ await page.setViewportSize({width:2560,height:1440});
+ const {writes,errors}=await openModelRegisters(page);
+ const workspace=page.getByRole('dialog',{name:'Model Operations',exact:true});
+ const registrations=page.getByRole('dialog',{name:'Model registrations',exact:true});
+
+ async function checkSelection(surface, tableName, pagerName, item, chosenIndex = 0) {
+  const table=surface.getByRole('table',{name:tableName,exact:true});
+  const first=table.locator('tbody tr').first();
+  const selected=table.getByRole('row',{selected:true});
+  const pager=surface.getByRole('navigation',{name:pagerName,exact:true});
+  const next=pager.getByRole('button',{name:'Next',exact:true});
+  const previous=pager.getByRole('button',{name:'Previous',exact:true});
+  const notice=surface.getByRole('status').filter({hasText:'The selected '+item+' is on another page.'});
+  await expect(selected.locator('td').first()).toHaveText('01');
+  await next.click();
+  await expect(selected.locator('td').first()).toHaveText('26');
+  await expect(notice).toHaveCount(0);
+  await previous.click();
+  await table.locator("tbody tr").nth(chosenIndex).click();
+  await next.click();
+  await expect(first.locator('td').first()).toHaveText('26');
+  await expect(selected).toHaveCount(0);
+  await expect(notice).toBeInViewport();
+  await previous.click();
+  await expect(selected.locator('td').first()).toHaveText(String(chosenIndex + 1).padStart(2,'0'));
+  await expect(notice).toHaveCount(0);
+ }
+
+ await checkSelection(workspace,'Purpose profiles','Purpose profiles pages','profile');
+ await workspace.getByRole('radio',{name:'Models & routing',exact:true}).click();
+ await workspace.getByRole('button',{name:'Review routing',exact:true}).click();
+ const editor=page.getByRole('dialog',{name:'Workflow routing',exact:true});
+ await expect(editor).toContainText('System default');
+ await editor.getByRole('button',{name:'Back to Models & routing',exact:true}).click();
+ await checkSelection(workspace,'AI workflow routing','Workflow routing pages','workflow');
+ await workspace.getByRole('searchbox',{name:'Search workflows',exact:true}).fill('no_matching_workflow');
+ await expect(workspace.getByText('This selection is outside the current results.',{exact:true})).toBeVisible();
+ await workspace.getByRole('button',{name:'Models & connections',exact:true}).click();
+ await checkSelection(registrations,'Registered models','Registered models pages','model',1);
+ await registrations.getByRole('button',{name:'Next',exact:true}).click();
+ const inspector=registrations.locator('[data-model-registration-selection]');
+ const chosenModel=await inspector.getByRole('heading').first().innerText();
+ await inspector.getByRole('button',{name:'Remove selected registration',exact:true}).click();
+ const confirm=page.getByRole('alertdialog',{name:'Remove this model registration?',exact:true});
+ await expect(confirm).toContainText(chosenModel);
+ await confirm.getByRole('button',{name:'Cancel',exact:true}).click();
+ await registrations.getByRole('searchbox',{name:'Search registered models',exact:true}).fill('batch-model-059');
+ await expect(inspector.getByRole('heading',{name:'batch-model-059',exact:true})).toBeVisible();
+ await expect(inspector.getByRole('status').filter({hasText:'on another page'})).toHaveCount(0);
+ expect(writes).toEqual([]);
+ expect(errors).toEqual([]);
+});
+
 for(const width of [1280,1700]){
  test(`Model profiles, registered models and routing preserve columns and page the complete configuration at ${width}`,async({page})=>{
   await page.setViewportSize({width,height:width===1280?800:1000});
-  const h=await open(page,'MODEL',async(route,{path})=>{
-   if(path==='/api/model-operations'){await route.fulfill({json:{mode:'live',status:'current',observedAt:new Date().toISOString(),requests:[],source:{authority:'platform-engineering'},readModel:fixture.readModel}});return true;}
-   if(path==='/api/model-operations/runtime/registry'){await route.fulfill({json:fixture.registry});return true;}
-   if(path==='/api/model-operations/runtime/requests'){await route.fulfill({json:{requests:[],next_cursor:null}});return true;}
-   return false;
-  });
-  const w=page.getByRole('dialog',{name:'Model Operations Control',exact:true}),profiles=w.getByRole('navigation',{name:'Purpose profiles pages',exact:true});
+  const h=await openModelRegisters(page);
+  const w=page.getByRole('dialog',{name:'Model Operations',exact:true}),profiles=w.getByRole('navigation',{name:'Purpose profiles pages',exact:true});
   await expect(profiles.getByRole('status')).toHaveText('Showing 1–25 of 61 · Page 1');await expect(w.locator('tbody tr')).toHaveCount(25);
-  await expect(w.getByRole('columnheader')).toHaveText(['Profile','Lifecycle','Access Readiness','Resolution','Action']);
-  for(const expected of ['Showing 26–50 of 61 · Page 2','Showing 51–61 of 61 · Page 3']){await profiles.getByRole('button',{name:'Next page',exact:true}).click();await expect(profiles.getByRole('status')).toHaveText(expected);}
-  await expect(w.locator('tbody tr')).toHaveCount(11);await expect(profiles.getByRole('button',{name:'Next page',exact:true})).toBeDisabled();
-  await w.getByRole('searchbox',{name:'Search model profiles',exact:true}).fill('sample-profile-060');await expect(profiles.getByRole('status')).toHaveText('Showing 1–1 of 1 · Page 1');await expect(w.locator('tbody tr')).toHaveCount(1);await footerGeometry(profiles);await w.getByRole('searchbox',{name:'Search model profiles',exact:true}).clear();await expect(profiles.getByRole('status')).toHaveText('Showing 1–25 of 61 · Page 1');
+  await expect(w.getByRole('columnheader')).toHaveText(['No.','Profile','Lifecycle','Availability','Model selection','Action']);
+  for(const expected of ['Showing 26–50 of 61 · Page 2','Showing 51–61 of 61 · Page 3']){await profiles.getByRole('button',{name:'Next',exact:true}).click();await expect(profiles.getByRole('status')).toHaveText(expected);}
+  await expect(w.locator('tbody tr').first().getByRole('cell').first()).toHaveText('51');
+  await expect(w.locator('tbody tr')).toHaveCount(11);await expect(profiles.getByRole('button',{name:'Next',exact:true})).toBeDisabled();
+  await w.getByRole('searchbox',{name:'Search model profiles',exact:true}).fill('sample-profile-060');await expect(profiles.getByRole('status')).toHaveText('Showing 1–1 of 1 · Page 1');await expect(w.locator('tbody tr')).toHaveCount(1);await expect(w.locator('tbody tr').first().getByRole('cell').first()).toHaveText('01');await footerGeometry(profiles);await w.getByRole('searchbox',{name:'Search model profiles',exact:true}).clear();await expect(profiles.getByRole('status')).toHaveText('Showing 1–25 of 61 · Page 1');
   await w.getByRole('radio',{name:'Models & routing',exact:true}).click();
-  const routes=w.getByRole('navigation',{name:'Workflow routing pages',exact:true});await expect(routes.getByRole('status')).toContainText('Showing 1–25');await routes.getByRole('button',{name:'Next page',exact:true}).click();await expect(routes.getByRole('status')).toContainText('Showing 26–50');
+  const routes=w.getByRole('navigation',{name:'Workflow routing pages',exact:true});await expect(routes.getByRole('status')).toContainText('Showing 1–25');await routes.getByRole('button',{name:'Next',exact:true}).click();await expect(routes.getByRole('status')).toContainText('Showing 26–50');
   await w.getByRole('searchbox',{name:'Search workflows',exact:true}).fill('batch-task-059');await expect(routes.getByRole('status')).toHaveText('Showing 1–1 of 1 · Page 1');await footerGeometry(routes);await w.getByRole('searchbox',{name:'Search workflows',exact:true}).clear();await expect(routes.getByRole('status')).toContainText('Showing 1–25');
-  await w.getByRole('button',{name:'Manage registrations',exact:true}).click();const models=page.getByRole('dialog',{name:'Model registrations',exact:true}),pager=models.getByRole('navigation',{name:'Registered models pages',exact:true});
-  await expect(pager.getByRole('status')).toContainText('Showing 1–25');await pager.getByRole('button',{name:'Next page',exact:true}).click();await expect(pager.getByRole('status')).toContainText('Showing 26–50');await footerGeometry(pager);
+  await w.getByRole('button',{name:'Models & connections',exact:true}).click();const models=page.getByRole('dialog',{name:'Model registrations',exact:true}),pager=models.getByRole('navigation',{name:'Registered models pages',exact:true});
+  await expect(pager.getByRole('status')).toContainText('Showing 1–25');await pager.getByRole('button',{name:'Next',exact:true}).click();await expect(pager.getByRole('status')).toContainText('Showing 26–50');await footerGeometry(pager);
   await page.screenshot({path:test.info().outputPath('models-page-2.png')});
   await models.getByRole('searchbox',{name:'Search registered models',exact:true}).fill('batch-model-059');await expect(pager.getByRole('status')).toHaveText('Showing 1–1 of 1 · Page 1');
-  await models.getByRole('searchbox',{name:'Search registered models',exact:true}).fill('nothing_matches');await expect(pager.getByRole('status')).toHaveText('No matches · Page 1');await expect(models.getByRole('button',{name:'Next page',exact:true})).toBeDisabled();await models.getByRole('searchbox',{name:'Search registered models',exact:true}).clear();await expect(pager.getByRole('status')).toContainText('Showing 1–25');
+  await models.getByRole('searchbox',{name:'Search registered models',exact:true}).fill('nothing_matches');await expect(pager.getByRole('status')).toHaveText('No matches · Page 1');await expect(models.getByRole('button',{name:'Next',exact:true})).toBeDisabled();await models.getByRole('searchbox',{name:'Search registered models',exact:true}).clear();await expect(pager.getByRole('status')).toContainText('Showing 1–25');
   expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);
  });
  test(`Orchestration definitions retain the admitted catalog and shared empty/search footer at ${width}`,async({page})=>{
@@ -117,7 +178,7 @@ for(const width of [1280,1700]){
  });
 }
 
-test('Model operation history replaces native pages, keeps the original selected request and recovers to first page',async({page})=>{
+test('Model operation history replaces native pages, keeps the original selected request and retries transient failures',async({page})=>{
  const seed=structuredClone(fixture.operations[0]);
  seed.request.expected_configuration_revision=fixture.registry.configuration.revision-1;seed.applied_configuration=fixture.registry.configuration;seed.owner_receipt={command_id:seed.owner_command_id,command_digest:fixture.registry.configuration.digest,actor:'operator:synthetic',action:seed.request.action,previous_revision:seed.request.expected_configuration_revision,revision:fixture.registry.configuration.revision,configuration_digest:fixture.registry.configuration.digest,receipt_digest:fixture.registry.configuration.digest};
  const operations=Array.from({length:201},(_,i)=>JSON.parse(JSON.stringify(seed).replaceAll(seed.request_id,'model-operation:history-'+String(i).padStart(3,'0'))));
@@ -133,12 +194,13 @@ test('Model operation history replaces native pages, keeps the original selected
   if(path.startsWith('/api/model-operations/runtime/requests/')){const id=decodeURIComponent(path.split('/').at(-1));originals.push(id);await route.fulfill({json:operations.find(row=>row.request_id===id)});return true;}
   return false;
  });
- const w=page.getByRole('dialog',{name:'Model Operations Control',exact:true});await w.getByRole('radio',{name:'Models & routing',exact:true}).click();await w.getByRole('button',{name:'Operation history',exact:true}).click();
+ const w=page.getByRole('dialog',{name:'Model Operations',exact:true});await w.getByRole('radio',{name:'Models & routing',exact:true}).click();await w.getByRole('button',{name:'Operation history',exact:true}).click();
  const d=page.getByRole('dialog').last(),pager=d.getByRole('navigation',{name:'Model operation history pages',exact:true});
- await pager.getByRole('button',{name:'Model operation history rows per page',exact:true}).click();await page.getByRole('option',{name:'100',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 1–100 · Page 1');await pager.getByRole('button',{name:'Next page',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 101–200 · Page 2');
- await pager.getByRole('button',{name:'Next page',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 201–201 · Page 3');
- await d.getByRole('button',{name:'Request history',exact:true}).click();await page.getByRole('option').filter({hasText:'tory-200'}).click();await expect(d.getByRole('button',{name:'Check original request',exact:true})).toBeEnabled();
- await pager.getByRole('button',{name:'Previous',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 101–200 · Page 2');await d.getByRole('button',{name:'Check original request',exact:true}).click();await expect.poll(()=>originals.at(-1)).toBe('model-operation:history-200');await expect(pager.getByRole('status')).toHaveText('Showing 101–200 · Page 2');await expect(pager.getByRole('button',{name:'Next page',exact:true})).toBeEnabled();
- denied=true;await pager.getByRole('button',{name:'Next page',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Page unavailable');denied=false;await pager.getByRole('button',{name:'Refresh first page',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 1–100 · Page 1');
+ await pager.getByRole('button',{name:'Model operation history rows per page',exact:true}).click();await page.getByRole('option',{name:'100',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 1–100 · Page 1');await pager.getByRole('button',{name:'Next',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 101–200 · Page 2');
+ await pager.getByRole('button',{name:'Next',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 201–201 · Page 3');
+ await d.getByRole('table',{name:'Recorded model operations',exact:true}).getByRole('row').filter({hasText:'Verify model'}).click();
+ await expect.poll(()=>originals.at(-1)).toBe('model-operation:history-200');
+ await pager.getByRole('button',{name:'Previous',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 101–200 · Page 2');await expect(d.getByRole('button',{name:'Clear selection',exact:true})).toBeVisible();await expect(pager.getByRole('status')).toHaveText('Showing 101–200 · Page 2');await expect(pager.getByRole('button',{name:'Next',exact:true})).toBeEnabled();
+ denied=true;await pager.getByRole('button',{name:'Next',exact:true}).click();await expect(pager.getByRole('alert')).toContainText('Synthetic history read unavailable');denied=false;await pager.getByRole('button',{name:'Retry',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 201–201 · Page 3');
  expect(cursors).toContain(100);expect(cursors).toContain(200);expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);
 });

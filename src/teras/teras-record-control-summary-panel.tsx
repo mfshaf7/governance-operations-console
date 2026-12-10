@@ -25,6 +25,7 @@ export type TerasRecordControlSummaryPanelProps = {
   className?: string;
   description: ReactNode;
   kicker: string;
+  metricColumns?: 3 | 5;
   metrics: TerasRecordControlSummaryMetric[];
   statusButtonAttribute?: string;
   title: ReactNode;
@@ -91,6 +92,7 @@ export function TerasRecordControlSummaryPanel({
   className,
   description,
   kicker,
+  metricColumns = 5,
   metrics,
   statusButtonAttribute,
   title,
@@ -140,7 +142,7 @@ export function TerasRecordControlSummaryPanel({
           title={title}
         />
 
-        <div className={styles.terasRecordControlSummaryGrid}>
+        <div className={styles.terasRecordControlSummaryGrid} data-columns={metricColumns}>
           {metrics.map((metric) => (
             <TerasSummaryCard
               action={metric.action}

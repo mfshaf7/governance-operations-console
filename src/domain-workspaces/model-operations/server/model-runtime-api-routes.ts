@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { ConsoleRuntimeConfigurationError } from "../../../console-integration/configuration/console-runtime-configuration.ts";
 import { createModelRuntimeClient, ModelRuntimeServiceError } from "./model-runtime-oos-client.ts";
 import { modelText, ModelRuntimeContractError } from "../work-model/model-runtime-contract.ts";
+import { modelHistoryQuery } from "../work-model/model-history-query.ts";
 
 export async function modelRuntimeRoute(request: NextRequest, path: string[]) {
   try {
@@ -18,11 +19,22 @@ export async function modelRuntimeRoute(request: NextRequest, path: string[]) {
         result = path[1] === "credentials" ? await client.connectionCredentials(input) : path[1] === "commands" ? await client.connectionCommand(input) : await client.reconcileConnection(input);
       } else return NextResponse.json({ error: "Connection route not found." }, { status: 404 });
     } else if (method === "GET" && path.join("/") === "registry") result = await client.registry();
+    else if (method === "GET" && path.length === 2 && path[0] === "configuration") {
+      if (!/^(0|[1-9][0-9]*)$/.test(path[1]) || !Number.isSafeInteger(Number(path[1])) || request.nextUrl.search) throw new ModelRuntimeContractError();
+      result = await client.configuration(Number(path[1]));
+    }
     else if (method === "GET" && path.join("/") === "catalogue") {
       const backend = request.nextUrl.searchParams.get("backend_id"), model = request.nextUrl.searchParams.get("model");
       if (!modelText(backend) || model !== null && !modelText(model)) throw new ModelRuntimeContractError();
       result = await client.catalogue(backend, model);
-    } else if (method === "GET" && path.join("/") === "requests") result = await client.list(request.nextUrl.searchParams.get("cursor"));
+    } else if (method === "GET" && path.join("/") === "requests") {
+      let query: URLSearchParams;
+      try { query = modelHistoryQuery(request.nextUrl.searchParams, ["state"]); }
+      catch (error) { throw new ModelRuntimeServiceError("model_operations_request_invalid", 400, (error as Error).message); }
+      const cursor = query.get("cursor");
+      query.delete("cursor");
+      result = await client.list(cursor, query);
+    }
     else if (method === "GET" && path.length === 2 && path[0] === "requests") result = await client.get(path[1]);
     else if (method === "POST" && (path.join("/") === "requests" || path.length === 3 && path[0] === "requests" && path[2] === "controls")) {
       const raw = await request.text();

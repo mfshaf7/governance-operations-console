@@ -24,7 +24,13 @@ export type ModelBackend = {
   experimental?: true; qualification?: "real-account-verification-pending"; catalogue_supported?: boolean; verification_max_tokens?: 4096;
 };
 export type ModelCapability = {capability_id:string;name:string;purpose:string;selected_profile_id:string;profiles:Array<{profile_id:string;name:string;state:"active"|"suspended"|"retired"|"exception";selectable:boolean}>};
+type ModelRoutingProjection = {
+  configuration_revision: number;
+  configuration_digest: string;
+  tasks: Record<string, { source_task: string | null; parent_task: string | null }>;
+};
 export type ModelRegistry = {
+  routing?: ModelRoutingProjection;
   capabilities?: ModelCapability[];
   schema_version: 1; tasks: string[]; backends: ModelBackend[]; configuration: ConfigurationSnapshot; health?: ProviderHealth | null;
 };
@@ -123,10 +129,26 @@ export function assertModelConfiguration(value: unknown): ConfigurationSnapshot 
   return value as ConfigurationSnapshot;
 }
 export function assertModelRegistry(value: unknown): ModelRegistry {
-  const row = modelExact(value, ["schema_version", "tasks", "backends", "configuration", ...(Object.hasOwn(modelRecord(value), "health") ? ["health"] : []), ...(Object.hasOwn(modelRecord(value),"capabilities")?["capabilities"]:[])]);
+  const row = modelExact(value, ["schema_version", "tasks", "backends", "configuration", ...(Object.hasOwn(modelRecord(value), "health") ? ["health"] : []), ...(Object.hasOwn(modelRecord(value),"capabilities")?["capabilities"]:[]), ...(Object.hasOwn(modelRecord(value), "routing") ? ["routing"] : [])]);
   requireModel(row.schema_version === 1 && Array.isArray(row.tasks) && row.tasks.every(task => modelText(task, 300)) && Array.isArray(row.backends));
   const snapshot = assertModelConfiguration(row.configuration);
   requireModel(snapshot.revision === snapshot.current_revision);
+  if (row.routing !== undefined) {
+    const routing = modelExact(row.routing, ["configuration_revision", "configuration_digest", "tasks"]);
+    requireModel(routing.configuration_revision === snapshot.revision && routing.configuration_digest === snapshot.digest);
+    const entries = modelRecord(routing.tasks);
+    const tasks = new Set(row.tasks as string[]);
+    requireModel(Object.keys(entries).length === tasks.size);
+    const overrides = snapshot.configuration.overrides;
+    for (const task of tasks) {
+      requireModel(Object.hasOwn(entries, task));
+      const entry = modelExact(entries[task], ["source_task", "parent_task"]);
+      requireModel(entry.parent_task === null || modelText(entry.parent_task, 300) && entry.parent_task !== task);
+      const source = Object.hasOwn(overrides, task) ? task :
+        typeof entry.parent_task === "string" && Object.hasOwn(overrides, entry.parent_task) ? entry.parent_task : null;
+      requireModel(entry.source_task === source);
+    }
+  }
   if(row.capabilities!==undefined){
     requireModel(Array.isArray(row.capabilities)&&row.capabilities.length<=128);
     const capabilities=new Set(),profiles=new Set();

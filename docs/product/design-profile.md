@@ -297,9 +297,11 @@ region; actions remain pinned. Submission results retain their compact dialog.
 The separate profile-policy change form uses standard width and content height;
 its longer policy-edit states scroll within the shared viewport cap. Pending
 and uncertain requests retain their original identity; failed refreshes cannot
-remain current. Request history groups original details and review into balanced panels, followed
-by the shared event timeline. Human names and review labels lead; raw identities
-and per-event receipts stay in technical disclosure. Reference lookup is secondary,
+remain current. Manage Requests groups original details and review into balanced panels.
+The compact Request history dialog identifies the selected request and uses the
+shared timeline. Review events show their review state and implementation events
+show their implementation state. Each expanded event uses compact metadata for
+recorded facts and receipts. Reference lookup is secondary,
 and review actions begin with an explicit unselected choice. History uses bounded
 summary pages and lazy selected evidence; record/reference switches protect dirty
 review input. Confirmed connection outcomes remain separate from failed later reads. All scrolling uses

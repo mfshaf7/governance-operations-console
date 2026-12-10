@@ -7,6 +7,11 @@ export function modelRuntimePreviewRegistry(): ModelRegistry {
   const tasks = ["sample-advisor-v1/planning", "sample-assistant-v1/response"];
   return {
     schema_version: 1, tasks,
+    routing: {
+      configuration_revision: 1,
+      configuration_digest: "sha256:" + "c".repeat(64),
+      tasks: Object.fromEntries(tasks.map((task, index) => [task, { source_task: index === 1 ? task : null, parent_task: null }])),
+    },
     capabilities: tasks.map(task=>({capability_id:task.split('/')[0],name:task.split('/')[0],purpose:'Sample bounded AI assistance',selected_profile_id:task.split('/')[0],
       profiles:[{profile_id:task.split('/')[0],name:'Standard profile',state:'active',selectable:true},{profile_id:task.split('/')[0]+'-restricted',name:'Sample restricted profile',state:'active',selectable:true},{profile_id:task.split('/')[0]+'-draft',name:'Sample draft profile',state:'suspended',selectable:false}]})),
     backends: [

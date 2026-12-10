@@ -15,7 +15,7 @@ import {
   type OperationSurfaceStatusModel,
 } from "@/domain-workspaces/operation-projections";
 
-import type { ModelOperationsSummaryMetric } from "../../read-model/types/model-operations-types.ts";
+import type { ModelOperationsSummaryMetric, ModelProfileAvailability } from "../../read-model/types/model-operations-types.ts";
 import type { ModelProfileRequestProjection } from "../../live-runtime/model-operations-live-types.ts";
 
 export function ModelOperationsControlOverviewPanel({
@@ -29,6 +29,8 @@ export function ModelOperationsControlOverviewPanel({
   onOpenHistory,
   historyAvailable,
   summary,
+  accessFilter,
+  onAccessChange,
   workspaceStatus,
 }: {
   preview?: boolean;
@@ -42,6 +44,8 @@ export function ModelOperationsControlOverviewPanel({
   onOpenHistory: () => void;
   historyAvailable: boolean;
   summary: ModelOperationsSummaryMetric[];
+  accessFilter: ModelProfileAvailability | "all";
+  onAccessChange: (value: ModelProfileAvailability | "all") => void;
   workspaceStatus: OperationSurfaceStatusModel;
 }) {
   if (loading) return <TerasRecordControlOverviewGrid>
@@ -52,14 +56,31 @@ export function ModelOperationsControlOverviewPanel({
       <TerasLoadingState label="Checking available profile actions…" skeleton="details" />
     </TerasPanel>
   </TerasRecordControlOverviewGrid>;
+  const status = projectOperationSurfaceStatusModel(workspaceStatus);
+  status.detailPresentation = "compact";
+  status.detailWidth = "compact";
+  const sourceNames: Record<string, string> = {
+    registry: "Profile data",
+    "access-plane": "Permission checks",
+    "request-path": "Request service",
+    "live-authority": "Profile data",
+  };
+  status.items = status.items.map(item => ({ ...item, label: sourceNames[item.id] ?? item.label }));
   return (
     <TerasRecordControlOverviewGrid>
       <TerasRecordControlSummaryPanel
-        description={sourceUnavailable ? workspaceStatus.summary : "Purpose profiles define which workflows may use AI. Choose providers, models and effort in Models & routing."}
+        description={sourceUnavailable ? workspaceStatus.summary : "Purpose profiles define which workflows may use AI. Select a count to filter the register."}
         kicker="Profile Summary"
-        metrics={sourceUnavailable ? summary.map(metric=>({...metric,value:"—"})) : summary}
+        metrics={summary.map(metric => ({
+          ...metric,
+          value: sourceUnavailable ? "—" : metric.value,
+          action: sourceUnavailable ? undefined : {
+            pressed: accessFilter === metric.id,
+            onClick: () => onAccessChange(accessFilter === metric.id ? "all" : metric.id),
+          },
+        }))}
         statusButtonAttribute="data-model-operations-status-button"
-        surfaceStatus={projectOperationSurfaceStatusModel(workspaceStatus)}
+        surfaceStatus={status}
         title="Purpose profiles"
       />
 
@@ -77,28 +98,32 @@ export function ModelOperationsControlOverviewPanel({
             >
               Manage Requests
             </TerasActionButton>
-            <TerasActionButton
-              onClick={onOpenRequestSupport}
-              emphasis="secondary"
-            >
-              <CircleHelp aria-hidden="true" size={14} />
-              Request Requirements
-            </TerasActionButton>
           </>
         }
         boundary={
           preview ? "Design preview: open forms and sample history. Submissions and review decisions are disabled." : requestAvailable
-            ? "Requests are written only through OOS. Platform owns fulfillment and source; Security owns acceptance."
-            : "The configured OOS and Platform projections must both be current before a request can be submitted."
+            ? "A reviewer decides on the request before the profile can be set up."
+            : "Profile requests become available when the current profile and request data can be read."
         }
-        boundaryKicker="Capability Boundary"
+        boundaryKicker="What happens next"
         description={
           latestRequest
-            ? `Latest request is ${latestRequest.review_state}; fulfillment is ${latestRequest.fulfillment_state}. Open Manage Requests for its reference and evidence.`
-            : "The primary request path creates one profile intent without direct registry mutation."
+            ? "Your latest request is recorded. Open Manage Requests to see its review and setup status."
+            : "Request a permission profile for an existing Console AI Capability."
+        }
+        headerActions={
+          <TerasActionButton
+            aria-haspopup="dialog"
+            emphasis="secondary"
+            onClick={onOpenRequestSupport}
+            size="table-compact"
+          >
+            <CircleHelp aria-hidden="true" size={12} />
+            Requirements
+          </TerasActionButton>
         }
         kicker="Profile Requests"
-        title={preview ? "Inspect profile forms" : sourceRevalidating ? "Checking profile source" : requestAvailable ? "Request a governed profile" : "Request path is unavailable"}
+        title={preview ? "Inspect profile forms" : sourceRevalidating ? "Checking profile source" : requestAvailable ? "Request a purpose profile" : "Request path is unavailable"}
         tone={requestAvailable || sourceRevalidating ? "info" : "warn"}
       />
     </TerasRecordControlOverviewGrid>

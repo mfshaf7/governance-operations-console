@@ -20,11 +20,13 @@ export function ModelProfileRegisterTable({
   onInspectProfile,
   onSelectProfile,
   profiles,
+  rowOffset,
   selectedProfileId,
 }: {
   onInspectProfile: (profile: ModelProfileRecord) => void;
   onSelectProfile: (profile: ModelProfileRecord) => void;
   profiles: ModelProfileRecord[];
+  rowOffset: number;
   selectedProfileId: string | null;
 }) {
   const columns: Array<TerasRecordTableColumn<ModelProfileRecord>> = [
@@ -52,7 +54,7 @@ export function ModelProfileRegisterTable({
       ),
     },
     {
-      header: "Access Readiness",
+      header: "Availability",
       intent: "status",
       key: "access",
       render: (profile) => {
@@ -66,15 +68,17 @@ export function ModelProfileRegisterTable({
       },
     },
     {
-      header: "Resolution",
+      header: "Model selection",
       intent: "secondary",
       key: "resolution",
-      render: (profile) => (
-        <TerasRecordCellText
-          description={profile.evidenceScope==="policy-summary" || profile.policy.provider === modelProfileResolutionLabel(profile) ? undefined : profile.policy.provider}
-          title={modelProfileResolutionLabel(profile)}
-        />
-      ),
+      render: (profile) => {
+        const selection = modelProfileResolutionLabel(profile);
+        const provider = profile.policy.provider;
+
+        return profile.evidenceScope !== "policy-summary" && provider && provider !== selection
+          ? <TerasRecordCellText title={selection} description={provider} />
+          : selection;
+      },
     },
     {
       header: "Action",
@@ -89,7 +93,7 @@ export function ModelProfileRegisterTable({
           size="table-compact"
           emphasis="secondary"
         >
-          Open Dashboard
+          Inspect
         </TerasActionButton>
       ),
     },
@@ -103,6 +107,7 @@ export function ModelProfileRegisterTable({
       getRowId={(profile) => profile.policy.profileId}
       onSelect={onSelectProfile}
       rows={profiles}
+      rowOffset={rowOffset}
       selectedRowId={selectedProfileId}
     />
   );

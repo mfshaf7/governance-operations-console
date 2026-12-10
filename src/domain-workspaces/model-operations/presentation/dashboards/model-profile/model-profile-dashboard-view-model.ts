@@ -1,4 +1,4 @@
-import type { TerasMetadataItem } from "@/teras";
+import type { TerasDialogMetadataFact, TerasMetadataItem } from "@/teras";
 import type { ModelProfileRecord, ModelRequiredMoveProjection, ModelConsumerBlocker } from "../../../read-model/types/model-operations-types.ts";
 import { modelProfileAvailability, modelProfileChecks } from "../../../read-model/selectors/model-profile-selectors.ts";
 
@@ -46,4 +46,6 @@ export function modelRequiredMoveMetadata(requiredMove: ModelRequiredMoveProject
 export function modelProfileTechnicalMetadata(profile:ModelProfileRecord):TerasMetadataItem[] {
   return [{label:"Profile ID",value:profile.policy.profileId},{label:"Purpose code",value:profile.policy.purpose},{label:"Policy source",value:profile.policy.source.ref},{label:"Source revision",value:profile.policy.source.sourceVersion},{label:"Evidence read",value:profile.policy.source.observedAt}];
 }
-export function modelProfileBlockerMetadata(blocker:ModelConsumerBlocker):TerasMetadataItem[] {return [{label:"Responsible component",value:blocker.owner}];}
+export function modelProfileBlockerMetadata(blocker: ModelConsumerBlocker): TerasDialogMetadataFact[] {
+  return [{ label: "Responsible component", value: blocker.owner }];
+}

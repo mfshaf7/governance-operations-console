@@ -83,12 +83,13 @@ export function TerasRecordMetaText({ children, tone }: { children: ReactNode; t
 
 export function TerasRecordTable<Row>({
   ariaLabel,
-  columns,
+  columns: recordColumns,
   density = "normal",
   fill = false,
   getRowId,
   onSelect,
   profile = "register",
+  rowOffset,
   rows,
   selectedRowId,
   viewportLabel,
@@ -100,11 +101,16 @@ export function TerasRecordTable<Row>({
   getRowId: (row: Row) => string;
   onSelect?: (row: Row) => void;
   profile?: TerasRecordTableProfile;
+  rowOffset?: number;
   rows: Row[];
   selectedRowId?: string | null;
   viewportLabel?: string;
 }) {
-  const sizing = useRecordTableSizing(ariaLabel, columns);
+  const columns: TerasRecordTableColumn<Row>[] = rowOffset === undefined ? recordColumns : [
+    { key: "index", header: "No.", intent: "index", render: (_row, index) => String(rowOffset + index + 1).padStart(2, "0") },
+    ...recordColumns,
+  ];
+  const sizing = useRecordTableSizing(ariaLabel, columns, density === "compact");
   const hasEvidenceColumn = columns.some((column) => column.intent === "evidence");
 
   function handleRowKeyDown(event: KeyboardEvent<HTMLTableRowElement>, row: Row) {

@@ -1,3 +1,4 @@
+import type { TerasTone } from "@/teras";
 import type { ModelOperationsOperatingProjection, ModelProfileRequestProjection } from "../../../live-runtime/model-operations-live-types.ts";
 import { modelProfileRequestReceiptItems } from "../../../work-model/profile-requests/model-profile-request-model.ts";
 
@@ -10,21 +11,15 @@ export function modelProfileImplementationStatus(value: string) {
   return ({"not-started":"Not started",implementing:"In progress",applied:"Applied",failed:"Failed"} as Record<string,string>)[value] ?? words(value);
 }
 export function modelProfileNextMove(value: string) {
-  return ({"revise-or-submit":"Edit the draft or submit it for review.","start-review":"Start reviewing this request.","record-review-decision":"Record a review decision.","revise-and-resubmit":"Revise the request, then submit it again.",complete:"No further request action.","begin-platform-fulfillment":"Await implementation by Platform.","await-platform-fulfillment":"Implementation is in progress.","retry-or-correct-fulfillment":"Implementation needs attention from Platform.","refresh-authoritative-projections":"Check the applied profile in Purpose profiles."} as Record<string,string>)[value] ?? words(value);
-}
-export function modelProfileRequestChoice(request: ModelProfileRequestProjection|{display_name:string;review_state:string}) {
-  return `${"display_name" in request?request.display_name:request.request.profile_intent.display_name} · ${modelProfileReviewStatus(request.review_state)}`;
+  return ({"revise-or-submit":"Edit the draft or submit it for review.","start-review":"Start reviewing this request.","record-review-decision":"Record a review decision.","revise-and-resubmit":"Revise the request, then submit it again.",complete:"No further request action.","begin-platform-fulfillment":"Await implementation by Platform.","await-platform-fulfillment":"Implementation is in progress.","retry-or-correct-fulfillment":"Implementation needs attention from Platform.","refresh-authoritative-projections":"Verify the recorded implementation. Check current permissions separately in Purpose profiles."} as Record<string,string>)[value] ?? words(value);
 }
 export function modelProfileRequestHistoryMetadata(request: ModelProfileRequestProjection) {
   const intent=request.request.profile_intent;
   const environments:Record<string,string>={"dev-integration":"Local development",stage:"Staging",prod:"Production"};
   const classifications:Record<string,string>={public:"Public",internal:"Internal",confidential:"Confidential",restricted:"Restricted"};
   return [
-    {label:"Purpose",value:intent.intended_purpose},
-    {label:"Why it is needed",value:intent.operator_justification},
     {label:"Environment",value:intent.requested_environments.map(env=>environments[env]??env).join(", ")},
     {label:"Most sensitive data",value:classifications[intent.input_data_classification]??intent.input_data_classification},
-    {label:"Operating rules",value:intent.operational_expectations.join("; ")},
     {label:"Requesting repository",value:intent.requesting_owner},
   ];
 }
@@ -48,7 +43,34 @@ export function modelProfileFulfillmentMetadata(projection: ModelOperationsOpera
 }
 export function modelProfileRequestEvent(event: Event) {
   const labels:Record<string,string>={"request-created":"Request created","review-submit":"Submitted for review","review-start-review":"Review started","review-request-changes":"Changes requested","review-approve":"Request approved","review-reject":"Request rejected","review-withdraw":"Request withdrawn","review-revise":"Request revised","fulfillment-implementing":"Implementation started","fulfillment-applied":"Implementation applied","fulfillment-failed":"Implementation failed","sample-review":"Sample review event"};
-  const date=new Date(event.occurred_at);
-  return {label:labels[event.event_type]??"Recorded event",summary:event.summary,timestamp:event.occurred_at,displayTimestamp:Number.isNaN(date.getTime())?event.occurred_at:new Intl.DateTimeFormat("en-GB",{dateStyle:"medium",timeStyle:"short",timeZone:"UTC"}).format(date)+" UTC",status:modelProfileReviewStatus(event.review_state_after),tone:event.fulfillment_state_after==="failed"?"danger" as const:event.review_state_after==="approved"?"ok" as const:"info" as const,
-    evidence:[{label:"Event number",value:String(event.sequence)},{label:"Event type",value:event.event_type},{label:"Recorded at",value:event.occurred_at},{label:"Recorded by",value:event.actor_id},{label:"Command reference",value:event.command_id},{label:"Review state",value:event.review_state_after},{label:"Implementation state",value:event.fulfillment_state_after},{label:"Receipt reference",value:event.receipt_ref.uri},{label:"Receipt digest",value:event.receipt_ref.digest}]};
+  const date = new Date(event.occurred_at);
+  const reviewState = event.review_state_after;
+  const implementationState = event.fulfillment_state_after;
+  const review = modelProfileReviewStatus(reviewState);
+  const implementation = modelProfileImplementationStatus(implementationState);
+  const isImplementationEvent = event.event_type.startsWith("fulfillment-");
+  const tone: TerasTone = isImplementationEvent
+    ? implementationState === "failed" ? "danger" : implementationState === "applied" ? "ok" : "info"
+    : reviewState === "approved" ? "ok" : "info";
+
+  return {
+    label: labels[event.event_type] ?? "Recorded event",
+    summary: event.summary,
+    timestamp: event.occurred_at,
+    displayTimestamp: Number.isNaN(date.getTime()) ? event.occurred_at
+      : new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(date) + " UTC",
+    status: isImplementationEvent ? implementation : review,
+    tone,
+    evidence: [
+      { label: "Event number", value: String(event.sequence) },
+      { label: "Event type", value: event.event_type },
+      { label: "Recorded at", value: event.occurred_at },
+      { label: "Recorded by", value: event.actor_id },
+      { label: "Command reference", value: event.command_id },
+      { label: "Review state", value: review },
+      { label: "Implementation state", value: implementation },
+      { label: "Receipt reference", value: event.receipt_ref.uri },
+      { label: "Receipt digest", value: event.receipt_ref.digest },
+    ],
+  };
 }

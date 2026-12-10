@@ -1,6 +1,7 @@
 "use client";
-import {readRegisterWindow} from '../../../console-integration/registers/read-register-window.ts';
-import {useRegisterPageSize} from '../../../console-integration/registers/use-register-page-size.ts';
+import { RegisterWindowPositionError } from "../../../console-integration/registers/read-register-window.ts";
+import { historySearchText } from "../work-model/model-history-query.ts";
+import { useModelHistoryPage } from "./use-model-history-page.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createBrowserOperationDraftStore } from "../../operation-runtime/browser-draft-store.ts";
 import { useConsoleRuntimeCapabilities } from "../../../console-integration/configuration/use-console-runtime-capabilities.ts";
@@ -15,8 +16,8 @@ import {
 const recoveryKey = "console:model-operations:request-reference";
 const recoveryStore = createBrowserOperationDraftStore();
 const base = "/api/model-operations/runtime";
-async function request(path: string, body?: unknown) {
-  const response = await fetch(base + path, { cache: "no-store", ...(body === undefined ? {} : {
+async function request(path: string, body?: unknown, signal?: AbortSignal) {
+  const response = await fetch(base + path, { cache: "no-store", signal, ...(body === undefined ? {} : {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   }) });
   const value: unknown = await response.json().catch(() => null);
@@ -26,63 +27,96 @@ async function request(path: string, body?: unknown) {
   }
   return value;
 }
+const operationIdentity = (row: ModelRuntimeOperation) => row.request_id;
+
+async function readOperations(params: URLSearchParams, signal: AbortSignal, preview: boolean) {
+  if (preview) {
+    const q = (params.get("q") ?? "").toLowerCase();
+    const state = params.get("state");
+    const rows = modelOperationsPreview().filter(row => (!state || row.state === state) &&
+      [row.request_id, row.request.input.model, row.request.input.backend_id].some(value =>
+        typeof value === "string" && value.toLowerCase().includes(q)));
+    return { rows, nextCursor: null };
+  }
+
+  let value: unknown;
+  try {
+    value = await request("/requests" + (params.size ? "?" + params : ""), undefined, signal);
+  } catch (error) {
+    if (params.has("cursor") && (error as { status?: number }).status === 400) {
+      throw new RegisterWindowPositionError("The source page changed. Refresh the first page.");
+    }
+    throw error;
+  }
+  const list = modelRecord(value);
+  if (!Array.isArray(list.requests) || list.requests.length > 100 || list.next_cursor !== null && !modelIdentifier(list.next_cursor)) {
+    throw new Error("Model operation history is unavailable.");
+  }
+  return { rows: list.requests.map(row => assertModelRuntimeOperation(row)), nextCursor: list.next_cursor as string | null };
+}
+
 function remember(id: string | null) {
   try { if (id) recoveryStore.writeJson(recoveryKey, id); else recoveryStore.remove(recoveryKey); } catch { /* Page-only recovery remains available. */ }
 }
 export function useModelRuntime(enabled = true) {
-  const {pageSize}=useRegisterPageSize("Model operation history");
   const capabilities = useConsoleRuntimeCapabilities();
   const dataMode = capabilities.status === "current" ? capabilities.projection?.mode : capabilities.status === "unavailable" ? "invalid" : null;
   const preview = dataMode === "disconnected-preview";
   const [registry, setRegistry] = useState<ModelRegistry | null>(null);
   const [catalogue, setCatalogue] = useState<ModelCatalogue | null>(null);
   const [operation, setOperation] = useState<ModelRuntimeOperation | null>(null);
-  const [records, setRecords] = useState<ModelRuntimeOperation[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  type HistoryPosition = {cursor: string | null; offset: number};
-  const [historyPosition,setHistoryPosition]=useState<HistoryPosition>({cursor:null,offset:0});
-  const [historyTrail,setHistoryTrail]=useState<HistoryPosition[]>([]);
-  const [historySize,setHistorySize]=useState(pageSize);
-  if(historySize!==pageSize){setHistorySize(pageSize);setHistoryPosition({cursor:null,offset:0});setHistoryTrail([]);}
-  const historyPositionRef=useRef(historyPosition);historyPositionRef.current=historyPosition;
-  const historyFlight=useRef<Promise<void>|null>(null);
+  const [historySearch, setHistorySearch] = useState("");
+  const [historyOutcome, setHistoryOutcome] = useState("all");
+  const historyParams = new URLSearchParams();
+  if (historySearch.trim()) historyParams.set("q", historySearch.trim());
+  if (historyOutcome !== "all") historyParams.set("state", historyOutcome);
+  const history = useModelHistoryPage({ enabled: enabled && (dataMode === "live" || preview),
+    label: "Model operation history", query: historyParams.toString(), preview, read: readOperations, identity: operationIdentity });
+  const historyRefresh = useRef(history.refresh);
+  historyRefresh.current = history.refresh;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pending, setPending] = useState(false), [error, setError] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false), [readingMore, setReadingMore] = useState(false);
+  const [sourceError, setSourceError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const refreshReads = useRef(0);
   const [fresh, setFresh] = useState(false);
   const [lookupMissing, setLookupMissing] = useState(false);
   const sequence = useRef(0), backendSequence = useRef(0), selected = useRef<string | null>(null), alive = useRef(true);
   const unconfirmedControl = useRef<{ requestId: string; input: ModelRuntimeControl } | null>(null);
   selected.current = selectedId;
-  const showError = useCallback((cause: unknown) => { if (alive.current) { setFresh(false); setError(cause instanceof Error ? cause.message : "Model operation unavailable."); } }, []);
-  const readWindow=useCallback((cursor:string|null)=>readRegisterWindow({cursor,pageSize,scope:"Model operation history",identity:(row:ModelRuntimeOperation)=>row.request_id,readPage:async nativeCursor=>{
-    const list=modelRecord(await request("/requests"+(nativeCursor?"?"+new URLSearchParams({cursor:nativeCursor}):"")));
-    if(!Array.isArray(list.requests)||list.requests.length>100||list.next_cursor!==null&&typeof list.next_cursor!=="string")throw Error("Model-operation history is unavailable.");
-    return {rows:list.requests.map(value=>assertModelRuntimeOperation(value)),nextCursor:list.next_cursor as string|null};
-  }}),[pageSize]);
+  const showError = useCallback((cause: unknown) => { if (alive.current) setError(cause instanceof Error ? cause.message : "Model operation unavailable."); }, []);
   const refresh = useCallback(async (background = false) => {
-    if(historyFlight.current)await historyFlight.current;
     const current = ++sequence.current;
     if (dataMode !== "live") {
       setRegistry(dataMode === "disconnected-preview" ? modelRuntimePreviewRegistry() : null);
-      setRecords(dataMode === "disconnected-preview" ? modelOperationsPreview() : []);
       setFresh(false);
-      setError(dataMode === "invalid" ? "Model service configuration is unavailable." : null);
+      setSourceError(dataMode === "invalid" ? "Model service configuration is unavailable." : null);
       return null;
     }
-    if (!background) { refreshReads.current++; setRefreshing(true); }
+    if (!background) {
+      refreshReads.current++;
+      setRefreshing(true);
+    }
     try {
-      const [rawRegistry, window] = await Promise.all([request("/registry"), readWindow(historyPositionRef.current.cursor)]);
-      const next=assertModelRegistry(rawRegistry),page=window.rows;
+      const next = assertModelRegistry(await request("/registry"));
       if (alive.current && current === sequence.current) {
-        setRegistry(next); setRecords(page); setCursor(window.nextCursor);
-        setFresh(true); setError(null);
+        setRegistry(next);
+        setFresh(true);
+        setSourceError(null);
       }
       return next;
-    } catch (cause) { if (alive.current && current === sequence.current) setFresh(false); showError(cause); throw cause; }
-    finally { if (!background) refreshReads.current--; if (alive.current && refreshReads.current === 0) setRefreshing(false); }
-  }, [dataMode, showError,readWindow]);
+    } catch (cause) {
+      if (alive.current && current === sequence.current) {
+        setFresh(false);
+        setSourceError(cause instanceof Error ? cause.message : "Model configuration is unavailable.");
+      }
+      throw cause;
+    } finally {
+      if (!background) void historyRefresh.current(true);
+      if (!background) refreshReads.current--;
+      if (alive.current && refreshReads.current === 0) setRefreshing(false);
+    }
+  }, [dataMode]);
   const loadOperation = useCallback(async (id: string) => {
     if(dataMode === "disconnected-preview"){const sample=modelOperationsPreview().find(item=>item.request_id===id);if(!sample)return null;if(alive.current&&selected.current===id)setOperation(sample);return sample;}
     if(dataMode !== "live")return null;
@@ -97,7 +131,6 @@ export function useModelRuntime(enabled = true) {
     if (unconfirmedControl.current?.requestId === id && unconfirmedControl.current.input.expected_revision !== next.revision) unconfirmedControl.current = null;
     if (alive.current && selected.current === id) {
       setOperation(next); setError(null);
-      setRecords(current => current.map(item => item.request_id === id ? next : item));
     }
     if (terminalModelStates.has(next.state)) void refresh().catch(() => undefined);
     return next;
@@ -125,11 +158,16 @@ export function useModelRuntime(enabled = true) {
       const current = ++sequence.current;
       void request("/registry").then(raw => {
         const next = assertModelRegistry(raw);
-        if (alive.current && current === sequence.current) { setRegistry(next); setFresh(true); setError(null); }
-      }).catch(showError);
+        if (alive.current && current === sequence.current) { setRegistry(next); setFresh(true); setSourceError(null); }
+      }).catch(cause => {
+        if (alive.current && current === sequence.current) {
+          setFresh(false);
+          setSourceError(cause instanceof Error ? cause.message : "Model configuration is unavailable.");
+        }
+      });
     }, 15_000);
     return () => window.clearInterval(timer);
-  }, [enabled, dataMode, showError]);
+  }, [enabled, dataMode]);
   useEffect(() => {
     if (!operation || !["queued", "running", "awaiting-account"].includes(operation.state)) return;
     const timer = window.setInterval(() => {
@@ -155,7 +193,7 @@ export function useModelRuntime(enabled = true) {
     try {
       const result = assertModelRuntimeOperation(await request("/requests", intent), id);
       if (alive.current) setOperation(result);
-      if (terminalModelStates.has(result.state)) await refresh();
+      if (terminalModelStates.has(result.state)) await refresh().catch(() => undefined);
       return result;
     } catch (cause) {
       showError(cause);
@@ -181,28 +219,17 @@ export function useModelRuntime(enabled = true) {
       const result = assertModelRuntimeOperation(await request("/requests/" + encodeURIComponent(id) + "/controls", input), id);
       unconfirmedControl.current = null;
       if (alive.current && selected.current === id) { setOperation(result); setError(null); }
-      if (terminalModelStates.has(result.state)) await refresh();
+      if (terminalModelStates.has(result.state)) await refresh().catch(() => undefined);
     } catch (cause) { showError(cause); }
     finally { if (alive.current) setPending(false); }
   }, [dataMode, operation, refresh, showError]);
-  const readHistoryPage = useCallback(async (target: HistoryPosition, trail: HistoryPosition[]) => {
-    if(dataMode!=="live")return;
-    if(historyFlight.current)return historyFlight.current;
-    const task=(async()=>{const ticket=++sequence.current;setReadingMore(true);
-    try {
-      const window=await readWindow(target.cursor),rows=window.rows;
-      if(alive.current&&ticket===sequence.current){setRecords(rows);setCursor(window.nextCursor);setHistoryPosition(target);setHistoryTrail(trail);setError(null);}
-    }catch(cause){if(ticket===sequence.current)showError(cause);}
-    finally{if(alive.current)setReadingMore(false);}})();
-    historyFlight.current=task;try{await task;}finally{if(historyFlight.current===task)historyFlight.current=null;}
-  },[dataMode,showError,readWindow]);
-  const loadMore=()=>cursor?readHistoryPage({cursor,offset:historyPosition.offset+records.length},[...historyTrail,historyPosition]):Promise.resolve();
-  const previousHistory=()=>historyTrail.length?readHistoryPage(historyTrail.at(-1)!,historyTrail.slice(0,-1)):Promise.resolve();
   const clearCatalogue=useCallback(()=>{backendSequence.current++;setCatalogue(null);},[]);
   return {
-    registry, catalogue, operation, records, cursor, selectedId, pending, refreshing, readingMore, fresh, error, lookupMissing, preview, dataMode,
-    refresh, discover, submit, control, selectOperation, loadMore, previousHistory,
-    restartHistory:()=>{const first={cursor:null,offset:0};historyPositionRef.current=first;setHistoryPosition(first);setHistoryTrail([]);return refresh();}, historyOffset:historyPosition.offset, historyPage:historyTrail.length+1, hasPreviousHistory:historyTrail.length>0,
+    registry, catalogue, operation, history, selectedId, pending, refreshing, fresh, error, sourceError, lookupMissing, preview, dataMode,
+    records: history.rows,
+    historySearch, setHistorySearch: (value: string) => setHistorySearch(historySearchText(value)),
+    historyOutcome, setHistoryOutcome,
+    refresh, discover, submit, control, selectOperation,
     checkOriginal: () => selectedId ? loadOperation(selectedId).catch(showError) : Promise.resolve(),
     clearSelection: () => { if(dataMode === "live")remember(null); selected.current = null; setSelectedId(null); setOperation(null); setError(null); },
     clearCatalogue,

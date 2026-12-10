@@ -1,20 +1,17 @@
 import type { TerasMetadataItem } from "@/teras";
 
-import { modelProfileAvailability } from "../../read-model/selectors/model-profile-selectors.ts";
+import { modelOperationsSummaryFromProfiles, modelProfileAvailability } from "../../read-model/selectors/model-profile-selectors.ts";
 import type {
-  ModelAccessPlaneProjection,
   ModelProfileAvailability,
   ModelProfileLifecycle,
   ModelProfileRecord,
 } from "../../read-model/types/model-operations-types.ts";
 import {
-  modelProfileAvailabilityLabel,
   modelProfileTitle,
   modelProfilePurpose,
+  modelProfileAvailabilityLabel,
   modelProfileLifecycleLabel,
   modelProfileResolutionLabel,
-  modelReadinessLabel,
-  modelReadinessTone,
 } from "../shared/model-profile-display-model.ts";
 
 export type ModelProfileLifecycleFilter = ModelProfileLifecycle | "all";
@@ -25,19 +22,35 @@ export function modelProfileSelectedMetadata(
   profile: ModelProfileRecord,
 ): TerasMetadataItem[] {
   return [
-    { label: "Profile", value: profile.policy.profileId },
+    { label: "Permitted workflows", value: String(profile.consumers.length) },
     { label: "Lifecycle", value: modelProfileLifecycleLabel(profile.policy.lifecycle) },
-    { label: "Callers", value: String(profile.consumers.length) },
     { label: "Model selection", value: modelProfileResolutionLabel(profile) },
   ];
 }
 
-export function modelGovernedAccessSummary(accessPlane: ModelAccessPlaneProjection) {
+export function modelSelectedProfileAction(
+  profile: ModelProfileRecord,
+  availability: ModelProfileAvailability,
+) {
+  if (availability === "blocked" || availability === "suspended") {
+    const reason = profile.accessPlane.reason.trim();
+    const policyReason = reason === `Platform lifecycle is ${profile.policy.lifecycle}.` ? "" : reason;
+
+    return {
+      kicker: "Needs attention",
+      title: availability === "suspended" ? "Review the suspension" : "Review blocked permissions",
+      description: availability === "blocked" && profile.accessPlane.activationAllowed
+        ? "No workflow is currently permitted to use this profile."
+        : policyReason || (availability === "suspended"
+          ? "This profile is suspended."
+          : "Activation is blocked. Open the dashboard to inspect its checks."),
+    };
+  }
+
   return {
-    label: "Governed access",
-    status: modelReadinessLabel(accessPlane.state),
-    detail: (accessPlane.activationAllowed ? "Activation allowed." : "Activation blocked.") + " Details are in the Profile Dashboard.",
-    tone: modelReadinessTone(accessPlane.state),
+    kicker: "Profile details",
+    title: "Inspect this profile",
+    description: "Review its permissions and permitted workflows.",
   };
 }
 
@@ -56,7 +69,7 @@ export function modelProfileLifecycleOptions(profiles: ModelProfileRecord[]) {
 export function modelProfileAccessOptions(profiles: ModelProfileRecord[]) {
   return [
     { label: "All access", value: "all" as const },
-    ...Array.from(new Set(profiles.map(modelProfileAvailability))).map(
+    ...modelOperationsSummaryFromProfiles(profiles).map(metric => metric.id).map(
       (availability) => ({
         label: modelProfileAvailabilityLabel(availability),
         value: availability,

@@ -37,10 +37,11 @@ The Console does not add an ad hoc session-model override or invoke a provider.
 Purpose-profile policy and permissions retain their existing review workflow.
 
 Models & routing retains the shared summary/actions overview, workflow register
-and selected-route orientation. Manage registrations opens the existing backend
-and model controls; Review routing opens primary model, native effort and
-ordered fallbacks; Operation history opens original requests and configuration
-restoration. Focused editors retain draft guards and revision checks. Submitted
+and selected-route orientation. Models & connections opens the existing backend
+and model controls, including Add / manage API connections. Choose permission
+profile selects an existing profile for an AI capability. Review routing opens
+the primary model, native effort and ordered fallbacks. History opens original
+requests and configuration restoration. Focused editors retain draft guards and revision checks. Submitted
 operations reveal their progress and account challenge without requiring the
 operator to find a hidden panel. Explicit disconnected preview permits only
 labelled read-only samples, without owner requests or receipts; configured-owner
@@ -51,6 +52,11 @@ the backend selector. Registered models, their search/count, and selected-model
 inspection are scoped to that exact backend. Register model is an independent
 discovery/manual-entry form; it does not share selection with model update or
 removal. The overall registered-model count belongs in the main overview.
+
+Purpose profiles, Workflow routing, and Registered models show the first visible
+row until the operator selects a record. When paging keeps a deliberate
+selection open, the detail panel identifies it as being on another page.
+Verify and Remove apply to the exact name in the registered-model detail panel.
 
 ## Workbench Placement And Mode
 
@@ -183,10 +189,11 @@ The primary surface uses the standard compact-control structure:
 
 Register columns are:
 
+- No. (position within the current results)
 - Profile
 - Lifecycle
-- Access readiness
-- Resolution
+- Availability
+- Model selection
 - Action
 
 The register must not contain a prose `Decision` column.
@@ -203,7 +210,7 @@ The selected-profile panel shows stable orientation only:
 The compact Governed access row reports access readiness and activation posture.
 Full gateway, audit, credential-owner and access-reason evidence remains in the
 Profile Dashboard's Access Plane check. Local inventory opens as a secondary
-inspector from the selected Ollama backend in Manage registrations. Neither
+inspector from the selected Ollama backend in Models & connections. Neither
 Purpose profiles nor the Models & routing overview has a local-only shortcut. The inspector reads its existing authority projection
 only while open and preserves unavailable versus empty states. The selected-profile
 area uses content-aware scrolling so profile actions and access status remain
