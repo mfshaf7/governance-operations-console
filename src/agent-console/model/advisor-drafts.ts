@@ -2,7 +2,7 @@
 export const advisorRoles = [
   "proposal-triage", "proposal-disposition", "prototype-candidate", "prototype-baseline",
   "work-design-context", "work-design-tree", "refinement-metadata", "execution-tree",
-  "work-design-blocker", "refinement-blocker", "definition-design", "execution-architecture",
+  "work-design-blocker", "refinement-blocker", "definition-design", "execution-architecture", "runtime-diagnostics",
 ] as const;
 export type AdvisorRole = typeof advisorRoles[number];
 export type AdvisorField = {

@@ -67,7 +67,7 @@ test("every general draft-advisor role consumes only its selected text field and
   const targets = { "proposal-triage": "summary", "proposal-disposition": "notes", "prototype-candidate": "objective",
     "prototype-baseline": "baselineStatement", "execution-tree": "title", "execution-architecture": "sectionJson", "work-design-blocker": "justification",
     "refinement-blocker": "justification", "definition-design": "identityOwnership.purpose" };
-  const generalRoles = advisorRoles.filter(role => !["work-design-context", "work-design-tree", "refinement-metadata"].includes(role));
+  const generalRoles = advisorRoles.filter(role => !["work-design-context", "work-design-tree", "refinement-metadata", "runtime-diagnostics"].includes(role));
   assert.deepEqual([...generalRoles].sort(), Object.keys(targets).sort(), "New roles require an explicit consumer/conformance classification.");
   assert.match(advisorDraftInstructions, /native draft_reply object/);
   for (const role of generalRoles) {
@@ -83,6 +83,24 @@ test("every general draft-advisor role consumes only its selected text field and
     assert.throws(() => parseAdvisorReply(JSON.stringify(draft([edit])), { ...local, readOnly: true }));
     assert.equal(local.fields[0].value, "Retained manual draft");
   }
+});
+
+test("System Health troubleshooting is a read-only advisor scope", () => {
+  const diagnostic = assertAdvisorScope({
+    role: "runtime-diagnostics",
+    ref: "system-temporal-frontend",
+    sourceRef: "console://system-health/temporal-frontend",
+    sourceRevision: "observation-1",
+    context: "Temporal instance is ready. Worker connectivity is unverified.",
+    fields: [],
+    readOnly: true,
+  });
+  assert.deepEqual(parseAdvisorReply(JSON.stringify({
+    intent: "answer", message: "Check the original workflow and its worker.", edits: [],
+  }), diagnostic).edits, []);
+  assert.throws(() => parseAdvisorReply(JSON.stringify(draft([
+    { field: "state", value: "verified" },
+  ])), diagnostic));
 });
 
 test("system-context answers cannot edit a retained architecture; an explicit draft keeps manual source and geometry", () => {

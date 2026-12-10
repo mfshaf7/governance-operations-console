@@ -86,11 +86,11 @@ function LiveRepositoryOnboarding({providerId = null, fixtureMode = false, onAct
           value: result.provider_readback?.repository_identity.provider_repository_id ?? "",
         })).filter(option => option.value)]} onValueChange={setSelection} /> : null}
       {fixtureMode ? <TerasContentTray kicker="Preview only" description="Live repository onboarding requires the verified repository connection and current workspace records." /> : null}
-      {!providerId && custody.sourceError ? <TerasContentTray role="alert" kicker="Repository list unavailable" description={custody.sourceError}
+      {!providerId && custody.sourceError ? <TerasContentTray actionsLayout="inline" role="alert" kicker="Repository list unavailable" description={custody.sourceError}
         actions={<TerasActionButton onClick={() => void custody.refresh()}>Retry repository list</TerasActionButton>} /> : null}
       {!providerId && custody.catalog.continuationError ? <TerasContentTray kicker="More repositories could not be loaded" description={custody.catalog.continuationError} /> : null}
       {!providerId && custody.catalog.cursor ? <TerasActionButton busy={custody.catalog.loadingMore} emphasis="secondary" onClick={() => void custody.catalog.loadMore()}>Load more repositories</TerasActionButton> : null}
-      {reading ? <TerasLoadingState label="Reading repository and onboarding status…" /> : error ? <TerasContentTray role="alert" kicker="Unable to verify repository" description={error}
+      {reading ? <TerasLoadingState label="Reading repository and onboarding status…" /> : error ? <TerasContentTray actionsLayout="inline" role="alert" kicker="Unable to verify repository" description={error}
         actions={<TerasActionButton onClick={() => setReload(value => value + 1)}>Retry repository</TerasActionButton>} /> : null}
       {selected ? <>
         <TerasContentTray kicker="Selected repository" title={selected.provider_readback?.canonical_url?.replace(/^https:\/\/github\.com\//, "")} description="Creation or linking is complete. Workspace onboarding is tracked separately below."
@@ -102,7 +102,7 @@ function LiveRepositoryOnboarding({providerId = null, fixtureMode = false, onAct
             {label: "Workspace activation", value: active ? "Active" : inactiveRecord ? inventoryPosture === "suspended" ? "Suspended" : "Retired" : "Not active"},
           ]} />
         </TerasContentTray>
-        {!current ? name && (continuity.mode === "loading" || !registration.value && !registration.error) ? <TerasLoadingState label="Checking current workspace records…" /> : <TerasContentTray kicker="Onboarding unavailable" description={registration.error ?? continuity.error?.message ?? "Current workspace records must be confirmed before continuing. Project use remains blocked."}
+        {!current ? name && (continuity.mode === "loading" || !registration.value && !registration.error) ? <TerasLoadingState label="Checking current workspace records…" /> : <TerasContentTray actionsLayout="inline" kicker="Onboarding unavailable" description={registration.error ?? continuity.error?.message ?? "Current workspace records must be confirmed before continuing. Project use remains blocked."}
           actions={<TerasActionButton onClick={() => { setReload(value => value + 1); void continuity.load(); }}>Retry onboarding status</TerasActionButton>} /> : active
           ? <TerasContentTray kicker="Onboarding complete" description="This repository is active in the managed workspace. Project actions still recheck current readiness and their own permissions." />
           : inactiveRecord ? <TerasContentTray kicker="Project use blocked" title={inventoryPosture === "suspended" ? "Repository suspended" : "Repository retired"}

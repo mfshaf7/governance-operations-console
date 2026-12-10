@@ -90,12 +90,13 @@ export function RepositoryRequestDialog({
         description="These are sample GitHub accounts. You can edit this form; repository creation is disabled." /> : null}
       {proposalId ? <TerasContentTray kicker="Requested by Proposal" title={proposalTitle ?? proposalId}
         description="Create the repository, complete any required onboarding in Workspace Registry, then confirm it in this request and return to Handoff." /> : null}
-      {retainedRequests.length && onSelectRetained ? <TerasSelectField
-        label="Creation history" ariaLabel="Repository request" disabled={editingDisabled}
-        value={selectedRequestId} onValueChange={onSelectRetained}
-        options={[...(!proposalId || !retainedRequests.some(item => item.status === "succeeded" || item.status === "applying" || item.retryable ||
-            Boolean(item.provider_operation.provider_repository_id)) ? [{ label: "New repository request", value: "new" }] : []),
-          ...retainedRequests.map(item => ({ label: repositoryRequestHistoryLabel(item), value: item.request.request_id }))]}
+      {retainedRequests.length && onSelectRetained ? <TerasContentTray kicker="Creation history" actionsLayout="inline"
+        description="Choose an earlier request to see its recorded result below."
+        actions={<TerasSelectField label="Request" ariaLabel="Repository request" disabled={editingDisabled}
+          value={selectedRequestId} onValueChange={onSelectRetained}
+          options={[...(!proposalId || !retainedRequests.some(item => item.status === "succeeded" || item.status === "applying" || item.retryable ||
+              Boolean(item.provider_operation.provider_repository_id)) ? [{ label: "New repository request", value: "new" }] : []),
+            ...retainedRequests.map(item => ({ label: repositoryRequestHistoryLabel(item), value: item.request.request_id }))]} />}
       /> : null}
       {!preview ? <RepositoryPageControls page={historyPage} label="requests" /> : null}
 
@@ -121,11 +122,11 @@ export function RepositoryRequestDialog({
           <TerasPanelHeader kicker="Repository" title="Repository details"
             description="Choose a connected GitHub account for this repository." />
           <TerasTrayStack spacing="loose" topOffset="section">
-            {connectionsError || !connectionsLoading && !destinations.length ? <TerasContentTray kicker="Create under"
+            {connectionsError || !connectionsLoading && !destinations.length ? <TerasContentTray kicker="Create under" actionsLayout="inline"
               title={connectionsError ? "Couldn’t load GitHub accounts" : "No account can create repositories"}
-              description={connectionsError ?? "Connect a GitHub account with permission to create repositories."}>
-              {connectionsError && onRetryConnections ? <TerasActionButton emphasis="secondary" onClick={onRetryConnections}>Retry connection</TerasActionButton> : null}
-            </TerasContentTray> : null}
+              description={connectionsError ?? "Connect a GitHub account with permission to create repositories."}
+              actions={connectionsError && onRetryConnections ? <TerasActionButton emphasis="secondary" onClick={onRetryConnections}>Retry connection</TerasActionButton> : undefined}
+            /> : null}
             <TerasFieldGrid spacing="loose">
               {connectionsLoading ? <TerasLoadingState inline label="Loading GitHub accounts…" /> : destinations.length === 1 ? <TerasTextField label="Create under" aria-label="Create under"
                 value={`${destinations[0].account} · ${destinations[0].account_type === "personal" ? "Personal" : "Organization"}`} readOnly helper="The repository will be created in this connected account." onValueChange={() => undefined} />

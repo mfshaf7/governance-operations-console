@@ -77,24 +77,16 @@ export function repositoryEvidenceRecordTitle(group: RepositoryWorkspaceRecord["
 }
 
 export function repositoryAdmissionPostureDialogProjection(
-  group: RepositoryWorkspaceRecord["admissionPosture"][number] | null,
+  group: RepositoryWorkspaceRecord["admissionPosture"][number],
 ) {
-  const setup = group?.id === "provisioning";
-  const registration = group?.id === "admission";
-  const provider = group?.id === "provider-state";
-  const title = group ? repositoryEvidenceRecordTitle(group) : "Record details";
+  const setup = group.id === "provisioning";
+  const registration = group.id === "admission";
+  const provider = group.id === "provider-state";
   return {
-    closeLabel: `Close ${title.toLowerCase()}`,
-    description: setup
-      ? "What was recorded when the repository was created or linked."
-      : registration
-        ? "What this record tells us about workspace registration."
-        : provider
-          ? "The latest available GitHub check, with earlier observations kept separate."
-          : "The recorded checks for this repository.",
-    kicker: "Repository record",
-    title,
-    facts: group?.items.flatMap((item): TerasDialogMetadataFact[] => {
+    description: group.description,
+    kicker: setup ? "Setup evidence" : registration ? "Workspace record" : provider ? "GitHub lookup" : group.kicker,
+    title: repositoryEvidenceRecordTitle(group),
+    facts: group.items.flatMap((item): TerasDialogMetadataFact[] => {
       if (registration && item.label === "Authority revision") return [];
       let label = item.label;
       let value = item.statusLabel ?? repositoryPostureItemStateLabel(item.state);
@@ -147,14 +139,14 @@ export function repositoryAdmissionPostureDialogProjection(
         }
       }
       return [{ label, value, detail }];
-    }) ?? [],
+    }),
     scope: setup ? "These checks were recorded at setup. For a current GitHub check, open History."
-      : registration ? "Workspace registration is separate from GitHub availability, deployment readiness and Security approval."
+      : registration ? "Registration records workspace membership. Readiness and approval are separate."
       : provider ? "A GitHub lookup does not change workspace registration or authorize repository changes." : null,
-    technicalFacts: group ? [
+    technicalFacts: [
       { label: "Original record description", value: group.description },
       ...group.items.map(item => ({ label: item.label, value: item.value,
         detail: `${item.detail} Recorded status: ${item.statusLabel ?? repositoryPostureItemStateLabel(item.state)}.` })),
-    ] : [],
+    ],
   };
 }

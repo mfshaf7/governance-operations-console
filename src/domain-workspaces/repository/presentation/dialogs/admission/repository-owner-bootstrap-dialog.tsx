@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { TerasRegisterPagination, TerasActionButton, TerasActionRow, TerasContentTray, TerasDialog, TerasDialogMetadata, TerasDraftCloseGuardDialog, TerasFieldStack, TerasList, TerasModalShell, TerasNoteField, TerasSelectField, TerasSignalItem, TerasTechnicalDetails, TerasLoadingState } from "@/teras";
 import { SourceAuthorizationPanel } from "../../../../../environment-lifecycle/presentation/source-authorization-panel.tsx";
 import { openExternalConsoleRoute } from "../../../../../console-integration/external-route.ts";
-import type { OwnerBootstrapSummary } from "../../../live-runtime/repository-bootstrap-contract.ts";
+import { ownerBootstrapRevocationPending, type OwnerBootstrapSummary } from "../../../live-runtime/repository-bootstrap-contract.ts";
 import { RepositorySetupFileReview, type RepositorySetupFile } from "./repository-setup-file-review.tsx";
 
 import { RepositoryVerificationPlanForm, emptyManualCheck, emptyVerificationCommand,
@@ -17,11 +17,13 @@ type SavedVerificationPlan = {
 };
 
 const requestType = (record: OwnerBootstrapSummary) => record.operation === "configure-verification" ? "Application verification" : "Repository setup";
+const accessClosingGuidance = "The pull request is merged. Temporary source access is closing. Check completion to continue this request.";
 function requestState(record: OwnerBootstrapSummary) {
   if (record.state === "succeeded") return "Completed";
   if (record.state === "cancelled") return "Cancelled";
   if (record.cancellation) return "Withdrawal pending";
   if (record.existingCheckout?.state === "unknown") return "Checkout not confirmed";
+  if (record.temporaryAccessClosing) return "Merged · closing access";
   if (record.sourceDelivery.merge?.state === "succeeded") return "Merged · verification pending";
   if (record.sourceDelivery.review?.state === "succeeded") return "Approved for merge";
   if (record.sourceDelivery.publish?.state === "succeeded") return "Pull request open";
@@ -51,7 +53,7 @@ async function api(path: string, input?: unknown,signal?:AbortSignal): Promise<u
       const retry = Number.isFinite(retryAt) && retryAt > Date.now()
         ? ` Try again after ${new Intl.DateTimeFormat(undefined,{dateStyle:"medium",timeStyle:"medium"}).format(retryAt)}.` : "";
       const retryable = response.status >= 500 || [408, 429].includes(response.status);
-      const outcomeUnknown = submitsRequest && retryable;
+      const outcomeUnknown = submitsRequest && (retryable || body.code === ownerBootstrapRevocationPending);
       throw new RepositorySetupError((body.error ?? "Repository setup is unavailable.") + retry,retryable,outcomeUnknown,response.status,body.code);
     }
     return body.projection;
@@ -121,7 +123,7 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
   const acceptedCommands = useRef(new Map<string, Record<string, unknown>>());
   async function run(action: string, operation: () => Promise<unknown>) {
     if (lock.current) return; lock.current = true; setPending(true); setPendingAction(action); setNotice(null); setError(null); setRetryable(false);
-    try { await operation(); if (mounted.current) { setNeedsRefresh(false); setNotice(["load", "eligibility"].includes(action) ? null : actionFeedback[action]?.[1] ?? null); } }
+    try { await operation(); if (mounted.current) { setNeedsRefresh(false); setNotice(["load", "eligibility", "close"].includes(action) ? null : actionFeedback[action]?.[1] ?? null); } }
     catch (error) { if (mounted.current && !(error instanceof RepositoryHistoryReadError)) { setError(error instanceof Error ? error.message : "Repository setup is unavailable."); setRetryable(error instanceof RepositorySetupError && error.retryable); if (error instanceof RepositorySetupError && error.outcomeUnknown) setNeedsRefresh(true); } }
     finally { lock.current = false; if (mounted.current) setPending(false); }
   }
@@ -307,7 +309,7 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
     "owner-bootstrap-publish-required": ["publish", current?.sourceDelivery.publish ? "Resume opening pull request" : "Validate and open pull request"],
     "owner-bootstrap-human-review-required": ["review", "Approve reviewed pull request"],
     "owner-bootstrap-merge-required": ["merge", "Merge reviewed pull request"],
-    "owner-bootstrap-close-required": ["close", "Verify merge and close access"],
+    "owner-bootstrap-close-required": ["close", current?.temporaryAccessClosing ? "Check completion" : "Verify merge and close access"],
   };
   const next = current ? actionFor[current.nextAction] : null;
   const acceptsDraft = current?.nextAction === "owner-bootstrap-draft-acceptance-required";
@@ -360,7 +362,7 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
       <TerasActionButton emphasis="secondary" disabled={pending} onClick={requestClose}>{returnLabel}</TerasActionButton>
     </TerasActionRow>}>
     <TerasFieldStack spacing="loose">
-      {error || needsRefresh && !pending ? <TerasContentTray role="alert"
+      {error || needsRefresh && !pending ? <TerasContentTray role="alert" actionsLayout="inline"
         kicker={needsRefresh ? "Outcome not confirmed" : reviewFailed ? "Source review unavailable" : "Unable to complete this action"}
         description={error ?? "Check the original request before continuing."}
         actions={retryable || needsRefresh ? <TerasActionButton busy={pending} disabled={pending} emphasis="secondary"
@@ -370,7 +372,7 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
       {originalAbsent && !pending ? <TerasContentTray role="status" kicker="Original request checked" description={prepared ? "The original request wasn’t saved. You can submit the same reviewed request again." : "The original request wasn’t saved. Review the verification plan before submitting it again."} />
         : notice && !pending ? <TerasContentTray role="status" kicker="Result" description={notice} /> : null}
       {current ? <TerasContentTray kicker="Selected request" title={requestType(current)}
-        description={guidance[current.nextAction]}>
+        description={current.temporaryAccessClosing ? accessClosingGuidance : guidance[current.nextAction]}>
         <TerasDialogMetadata ariaLabel="Selected request status" items={[
           { label: "Status", value: requestState(current) },
           ...(next ? [{ label: "Next action", value: next[1] }] : []),
@@ -378,11 +380,13 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
         ]} />
         <CompletionEvidence request={current} />
         <TerasTechnicalDetails items={[{ label: "Request ID", value: current.requestId }, { label: "Service state", value: current.state }, { label: "Next service action", value: current.nextAction },
+          ...completionDetails(current),
           ...Object.entries(current.sourceDelivery).map(([action, control]) => ({ label: action, value: `${control.state} / ${control.command.command_id}` }))]} />
       </TerasContentTray> : null}
-      {terminal && !pendingRequest ? <TerasContentTray kicker="New change" description="The selected request is finished. It remains available in Previous requests.">
-        <TerasActionButton disabled={blocked} onClick={() => void run("eligibility", async () => { setCurrent(null); setDraft(null); setExistingProfile(null); invalidate(); if (active) await inspectCurrent(); })}>{active ? "Start new verification change" : "Start new setup review"}</TerasActionButton>
-      </TerasContentTray> : null}
+      {terminal && !pendingRequest ? <TerasContentTray kicker="New change" actionsLayout="inline"
+        description="The selected request is finished. It remains available in Previous requests."
+        actions={<TerasActionButton disabled={blocked} onClick={() => void run("eligibility", async () => { setCurrent(null); setDraft(null); setExistingProfile(null); invalidate(); if (active) await inspectCurrent(); })}>{active ? "Start new verification change" : "Start new setup review"}</TerasActionButton>}
+      /> : null}
       {!current && pendingRequest ? <TerasContentTray kicker="Existing request" title={`${requestType(pendingRequest)} is in progress`}
         description={active && pendingRequest.operation === "bootstrap" ? "Finish or withdraw this repository setup before changing its verification plan."
           : "Continue the existing request to finish this change."}
@@ -390,7 +394,7 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
       {!current && records !== null && !pendingRequest ? <TerasFieldStack spacing="normal">
         {active && !existingProfile ? <>
           {eligibilityChecking ? <TerasLoadingState label="Checking verification eligibility…" detail="Reading the current registration and reviewed source controls." />
-            : eligibilityError ? <TerasContentTray role="alert" kicker="Application verification unavailable"
+            : eligibilityError ? <TerasContentTray role="alert" kicker="Application verification unavailable" actionsLayout="inline"
               description={eligibilityError.message}
               actions={eligibilityError.retryable ? <TerasActionButton disabled={pending} emphasis="secondary"
                 onClick={() => void run("eligibility", inspectCurrent)}>Retry eligibility check</TerasActionButton> : undefined} /> : null}
@@ -438,7 +442,7 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
         {mayWithdraw ? <TerasActionRow><TerasActionButton disabled={blocked} emphasis="secondary" onClick={() => setWithdrawOpen(true)}>Withdraw request</TerasActionButton></TerasActionRow> : null}
       </> : null}
       {current && !terminal ? <RepositorySetupFileReview files={draftFiles} /> : null}
-      {historyError ? <TerasContentTray kicker="Request history unavailable" description={historyError}
+      {historyError ? <TerasContentTray actionsLayout="inline" kicker="Request history unavailable" description={historyError}
         actions={<TerasActionButton emphasis="secondary" disabled={blocked} onClick={retryHistory}>Retry history</TerasActionButton>} /> : null}
     </TerasFieldStack>
   </TerasModalShell>
@@ -459,13 +463,13 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
         { label: "Status", value: requestState(historyDetail) },
         { label: "Last updated", value: new Date(historyDetail.revision).toLocaleString() },
       ]} />
-      {guidance[historyDetail.nextAction] ? <TerasContentTray kicker="Next action" description={guidance[historyDetail.nextAction]} /> : null}
+      {guidance[historyDetail.nextAction] ? <TerasContentTray kicker="Next action" description={historyDetail.temporaryAccessClosing ? accessClosingGuidance : guidance[historyDetail.nextAction]} /> : null}
       <CompletionEvidence request={historyDetail} />
-      <TerasTechnicalDetails items={[{ label: "Request ID", value: historyDetail.requestId }]} />
+      <TerasTechnicalDetails items={[{ label: "Request ID", value: historyDetail.requestId }, ...completionDetails(historyDetail)]} />
     </TerasFieldStack> : <TerasFieldStack spacing="normal">
-      {historyError ? <TerasContentTray role="alert" kicker="Request history unavailable" description={historyError}
+      {historyError ? <TerasContentTray actionsLayout="inline" role="alert" kicker="Request history unavailable" description={historyError}
         actions={<TerasActionButton emphasis="secondary" disabled={blocked} onClick={retryHistory}>Retry history</TerasActionButton>} /> : null}
-      {detailError ? <TerasContentTray role="alert" kicker="Request could not be read" description={detailError.message}
+      {detailError ? <TerasContentTray actionsLayout="inline" role="alert" kicker="Request could not be read" description={detailError.message}
         actions={<TerasActionButton emphasis="secondary" onClick={() => void inspectRequest(detailError.request)}>Retry selected request</TerasActionButton>} /> : null}
       {records === null && !historyError ? <TerasLoadingState label="Loading previous requests…" /> : null}
       {!historyError && records && (
@@ -505,6 +509,12 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
     onLeave={() => { const proceed = discardAction; setDiscardAction(null); proceed?.(); }} /></>;
 }
 
+function completionDetails(request: OwnerBootstrapSummary) {
+  return request.completion ? [
+    { label: "Verified source revision", value: request.completion.revision },
+    { label: "Receipt", value: request.completion.receiptDigest },
+  ] : [];
+}
 function CompletionEvidence({ request }: { request: OwnerBootstrapSummary }) {
   if (request.state !== "succeeded") return null;
   const completion = request.completion;
@@ -512,7 +522,5 @@ function CompletionEvidence({ request }: { request: OwnerBootstrapSummary }) {
   const pullRequest = request.sourceDelivery.publish?.pullRequest;
   return <TerasContentTray kicker="Source outcome" title={completion.method === "protected-merge" ? "Merged source verified" : "Existing checkout verified"}
     description={completion.temporaryAccessClosed ? "Temporary source access is closed." : undefined}
-    actions={pullRequest ? <TerasActionButton emphasis="secondary" onClick={() => openExternalConsoleRoute(pullRequest.url)}>Open merged pull request</TerasActionButton> : undefined}>
-    <TerasTechnicalDetails items={[{label:"Verified source revision",value:completion.revision},{label:"Receipt",value:completion.receiptDigest}]} />
-  </TerasContentTray>;
+    actions={pullRequest ? <TerasActionButton emphasis="secondary" onClick={() => openExternalConsoleRoute(pullRequest.url)}>Open merged pull request</TerasActionButton> : undefined} />;
 }

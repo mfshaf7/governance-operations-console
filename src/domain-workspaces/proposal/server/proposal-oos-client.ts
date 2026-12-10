@@ -119,11 +119,14 @@ export async function resolveProposalRepositoryGate(
 
 export async function listProposalRegister(
   selection: ProposalRegisterSelection = { query: "", status: "all", ingress: "all" }, cursor: string | null = null,
-  { env = process.env, fetchImpl = fetch, overview = false }: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; overview?: boolean } = {},
+  { env = process.env, fetchImpl = fetch, overview = false, summary = false }: {
+    env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; overview?: boolean; summary?: boolean;
+  } = {},
 ) {
   const config = resolveProposalOosConfig(env), query = new URLSearchParams(selection);
   if (cursor) query.set("cursor", cursor);
   if (overview) query.set("view", "overview");
+  if (summary) query.set("view", "summary");
   const value = await proposalOosRequest(config, `/v1/proposals/register?${query}`, {method: "GET"}, fetchImpl, {
     authority: "operator-orchestration-service", sourceOwner: "workspace-proposals", recordRef: "openproject://projects/workspace-proposals",
   });
@@ -143,7 +146,7 @@ export async function listProposalRegister(
         ids.has(record.projection.proposal_id)) throw new ProposalOosError("Proposal list contains conflicting identities.", "proposal_register_invalid", 502);
     ids.add(record.projection.proposal_id);
   }
-  return { records, page: { selector: {...selection,query:selection.query.trim().toLowerCase()}, source_total: Number(value.source_total), next_cursor: value.next_cursor as string | null } };
+  return { records, ...(summary ? { counts: value.counts } : {}), page: { selector: {...selection,query:selection.query.trim().toLowerCase()}, source_total: Number(value.source_total), next_cursor: value.next_cursor as string | null } };
 }
 
 export async function readProposalLiveRecord(proposalId: string, {env = process.env, fetchImpl = fetch}: {env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch} = {}): Promise<ProposalLiveRecord> {

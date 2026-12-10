@@ -287,7 +287,7 @@ test("moving the gate to its dialog preserves custody selection and unrecorded-d
  expect(writes).toEqual([]);
 });
 
-test("Repository filters, details and posture inspection use the same selected owner record",async({page})=>{
+test("Repository filters, details and View records use the same selected owner record",async({page})=>{
  const {writes}=await setup(page);const control=page.getByRole("dialog",{name:"Repositories",exact:true});
  await control.getByRole("button",{name:"Filter repository status",exact:true}).click();
  await page.getByRole("option",{name:"Registered",exact:true}).click();
@@ -297,9 +297,8 @@ test("Repository filters, details and posture inspection use the same selected o
  await expect(row).toBeVisible();await control.screenshot({path:test.info().outputPath("repository-control.png")});
  await row.getByRole("button",{name:"Review",exact:true}).click();
  const details=page.getByRole("dialog",{name:"Repository details",exact:true});await expect(details).toBeVisible();
- await details.getByText("Recorded evidence and technical details",{exact:true}).click();
- await details.getByRole("button",{name:"Inspect Creation record",exact:true}).click();
- await expect(page.getByRole("dialog",{name:"Creation record",exact:true})).toBeVisible();
+ await details.getByRole("button",{name:"View records",exact:true}).click();
+ await expect(page.getByRole("dialog",{name:"Repository records",exact:true})).toContainText("synthetic-source");
  await page.keyboard.press("Escape");await expect(details).toBeVisible();expect(writes).toEqual([]);
 });
 
@@ -1088,8 +1087,10 @@ test('verification history separates readable requests from the form and keeps e
  await page.screenshot({path:testInfo.outputPath('setup-verified-source-desktop.png'),animations:'disabled'});
  await expect(detail.getByText(previous.requestId,{exact:true})).not.toBeVisible();
  const technical=detail.getByText('Technical details',{exact:true});
- await technical.last().click();
+ await expect(technical).toHaveCount(1);
+ await technical.click();
  await expect(detail.getByText(previous.requestId,{exact:true})).toBeVisible();
+ await expect(detail.getByText(previous.completion.revision,{exact:true})).toBeVisible();
  await detail.getByRole('button',{name:'Back to requests',exact:true}).click();
  await expect(history.getByRole('listitem')).toHaveCount(2);
  await history.getByRole('button',{name:'Back to draft',exact:true}).click();
@@ -1149,6 +1150,53 @@ test('verification edits preserve saved IDs and keep drafts across mode switches
  expect(writes).toEqual([]);
 });
 
+test('closing repository access shows its pending state and the verified result on the original request', async ({page}, info) => {
+ const {writes}=await setup(page,{requests:'none'});
+ const requestId='bootstrap-request:reviewed-verification';
+ const revision='2026-11-12T09:00:00Z';
+ const pullRequest={url:'https://github.com/example/synthetic-source/pull/7',head_commit:'b'.repeat(40)};
+ const request={operation:'configure-verification',requestId,ownerRepo:'synthetic-source',state:'source-work',revision,sourceRevision:revision,
+  nextAction:'owner-bootstrap-close-required',sessionId:'repository-bootstrap-session:reviewed-verification',
+  draft:{state:'source-created',revision,digest:`sha256:${'a'.repeat(64)}`},existingCheckout:null,cancellation:null,
+  sourceDelivery:{publish:{state:'succeeded',command:{command_id:'owner:publish'},pullRequest},merge:{state:'succeeded',command:{command_id:'owner:merge'}}}};
+ let posts=0;
+ await page.route('**/api/repository-owner-bootstrap/requests?*',r=>r.fulfill({json:{mode:'live',projection:{records:[request],pendingRequest:request.state==='succeeded'?null:request}}}));
+ await page.route('**/api/repository-owner-bootstrap/requests/*',async route=>{
+  expect(decodeURIComponent(new URL(route.request().url()).pathname.split('/').at(-1))).toBe(requestId);
+  if(route.request().method()==='POST'){
+   expect(route.request().postDataJSON().action).toBe('close');
+   posts++;
+   request.temporaryAccessClosing=posts===1;
+   if(posts===2){
+    request.state='succeeded';
+    request.nextAction='owner-bootstrap-complete-application-unproven';
+    request.completion={method:'protected-merge',revision:'c'.repeat(40),receiptDigest:`sha256:${'d'.repeat(64)}`,temporaryAccessClosed:true};
+   }
+  }
+  return route.fulfill({json:{mode:'live',projection:request}});
+ });
+ await page.setViewportSize({width:2560,height:1440});
+ await page.getByRole('button',{name:'Application verification',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Application verification',exact:true});
+ await dialog.getByRole('button',{name:'Open application verification request',exact:true}).click();
+ await dialog.getByRole('button',{name:'Verify merge and close access',exact:true}).click();
+ await expect(dialog.getByText('Merged · closing access',{exact:true})).toBeVisible();
+ await expect(dialog.getByRole('button',{name:'Withdraw request',exact:true})).toHaveCount(0);
+ await expect(dialog.getByText('Temporary source access is closed.',{exact:true})).toHaveCount(0);
+ await expect(dialog.getByRole('alert')).toHaveCount(0);
+ await page.screenshot({path:info.outputPath('52-access-closing.png'),animations:'disabled'});
+ await dialog.getByRole('button',{name:'Check completion',exact:true}).click();
+ await expect(dialog.getByText('Temporary source access is closed.',{exact:true})).toBeVisible();
+ const technical=dialog.getByText('Technical details',{exact:true});
+ await expect(technical).toHaveCount(1);
+ await page.screenshot({path:info.outputPath('52-completed.png'),animations:'disabled'});
+ await technical.click();
+ await expect(dialog.getByText(request.completion.revision,{exact:true})).toBeVisible();
+ await expect(dialog.getByText(requestId,{exact:true})).toBeVisible();
+ expect(posts).toBe(2);
+ expect(writes).toEqual([]);
+});
+
 test('a pending setup opens its exact operation and distinguishes withdrawal status from cleanup', async ({page}, info) => {
  const {writes}=await setup(page,{requests:'none'});
  const requestId='bootstrap-request:pending-setup';
@@ -1198,10 +1246,11 @@ test('History has no permanent refresh and replaces a failed provider section wi
  await page.route('**/api/repositories/lifecycle/repositories/**',route=>route.fulfill({json:{mode:'live',status:'current',audit:lifecycleAuditFor(result,'active'),error:null,observedAt:'2026-06-21T10:00:00Z'}}));
  await page.getByRole('button',{name:'Review Repository',exact:true}).click();
  const details=page.getByRole('dialog',{name:'Repository details',exact:true});
- await details.getByText('Recorded evidence and technical details',{exact:true}).click();
- await expect(details.getByRole('button',{name:'Inspect Creation record',exact:true})).toHaveText('Inspect record');
- await expect(details.getByRole('row').filter({has:page.getByRole('button',{name:'Inspect Creation record',exact:true})}).getByText('Recorded',{exact:true})).toBeVisible();
- await details.getByRole('button',{name:'View History',exact:true}).click();
+ await details.getByRole('button',{name:'View records',exact:true}).click();
+ const records=page.getByRole('dialog',{name:'Repository records',exact:true});
+ const checkGitHub=records.getByRole('button',{name:'Check GitHub status',exact:true});
+ await expect(lookups).toBe(0);
+ await checkGitHub.click();
  const history=page.getByRole('dialog',{name:'Repository History',exact:true});
  await expect(history.getByText('Archived',{exact:true})).toBeVisible();
  await expect(history.getByText('Registered',{exact:true}).first()).toBeVisible();
@@ -1437,7 +1486,7 @@ test("Repository review leads with identity, separates current status and explai
  await expect(review.getByText("Not checked",{exact:true}).first()).toBeVisible();
  await expect(review.getByText("Platform authority",{exact:true})).not.toBeVisible();
  await expect(review.getByText("Not evaluated",{exact:true})).not.toBeVisible();
- await expect(review.getByText("Open Delivery’s repository catalog to add this repository or review its existing entry.",{exact:true})).toBeVisible();
+ await expect(review.getByText("Add this repository to Delivery or review its Catalog entry.",{exact:true})).toBeVisible();
  await expect(review.getByRole("button",{name:"Open Delivery Catalog",exact:true})).toBeVisible();
  await expect(review.getByRole("button",{name:"Manage Lifecycle",exact:true})).toBeVisible();
  await expect(review.locator('[data-repository-review-content] [data-treatment="rail"]')).toHaveCount(0);
@@ -1448,22 +1497,18 @@ test("Repository review leads with identity, separates current status and explai
   const box=await review.getByRole("button",{name:"View History",exact:true}).boundingBox();expect(box.y+box.height).toBeLessThanOrEqual(height+1);
   await review.screenshot({path:test.info().outputPath(`repository-review-${width}.png`)});
  }
- await review.getByText("Recorded evidence and technical details",{exact:true}).click();
+ await review.getByText("Technical details",{exact:true}).click();
  await expect(review.getByText("Not evaluated",{exact:true})).toBeVisible();
- const inspect=review.getByRole("button",{name:"Inspect Creation record",exact:true});
- const evidence=review.locator('[data-has-actions="true"]').filter({has:page.getByRole('button',{name:'Inspect Creation record',exact:true})});
- await expect(inspect).toHaveText("Inspect record");
- await expect(evidence.getByText("Recorded",{exact:true})).toBeVisible();
- for(const width of [1280,1700]){
-  await page.setViewportSize({width,height:1000});await inspect.scrollIntoViewIfNeeded();
-  const rowBox=await evidence.boundingBox(),buttonBox=await inspect.boundingBox();
-  const gap=rowBox.x+rowBox.width-buttonBox.x-buttonBox.width;
-  expect(gap).toBeGreaterThanOrEqual(0);expect(gap).toBeLessThan(14);
-  expect(await evidence.evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBe(true);
-  await evidence.screenshot({path:test.info().outputPath(`technical-action-${width}.png`)});
- }
- await inspect.click();
- await expect(page.getByRole("dialog",{name:"Creation record",exact:true})).toBeVisible();
+ const technical=review.getByRole("table",{name:"Repository technical details",exact:true});
+ await expect(technical.getByRole("rowheader",{name:"Repository type",exact:true})).toBeVisible();
+ await expect(technical.getByRole("button")).toHaveCount(0);
+ const recordsButton=review.getByRole("button",{name:"View records",exact:true});
+ await expect(recordsButton).toBeVisible();
+ await recordsButton.focus();
+ await page.keyboard.press("Enter");
+ await expect(page.getByRole("dialog",{name:"Repository records",exact:true})).toBeVisible();
+ await page.keyboard.press("Escape");
+ await expect(recordsButton).toBeFocused();
  expect(writes).toEqual([]);
 });
 
@@ -1481,13 +1526,20 @@ test("Repository review keeps unknown registration and unchecked GitHub separate
 });
 
 
-test("Inspect record dialogs explain creation, workspace registration and GitHub without exposing raw references first",async({page})=>{
+test("Repository records explain creation, registration and GitHub in one dialog",async({page})=>{
  const {writes,result}=await setup(page,{requests:"none"});
  await page.getByRole("button",{name:"Review Repository",exact:true}).click();
  const review=page.getByRole("dialog",{name:"Repository details",exact:true});
- await review.getByText("Recorded evidence and technical details",{exact:true}).click();
- await review.getByRole("button",{name:"Inspect Creation record",exact:true}).click();
- const creation=page.getByRole("dialog",{name:"Creation record",exact:true});
+ await page.setViewportSize({width:2560,height:1440});
+ await page.screenshot({path:test.info().outputPath("12-repository-records-entry.png"),animations:"disabled"});
+ await review.getByText("Technical details",{exact:true}).click();
+ await page.screenshot({path:test.info().outputPath("12-repository-records-technical.png"),animations:"disabled"});
+ await review.getByText("Technical details",{exact:true}).click();
+ await review.getByRole("button",{name:"View records",exact:true}).click();
+ const records=page.getByRole("dialog",{name:"Repository records",exact:true});
+ const creation=records.getByRole("region",{name:"Creation record",exact:true});
+ const registration=records.getByRole("region",{name:"Workspace registration",exact:true});
+ const github=records.getByRole("region",{name:"GitHub status",exact:true});
  await expect(creation.getByText("Repository identity",{exact:true})).toBeVisible();
  await expect(creation.getByText("Verified at setup",{exact:true})).toBeVisible();
  await expect(creation.getByText("Setup confirmation",{exact:true})).toBeVisible();
@@ -1496,37 +1548,38 @@ test("Inspect record dialogs explain creation, workspace registration and GitHub
  await expect(creation.getByText(id,{exact:true})).not.toBeVisible();
  for(const [width,height] of [[1280,720],[1700,1000]]){
   await page.setViewportSize({width,height});
-  expect(await creation.evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBe(true);
-  await creation.screenshot({path:test.info().outputPath(`creation-record-${width}.png`)});
+  const content=records.locator("[data-teras-content-region]");
+  expect(await content.evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBe(true);
+  const [first,second,third]=await Promise.all([creation.boundingBox(),registration.boundingBox(),github.boundingBox()]);
+  expect(first.y+first.height).toBeLessThan(second.y);
+  expect(second.y+second.height).toBeLessThan(third.y);
  }
  await page.setViewportSize({width:2560,height:1440});
- await page.screenshot({path:test.info().outputPath('13-creation-record.png'),animations:'disabled'});
+ const scrollRegion=records.locator("[data-teras-content-region]");
+ expect(await scrollRegion.evaluate(n=>n.scrollHeight<=n.clientHeight+1)).toBe(true);
+ await page.screenshot({path:test.info().outputPath("12-repository-records-dialog.png"),animations:"disabled"});
  await creation.getByText("Technical details",{exact:true}).click();
  await expect(creation.getByText(id,{exact:true})).toBeVisible();
  await expect(creation.getByText(result.receipt.receipt_id,{exact:true})).toBeVisible();
- await page.keyboard.press("Escape");await expect(review).toBeVisible();
- await review.getByRole("button",{name:"Inspect Workspace registration",exact:true}).click();
- const registration=page.getByRole("dialog",{name:"Workspace registration",exact:true});
  await expect(registration.getByText("Registered",{exact:true})).toBeVisible();
  await expect(registration.getByText("This repository is included in the managed workspace.",{exact:true})).toBeVisible();
  await expect(registration.getByText("Authority revision",{exact:true})).not.toBeVisible();
- await registration.screenshot({path:test.info().outputPath("registration-record.png")});
- await page.keyboard.press("Escape");
- await review.getByRole("button",{name:"Inspect GitHub status",exact:true}).click();
- const github=page.getByRole("dialog",{name:"GitHub status",exact:true});
  await expect(github.getByText("Not checked",{exact:true}).first()).toBeVisible();
  await expect(github.getByText("No current GitHub check is available here. Open History to check it.",{exact:true})).toBeVisible();
- await github.screenshot({path:test.info().outputPath("github-record.png")});
+ await expect(github.getByRole("button",{name:"Check GitHub status",exact:true})).toBeVisible();
+ await records.getByRole("button",{name:"Close repository records",exact:true}).click();
+ await expect(review).toBeVisible();
+ await expect(review.getByRole("button",{name:"View records",exact:true})).toBeFocused();
  expect(writes).toEqual([]);
 });
 
-test("Inspect record does not turn unavailable workspace registration into missing registration",async({page})=>{
+test("Repository records preserve unavailable workspace registration as unverified",async({page})=>{
  const {writes}=await setup(page,{requests:"none",inventoryAvailable:false});
  await page.getByRole("row").filter({hasText:"synthetic-source"}).getByRole("button",{name:"Inspect",exact:true}).click();
  const review=page.getByRole("dialog",{name:"Repository details",exact:true});
- await review.getByText("Recorded evidence and technical details",{exact:true}).click();
- await review.getByRole("button",{name:"Inspect Workspace registration",exact:true}).click();
- const registration=page.getByRole("dialog",{name:"Workspace registration",exact:true});
+ await review.getByRole("button",{name:"View records",exact:true}).click();
+ const registration=page.getByRole("dialog",{name:"Repository records",exact:true})
+  .getByRole("region",{name:"Workspace registration",exact:true});
  await expect(registration.getByText("Not verified",{exact:true})).toBeVisible();
  await expect(registration.getByText("Workspace registration could not be verified from this record.",{exact:true})).toBeVisible();
  await expect(registration.getByText("Not registered",{exact:true})).toHaveCount(0);

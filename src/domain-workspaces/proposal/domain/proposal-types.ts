@@ -4,15 +4,12 @@ import type { OperationSurfaceStatusModel } from "../../operation-contracts/surf
 
 export type ProposalIngressKind = "agent" | "api" | "console" | "system";
 
-export type ProposalWorkspaceScenarioStatus =
-  | "captured"
-  | "done"
-  | "parked"
-  | "retired"
-  | "triaged"
-  | "ready-to-route"
-  | "waiting-on-repository"
-  | "waiting-on-source";
+export const proposalRegisterStatuses = [
+  "captured", "done", "parked", "retired", "triaged", "ready-to-route",
+  "waiting-on-repository", "waiting-on-source",
+] as const;
+
+export type ProposalWorkspaceScenarioStatus = typeof proposalRegisterStatuses[number];
 
 export type ProposalWorkspaceScenarioKind =
   | "handoff-review-current"

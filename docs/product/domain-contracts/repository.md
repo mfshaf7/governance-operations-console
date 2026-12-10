@@ -175,15 +175,12 @@ app/runtime acceptance; ordinary source consumers reject its separate purpose.
 The primary procedure is [Repository owner setup](../repository-owner-setup.md).
 Exact composed acceptance and browser operating proof remain pending.
 
-Visible Repository summary cards must be computed from the current merged
-repository records and retained local setup receipt overlays. The control surface
-must not read fixture `summary` directly as live posture.
-`projectRepositoryEffectiveRecords` is the sole merge boundary for source
-records, Proposal request records, local Repository requests, and admission or
-gate-resolution receipt overlays. Summary, filters, register rows, selected
-context, and dialogs consume the same effective record collection. OOS
-lifecycle state remains a separate authoritative projection; it is not folded
-into fixture truth.
+Repository summary cards count the same projected records as the live register
+under the current search and GitHub account filter. Total clears the status
+filter. Ready to register, Registered, Needs attention, and Retired apply
+their matching status filters. Disconnected preview counts its effective records after local
+receipt overlays. OOS lifecycle state remains a separate authoritative
+projection.
 
 ## Primary Surfaces
 
@@ -223,23 +220,19 @@ reconciliation route; Manage Lifecycle opens the existing guarded lifecycle
 workflow. Registration, local demonstration and blocked-request actions retain
 their separate boundaries. History and return navigation remain in the footer.
 
-Recorded checks, original inspection dialogs, runtime/Security information and
-exact source references remain under Recorded evidence and technical details.
-The modal does not issue an extra provider probe or manufacture new readiness
-from historical receipts. Evidence rows use the optional trailing Teras metadata
-action: Inspect record aligns at the far right, while the result is a separate
-status pill. Styling remains in Teras; no domain CSS, new primitive or owner
-authority is introduced.
+The Repository records card in Manage repository opens one read-only dialog for
+the selected repository. Creation or linking evidence explains setup identity,
+checks and confirmation. Workspace registration distinguishes registered,
+retired, suspended and unverified source. GitHub status separates the latest
+check from retained observations. Each available record has a status, a compact
+metadata table and a Technical details disclosure for exact receipt IDs,
+revisions, timestamps and source values. Repository-level runtime, Security and
+source facts stay in the parent Technical details table.
 
-Inspect record opens the existing read-only record dialog. Its standard header
-names the record and selected repository. Creation/linking evidence explains
-setup identity, checks and confirmation; workspace registration distinguishes
-registered, retired, suspended and unverified source; GitHub inspection separates
-the latest check from retained observations. Readable metadata and a short scope
-explanation replace raw-reference status rows. Original descriptions, exact
-values, receipt IDs, revisions and timestamps remain in Technical details.
-Other record groups retain their original checks through the same composition.
-These dialogs do not run checks or change the parent review's authority.
+Viewing the records uses the existing owner projections. When a GitHub check is
+needed and the record has a provider identity, Check GitHub status opens the
+existing Repository History read for that identity. The records dialog uses
+shared Teras panels, trays, tables and navigation.
 
 ## Source Structure
 

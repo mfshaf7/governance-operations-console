@@ -57,9 +57,7 @@ export function ProposalWorkspaceRegisterTable({
       header: "Route",
       intent: "secondary",
       key: "route",
-      render: (proposal) => (
-        <TerasRecordCellText title={proposalRouteLabel(proposal)} />
-      ),
+      render: (proposal) => proposalRouteLabel(proposal),
     },
     {
       header: "Status",

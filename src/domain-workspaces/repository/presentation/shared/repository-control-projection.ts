@@ -1,4 +1,5 @@
 import type { RepositoryWorkspaceRecord } from "../../read-model/repository-workspace-read-model.ts";
+import { repositoryRegisterStatuses } from "../../read-model/repository-register-selection.ts";
 
 export function repositoryCanOpenRepositoryReview(
   record: RepositoryWorkspaceRecord,
@@ -58,48 +59,42 @@ function repositoryIsAdmitted(record: RepositoryWorkspaceRecord) {
 export function repositorySummaryFromRecords(
   records: RepositoryWorkspaceRecord[],
 ) {
-  const ready = records.filter(
-    (record) => record.admissionState === "ready",
-  ).length;
-  const admitted = records.filter(
-    (record) => record.admissionState === "admitted",
-  ).length;
-  const blocked = records.filter(
-    (record) => record.admissionState === "blocked",
-  ).length;
-  const retired = records.filter(
-    (record) => record.admissionState === "retired",
-  ).length;
+  const counts = Object.fromEntries(repositoryRegisterStatuses.map(status => [status, 0]));
+  for (const record of records) counts[record.admissionState]++;
+  return repositorySummaryFromCounts(counts);
+}
 
+export function repositorySummaryFromCounts(counts: Record<string, number> | undefined) {
+  const value = (status: string) => counts ? String(counts[status]) : "—";
   return [
     {
       id: "total",
       label: "Total",
-      value: String(records.length),
+      value: counts ? String(repositoryRegisterStatuses.reduce((total, status) => total + counts[status], 0)) : "—",
       tone: "info" as const,
     },
     {
       id: "ready",
       label: "Ready",
-      value: String(ready),
+      value: value("ready"),
       tone: "warn" as const,
     },
     {
       id: "admitted",
       label: "Admitted",
-      value: String(admitted),
+      value: value("admitted"),
       tone: "ok" as const,
     },
     {
       id: "blocked",
       label: "Blocked",
-      value: String(blocked),
+      value: value("blocked"),
       tone: "danger" as const,
     },
     {
       id: "retired",
       label: "Retired",
-      value: String(retired),
+      value: value("retired"),
       tone: "muted" as const,
     },
   ];

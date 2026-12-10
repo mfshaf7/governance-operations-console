@@ -5,6 +5,7 @@ import { cx } from "./teras-utils";
 
 export function TerasContentTray({
   actions,
+  actionsLayout = "header",
   children,
   className,
   description,
@@ -16,6 +17,7 @@ export function TerasContentTray({
   ...props
 }: {
   actions?: ReactNode;
+  actionsLayout?: "header" | "inline";
   children?: ReactNode;
   className?: string;
   description?: ReactNode;
@@ -25,6 +27,12 @@ export function TerasContentTray({
   title?: ReactNode;
   tone?: "default" | "muted";
 } & Omit<HTMLAttributes<HTMLElement>, "children" | "title">) {
+  const inlineActions = actions && actionsLayout === "inline";
+  const heading = kicker ? <p className={styles.terasContentTrayKicker}>{kicker}</p> : null;
+  const titleText = title ? <h4 className={styles.terasContentTrayTitle}>{title}</h4> : null;
+  const descriptionText = description ? (
+    <p className={styles.terasContentTrayDescription}>{description}</p>
+  ) : null;
   return (
     <section
       className={cx(styles.terasContentTray, className)}
@@ -33,18 +41,27 @@ export function TerasContentTray({
       data-tone={tone}
       {...props}
     >
-      {kicker ? <p className={styles.terasContentTrayKicker}>{kicker}</p> : null}
-      {title || actions ? (
-        <div className={styles.terasContentTrayHeader}>
-          {title ? <h4 className={styles.terasContentTrayTitle}>{title}</h4> : null}
-          {actions ? (
-            <div className={styles.terasContentTrayActions}>{actions}</div>
-          ) : null}
+      {inlineActions ? (
+        <div className={styles.terasContentTrayInline}>
+          <div className={styles.terasContentTrayCopy}>
+            {heading}
+            {titleText}
+            {descriptionText}
+          </div>
+          <div className={styles.terasContentTrayInlineActions}>{actions}</div>
         </div>
-      ) : null}
-      {description ? (
-        <p className={styles.terasContentTrayDescription}>{description}</p>
-      ) : null}
+      ) : (
+        <>
+          {heading}
+          {title || actions ? (
+            <div className={styles.terasContentTrayHeader}>
+              {titleText}
+              {actions ? <div className={styles.terasContentTrayActions}>{actions}</div> : null}
+            </div>
+          ) : null}
+          {descriptionText}
+        </>
+      )}
       {children ? <div className={styles.terasContentTrayBody}>{children}</div> : null}
     </section>
   );

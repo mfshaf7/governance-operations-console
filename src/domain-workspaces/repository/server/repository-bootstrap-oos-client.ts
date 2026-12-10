@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { resolveConsoleOosOperatorConfiguration, type ConsoleOosOperatorConfiguration } from "../../../console-integration/configuration/console-runtime-configuration.ts";
 import { consoleMutationAttributionHeaders } from "../../../console-integration/identity/server/console-session-authorization.ts";
 import { acceptCurrentConsoleSourceProjection, consoleSourceProjectionHeaders } from "../../../console-integration/source-authority/console-source-authority.ts";
-import { bootstrapClosed as closed, bootstrapDigest, bootstrapId, bootstrapObject as object, bootstrapOwner, bootstrapTime, ownerBootstrapFiles, projectOwnerBootstrap, type OwnerBootstrapSummary } from "../live-runtime/repository-bootstrap-contract.ts";
+import { bootstrapClosed as closed, bootstrapDigest, bootstrapId, bootstrapObject as object, bootstrapOwner, bootstrapTime, ownerBootstrapFiles, ownerBootstrapRevocationPending, projectOwnerBootstrap, type OwnerBootstrapSummary } from "../live-runtime/repository-bootstrap-contract.ts";
 
 type Options = { config?: ConsoleOosOperatorConfiguration; fetchImpl?: typeof fetch; now?: () => Date };
 const ownerVerificationFiles = ["contracts/delivery-art-work-session/evidence-profile.json", "contracts/delivery-art-work-session/evidence-profile.schema.json", "contracts/delivery-art-work-session/source-bootstrap.json", "scripts/validate_owner.py"];
@@ -25,6 +25,7 @@ export class RepositoryBootstrapOosError extends Error {
       (code === "repository_owner_bootstrap_provider_throttled" ? "GitHub temporarily limited repository reads."
       : code === "github_source_connection_required" ? "Allow the GitHub source connection to access this repository, then retry the same request."
       : code === "repository_owner_bootstrap_not_found" ? "No saved request was found for the current operator."
+      : code === ownerBootstrapRevocationPending ? "Closure of temporary source access could not be confirmed. Check the original request before continuing."
       : code === "record_authority_unavailable"
         ? "Couldn’t verify the current workspace registration. Refresh it in Workspace Registry before retrying this request."
         : "Couldn’t verify repository setup. Check its workspace registration and GitHub connection before retrying."));
@@ -244,10 +245,17 @@ export async function commandRepositoryBootstrap(id: string, value: unknown, opt
     if (action !== "publish" && !pr) throw new Error("The exact retained owner PR is required before review or merge.");
     body = { command: original?.command ?? { ...command, expected_pull_request: action === "publish" ? null : pr }, ...(action === "publish" ? { source_intent_ref: source() } : {}) };
   }
-  await request(`${requestPath(id)}/${action}`, body, options);
+  try {
+    await request(`${requestPath(id)}/${action}`, body, options);
+  } catch (error) {
+    if (action !== "close" || !(error instanceof RepositoryBootstrapOosError) || error.code !== ownerBootstrapRevocationPending) throw error;
+    const result = await readRepositoryBootstrap(id, options);
+    if (result.temporaryAccessClosing || result.completion) return result;
+    throw error;
+  }
   return readRepositoryBootstrap(id, options);
 }
-async function knownOwnerFailure(response: Response): Promise<{code:string;retryAt?:string} | null> {
+async function knownOwnerFailure(response: Response, closing: boolean): Promise<{code:string;retryAt?:string} | null> {
   const reader = response.body?.getReader(); if (!reader) return null;
   const chunks: Uint8Array[] = []; let length = 0;
   try {
@@ -263,6 +271,7 @@ async function knownOwnerFailure(response: Response): Promise<{code:string;retry
     }
     if (code === "github_source_connection_required" && response.status === 403) return { code };
     if (code === "repository_owner_bootstrap_not_found" && response.status === 404) return { code };
+    if (closing && code === ownerBootstrapRevocationPending && response.status === 409) return { code };
     return typeof code === "string" && (Object.hasOwn(setupBlockerMessages, code) || code === "record_authority_unavailable" ||
       code === "repository_owner_bootstrap_query_invalid") ? { code } : null;
   } catch { return null; }
@@ -278,7 +287,7 @@ async function request(path: string, body: unknown, options: Options, recordRef?
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   }); } catch { throw new RepositoryBootstrapOosError("repository_bootstrap_owner_unavailable"); }
   if (!response.ok) {
-    const failure = await knownOwnerFailure(response);
+    const failure = await knownOwnerFailure(response, path.endsWith("/close"));
     throw new RepositoryBootstrapOosError(failure?.code ?? "repository_bootstrap_owner_rejected", response.status, failure?.retryAt);
   }
   const reader = response.body?.getReader(); if (!reader) throw new RepositoryBootstrapOosError("repository_bootstrap_response_empty");

@@ -14,6 +14,7 @@ import type { TerasTone, TerasSurfaceStatusModel } from "./teras-types";
 import { cx } from "./teras-utils";
 
 export type TerasRecordControlSummaryMetric = {
+  action?: React.ComponentProps<typeof TerasSummaryCard>["action"];
   id: string;
   label: ReactNode;
   tone?: TerasTone;
@@ -142,6 +143,7 @@ export function TerasRecordControlSummaryPanel({
         <div className={styles.terasRecordControlSummaryGrid}>
           {metrics.map((metric) => (
             <TerasSummaryCard
+              action={metric.action}
               key={metric.id}
               label={metric.label}
               tone={metric.tone}

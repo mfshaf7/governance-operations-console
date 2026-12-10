@@ -48,7 +48,7 @@ export function ProposalControlSurface({
   const controller = useProposalControlController({ entryIntent, returningHandoffNotes });
   useEffect(() => onDraftStateChange(controller.draftState), [controller.draftState, onDraftStateChange]);
   const selectedProposal = controller.selectedProposal;
-  useProjectContextChoices(selectedProposal?.projectionState === "current" && !controller.capture.previewMode
+  useProjectContextChoices(selectedProposal?.projectionState === "current" && !controller.source.loading && !controller.capture.previewMode
     ? [{ kind: "proposal", id: selectedProposal.id, title: selectedProposal.title }] : []);
   const selectedProposalHubProjection =
     controller.selectedProposalHubProjection;
@@ -78,7 +78,9 @@ export function ProposalControlSurface({
             onCaptureProposal={controller.capture.openModal}
             previewMode={controller.capture.previewMode}
             summary={controller.summary}
-        paged={Boolean(controller.source.page)}
+            summaryLoading={controller.summaryLoading}
+            statusFilter={controller.filters.status}
+            onStatusChange={controller.filters.onStatusChange}
             workspaceStatus={controller.workspaceStatus}
           />
         }
@@ -155,6 +157,7 @@ export function ProposalControlSurface({
               node: (
                 <TerasActionButton
                   data-proposal-open-hub-action="true"
+                  disabled={controller.source.loading}
                   onClick={() => controller.hub.openSelected(viewingHistory ? "history" : "hub")}
                   emphasis="primary"
                 >
@@ -175,7 +178,7 @@ export function ProposalControlSurface({
             tone={selectedProposalHubProjection.status.tone}
             variant="compact"
           />
-        ) : controller.source.loading ? <TerasLoadingState fill label="Preparing proposal details…" skeleton="details" /> : (
+        ) : controller.source.loading && !controller.source.hasRead ? <TerasLoadingState fill label="Preparing proposal details…" skeleton="details" /> : (
           <TerasEmptyState fill>
             No proposal is available to select. Load the register or adjust your search.
           </TerasEmptyState>

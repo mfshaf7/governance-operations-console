@@ -70,6 +70,47 @@ test("completion evidence requires the exact merged source, cleanup and confirme
   body.source_delivery.merge.pull_request = {...pr,merge_commit:"c".repeat(40)};
   assert.equal((await read()).completion, undefined);
 });
+test("finish reads the original request and continues its retained close after Platform queues revocation", async () => {
+  const body = raw();
+  const pr = { url: `https://github.com/example/${owner}/pull/7`, head_commit: "b".repeat(40) };
+  const control = (action, expected) => {
+    const command = { schema_version: 1, command_id: `owner:${action}`, expected_revision: time, requested_at: later, expected_pull_request: expected };
+    return { state: "succeeded", command_id: command.command_id, command, command_digest: digest(command), pull_request: pr };
+  };
+  body.next_action.code = "owner-bootstrap-close-required";
+  body.source_delivery = { publish: control("publish", null), merge: control("merge", pr) };
+  const code = "repository_owner_bootstrap_revocation_pending";
+  const calls = [], commands = [];
+  const options = { config, fetchImpl: async (_url, init) => {
+    calls.push(init.method);
+    if (init.method === "GET") return response(body);
+    const { command } = JSON.parse(init.body);
+    commands.push(command);
+    if (commands.length === 1) {
+      body.source_delivery.close = { state: "unknown", command_id: command.command_id, command,
+        command_digest: digest(command), revocation: { state: "queued" }, failure: { code, message: "broker-only detail" } };
+      return Response.json({ error: code }, { status: 409 });
+    }
+    if (body.source_delivery.close.revocation.state === "failed") return Response.json({ error: code }, { status: 409 });
+    body.state = "succeeded";
+    body.next_action.code = "owner-bootstrap-complete-application-unproven";
+    body.source_delivery.close.state = "succeeded";
+    return Response.json({});
+  } };
+  const pending = await commandRepositoryBootstrap(id, intent("close"), options);
+  assert.deepEqual(calls, ["GET", "POST", "GET"]);
+  assert.equal(pending.temporaryAccessClosing, true);
+  assert.equal(pending.completion, undefined);
+  assert.doesNotMatch(JSON.stringify(pending), /broker-only detail/);
+  body.source_delivery.close.revocation.state = "failed";
+  await assert.rejects(commandRepositoryBootstrap(id, intent("close", { commandId: "browser:retry" }), options),
+    error => error.code === code && !error.message.includes("GitHub"));
+  body.source_delivery.close.revocation.state = "running";
+  const finished = await commandRepositoryBootstrap(id, intent("close", { commandId: "browser:new-attempt" }), options);
+  assert.deepEqual(commands, [commands[0], commands[0], commands[0]]);
+  assert.equal(finished.state, "succeeded");
+  assert.equal(finished.temporaryAccessClosing, undefined);
+});
 test("trusted draft is bound to exact source and permits only finite creates or digest-bound guidance repair", async () => {
   const body = { schema_version: 1, workflow_id: "repository-owner-bootstrap-draft", request_id: id, revision: time, digest: digest(change()), change_set: change() };
   const options = { config, fetchImpl: async url => {

@@ -12,7 +12,6 @@ import type { ProposalRepositoryGateResolution } from "../../../operation-integr
 import type { ProposalHubProjection } from "../hub/proposal-hub-view-model.ts";
 import type { ProposalWorkflowLocalReceipt } from "../../local-runtime/proposal-runtime.ts";
 import {
-  proposalStatusFilterOptions,
   type ProposalIngressFilter,
   type ProposalStatusFilter,
 } from "../shared/proposal-display-model.ts";
@@ -21,7 +20,7 @@ import type { ConfirmedProposalHandoff, PreparedProposalHandoff, ProposalTargetA
 
 export type ProposalControlController = {
   draftState: "clean" | "edited" | "pending";
-  source: { loading:boolean;error:string|null;page: import("../../live-runtime/proposal-live-types.ts").ProposalRegisterPage|null;
+  source: { loading:boolean;hasRead:boolean;error:string|null;page: import("../../live-runtime/proposal-live-types.ts").ProposalRegisterPage|null;
     pagePending:boolean;pageError:string|null;pageRecovery:"next"|"previous"|"refresh";hasPrevious:boolean;pageOffset:number;pageNumber:number;onNext:()=>Promise<void>;onPrevious:()=>Promise<void>;onRefresh:()=>void };
   capture: {
     pending: boolean;
@@ -59,7 +58,7 @@ export type ProposalControlController = {
     onStatusChange: (value: ProposalStatusFilter) => void;
     search: string;
     status: ProposalStatusFilter;
-    statusOptions: ReturnType<typeof proposalStatusFilterOptions>;
+    statusOptions: { label: string; value: ProposalStatusFilter }[];
   };
   hub: {
     initialStep: "hub" | "history" | "handoff";
@@ -105,5 +104,6 @@ export type ProposalControlController = {
   selectedProposal: ProposalWorkspaceScenario | null;
   selectedProposalHubProjection: ProposalHubProjection | null;
   summary: ProposalWorkspaceSummaryMetric[];
+  summaryLoading: boolean;
   workspaceStatus: OperationSurfaceStatusModel;
 };

@@ -92,9 +92,9 @@ export function ProposalHandoffApplyPanel({
             />
           )}
           {reviewOpen ? (
-            <TerasContentTray kicker="Prototype pull request" description="Open the pull request to review the proposed changes.">
-              <a href={`https://github.com/mfshaf7/workspace-prototype-studio/pull/${review.number}`} rel="noopener noreferrer" target="_blank">Open pull request #{review.number}</a>
-            </TerasContentTray>
+            <TerasContentTray kicker="Review the Prototype handoff" actionsLayout="inline"
+              description="Review and merge the proposed Studio entry before the Console can confirm the handoff."
+              actions={<a href={`https://github.com/mfshaf7/workspace-prototype-studio/pull/${review.number}`} rel="noopener noreferrer" target="_blank">Open pull request #{review.number}</a>} />
           ) : review?.merged && targetApplication?.status !== "succeeded" ? (
             <TerasContentTray kicker={targetApplication && projection.canApply ? "Review merged" : "Verifying the Prototype entry"}
               description="The handoff completes when Prototype Studio confirms the entry." />

@@ -221,20 +221,6 @@
   text-transform: uppercase;
 }
 
-.rosterHeader span {
-  display: grid;
-  width: 1.35rem;
-  height: 1.35rem;
-  place-items: center;
-  color: rgba(247, 240, 228, 0.84);
-  border: 1px solid rgba(245, 239, 226, 0.16);
-  border-radius: 999px;
-  background: rgba(5, 7, 9, 0.54);
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 0.58rem;
-  font-weight: 800;
-}
-
 .runtimeList {
   display: grid;
   flex: 1;

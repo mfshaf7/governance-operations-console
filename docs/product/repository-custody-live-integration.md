@@ -159,6 +159,11 @@ proves neither runtime readiness nor Security acceptance; consult those owners.
 
 ### Inspect Recorded Actions And GitHub Status
 
+From Repository details, choose **View records** under **Manage repository**
+to read the setup, registration and GitHub records together. Expand Technical
+details in a record to see its original references. If a GitHub lookup is
+needed, **Check GitHub status** takes you to History for that repository.
+
 Select the repository, open `Review Repository`, then `View History`.
 Creation and linking evidence retain the original provider readback and receipt;
 their `Recorded` label does not claim the provider is still in that state.

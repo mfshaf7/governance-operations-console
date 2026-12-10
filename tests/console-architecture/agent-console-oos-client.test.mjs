@@ -197,6 +197,22 @@ test("local draft bytes and response instructions enter digest-bound CGG content
   assert.equal(result.modelProfileId, "agent-console-assistant-v1");
 });
 
+test("System Health sends selected read-only evidence without editing instructions", async () => {
+  const calls = [];
+  const scope = { role: "runtime-diagnostics", ref: "system-temporal-frontend",
+    sourceRef: "console://system-health/temporal-frontend", sourceRevision: "1",
+    context: "One Temporal instance was ready.", fields: [], readOnly: true };
+  await invokeGovernedAgent(input(), { config, draftContext: { scope, conversation: [] },
+    fetchImpl: async (_url, init) => {
+      calls.push(JSON.parse(init.body));
+      return Response.json(calls.length === 1 ? projection() : completedProjection());
+    } });
+  const invocation = calls[1], content = JSON.parse(invocation.candidate.content);
+  assert.deepEqual(content.operator_draft, scope);
+  assert.equal(invocation.candidate.source_ref, scope.sourceRef);
+  assert.equal(Object.hasOwn(content, "requested_response_format"), false);
+});
+
 test("session close reads the exact revision before closing and treats absence as clean", async () => {
   const calls = [];
   const fetchImpl = async (url, init) => {

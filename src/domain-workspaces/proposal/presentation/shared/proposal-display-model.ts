@@ -1,4 +1,5 @@
 import type { TerasMetadataItem } from "@/teras";
+import { proposalRegisterStatuses } from "../../domain/proposal-types.ts";
 import type {
   ProposalIngressKind,
   ProposalWorkspaceScenario,
@@ -7,7 +8,17 @@ import type {
 } from "../../read-model/proposal-workspace-read-model.ts";
 
 export type ProposalIngressFilter = ProposalIngressKind | "all";
-export type ProposalStatusFilter = ProposalWorkspaceScenarioStatus | "all";
+const proposalStatusGroups = {
+  "non-retired": proposalRegisterStatuses.filter(status => status !== "retired"),
+  review: ["captured", "triaged", "ready-to-route"],
+  waiting: ["waiting-on-repository", "waiting-on-source"],
+} satisfies Record<string, readonly ProposalWorkspaceScenarioStatus[]>;
+
+export type ProposalStatusFilter = ProposalWorkspaceScenarioStatus | "all" | keyof typeof proposalStatusGroups;
+
+export const proposalSummaryFilters: Readonly<Record<string, ProposalStatusFilter>> = {
+  total: "non-retired", review: "review", waiting: "waiting", parked: "parked", done: "done",
+};
 
 export function proposalOverviewContext(body: string) {
   const context = body.replace(/\s+/g, " ").trim();
@@ -143,66 +154,40 @@ export function proposalSelectedPanelMetadata(
   ];
 }
 
-export function proposalStatusFilterOptions(
-  proposals: ProposalWorkspaceScenario[],
-) {
-  return [
-    { label: "All states", value: "all" as const },
-    ...Array.from(
-      new Map(
-        proposals.map((proposal) => [
-          proposal.status,
-          {
-            label: proposalScenarioStatusLabel(proposal.status),
-            value: proposal.status,
-          },
-        ]),
-      ).values(),
-    ),
-  ];
-}
-
 export function proposalWorkspaceSummaryMetrics(
   proposals: ProposalWorkspaceScenario[],
 ): ProposalWorkspaceSummaryMetric[] {
-  const parkedCount = proposals.filter(
-    (proposal) => proposal.status === "parked",
-  ).length;
-  const waitingCount = proposals.filter(
-    (proposal) =>
-      proposal.status === "waiting-on-repository" ||
-      proposal.status === "waiting-on-source",
-  ).length;
-  const doneCount = proposals.filter(
-    (proposal) => proposal.status === "done",
-  ).length;
-  const retiredCount = proposals.filter(proposal => proposal.status === "retired").length;
-  const reviewCount = Math.max(
-    0,
-    proposals.length - waitingCount - parkedCount - doneCount - retiredCount,
-  );
+  const counts = Object.fromEntries(proposalRegisterStatuses.map(status => [status, 0]));
+  for (const proposal of proposals) counts[proposal.status]++;
+  return proposalSummaryMetricsFromCounts(counts);
+}
+
+export function proposalSummaryMetricsFromCounts(counts: Record<string, number> | undefined): ProposalWorkspaceSummaryMetric[] {
+  const value = (statuses: readonly ProposalWorkspaceScenarioStatus[]) => counts
+    ? String(statuses.reduce((total, status) => total + counts[status], 0))
+    : "—";
 
   return [
     {
       id: "total",
       label: "Total",
       tone: "info",
-      value: String(proposals.length - retiredCount),
+      value: value(proposalStatusGroups["non-retired"]),
     },
-    { id: "review", label: "Review", tone: "warn", value: String(reviewCount) },
+    { id: "review", label: "Review", tone: "warn", value: value(proposalStatusGroups.review) },
     {
       id: "waiting",
       label: "Waiting",
       tone: "warn",
-      value: String(waitingCount),
+      value: value(proposalStatusGroups.waiting),
     },
     {
       id: "parked",
       label: "Parked",
       tone: "muted",
-      value: String(parkedCount),
+      value: value(["parked"]),
     },
-    { id: "done", label: "Done", tone: "ok", value: String(doneCount) },
+    { id: "done", label: "Done", tone: "ok", value: value(["done"]) },
   ];
 }
 
@@ -222,8 +207,8 @@ export function proposalFilterRegisterRows({
   return proposals.filter((proposal) => {
     const matchesIngress =
       ingressFilter === "all" || proposal.ingress === ingressFilter;
-    const matchesStatus =
-      statusFilter === "all" || proposal.status === statusFilter;
+    const group = (proposalStatusGroups as Partial<Record<ProposalStatusFilter, readonly ProposalWorkspaceScenarioStatus[]>>)[statusFilter];
+    const matchesStatus = statusFilter === "all" || (group?.includes(proposal.status) ?? proposal.status === statusFilter);
     const matchesSearch = normalizedSearch
       ? [
           proposal.backendRecordId,

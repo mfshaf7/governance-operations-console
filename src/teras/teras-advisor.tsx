@@ -36,8 +36,10 @@ type TerasAdvisorPromptConfig = {
 export function TerasAdvisorPanel({
   className,
   collapsed = false,
+  conversationStatus = "Conversation not selected",
   density = "standard",
   draftControls,
+  emptyState,
   fill = false,
   fit,
   footer,
@@ -53,6 +55,7 @@ export function TerasAdvisorPanel({
 }: {
   className?: string;
   collapsed?: boolean;
+  conversationStatus?: string;
   fit?: "content" | "fill";
   density?: "compact" | "standard";
   draftControls?: {
@@ -68,6 +71,7 @@ export function TerasAdvisorPanel({
       draftPrompt: string; onDraftPromptChange: (value: string) => void;
     };
   };
+  emptyState?: ReactNode;
   fill?: boolean;
   footer?: ReactNode;
   headerActions?: ReactNode;
@@ -162,8 +166,9 @@ export function TerasAdvisorPanel({
                   onClick={async () => { if (await history.onNew() !== false) prompt?.onChange(""); }} />
               </> : null}
             </> : undefined}
-            conversationStatus={history?.status ?? "Conversation not selected"} />
+            conversationStatus={history?.status ?? conversationStatus} />
           <div role="log" aria-label="Advisor messages" tabIndex={0} className={styles.advisorTerminalTranscript}>
+            {!visibleTranscript.length && !draftControls?.busy ? emptyState : null}
             {draftControls?.supportingContext?.choices.length ? <TerasTechnicalDetails summary={`${draftControls.supportingContext.label} · ${draftControls.supportingContext.choices.filter(choice => choice.selected).length} included`}
               items={draftControls.supportingContext.choices.map(choice => ({ label: choice.label, value: <label><input type="checkbox" aria-label={`Use ${choice.label} as read-only context`} checked={choice.selected} disabled={draftControls.busy} onChange={() => draftControls.supportingContext!.onToggle(choice.id)} /> Read only</label> }))} /> : null}
             {visibleTranscript.map((line) => (
