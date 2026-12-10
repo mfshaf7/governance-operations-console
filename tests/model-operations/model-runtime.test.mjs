@@ -5,7 +5,7 @@ import {
   assertModelRegistry, assertModelConfiguration, assertModelRuntimeRequest, sameModelRuntimeRequest,
 } from "../../src/domain-workspaces/model-operations/work-model/model-runtime-contract.ts";
 import {
-  defaultModelScope, eligibleModelIds, readRoutingDraft, routingDraftIssue, routingInput,
+  defaultModelScope, effectiveRouteLabel, eligibleModelIds, readRoutingDraft, routingDraftIssue, routingInput,
 } from "../../src/domain-workspaces/model-operations/work-model/model-runtime-routing.ts";
 import { readProviderHealth, providerHealthLabel } from "../../src/domain-workspaces/model-operations/work-model/model-provider-health.ts";
 import { createModelRuntimeClient, modelRuntimeDigest } from "../../src/domain-workspaces/model-operations/server/model-runtime-oos-client.ts";
@@ -184,4 +184,31 @@ test("model success keeps its original timestamp and rejects leaked or future ev
   health.models[0].last_success.at = new Date(start - 1000).toISOString();
   health.models[0].last_success.token = "private";
   assert.equal(readProviderHealth(health, value.configuration), null);
+});
+
+test("effective routing uses the owner's inherited source and filters choices for its dependents", () => {
+  const config = configuration();
+  const parent = "synthetic/task-a", child = "synthetic/task-b";
+  const route = (model_id, effort) => ({ primary: { model_id, effort }, fallbacks: [], on_exhausted: "fail-closed" });
+  config.default = route(cloudId, "low");
+  config.overrides[parent] = route(localId, true);
+  const value = registry(config);
+  value.routing = { configuration_revision: value.configuration.revision, configuration_digest: value.configuration.digest,
+    tasks: { [parent]: { parent_task: null, source_task: parent }, [child]: { parent_task: parent, source_task: parent } } };
+  const parsed = assertModelRegistry(value);
+  assert.match(effectiveRouteLabel(parsed, child), /synthetic-local/);
+  assert.deepEqual(eligibleModelIds(parsed, parent), [localId]);
+  assert.deepEqual(eligibleModelIds(parsed, defaultModelScope), [cloudId, localId]);
+  assert.equal(effectiveRouteLabel(registry(config), child), "Effective route unavailable");
+  value.routing.configuration_revision++;
+  assert.throws(() => assertModelRegistry(value));
+});
+
+test("restoration reads the exact retained revision without issuing a command", async () => {
+  const calls = [];
+  const retained = snapshot(configuration(), 2, 4);
+  assert.deepEqual(await client(retained, calls).configuration(2), retained);
+  assert.equal(calls[0].url, config.baseUrl + "/v1/model-operations/configuration/2");
+  assert.equal(calls[0].options.method, "GET");
+  await assert.rejects(() => client(retained).configuration(4), /incomplete or conflicting/);
 });

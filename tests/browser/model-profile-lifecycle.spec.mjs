@@ -23,7 +23,7 @@ async function open(page,{record=requestProjection({revision:4,reviewState:'appr
   if(!['GET','HEAD','OPTIONS'].includes(req.method()))return route.abort();return route.continue();
  });
  await page.goto(base,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>{const n=document.querySelector('button[title="Open MODEL"]');return n&&Object.keys(n).some(k=>k.startsWith('__reactProps$'));});await page.locator('button[title="Open MODEL"]').click();
- const control=page.getByRole('dialog',{name:'Model Operations Control',exact:true});await expect(control.locator('tbody tr')).toHaveCount(1);return {control,writes,errors};
+ const control=page.getByRole('dialog',{name:'Model Operations',exact:true});await expect(control.locator('tbody tr')).toHaveCount(1);return {control,writes,errors};
 }
 for(const width of [1280,1700])test(`policy action form uses one readable impact flow at ${width}`,async({page})=>{
  await page.setViewportSize({width,height:width===1280?800:1000});const {control,writes,errors}=await open(page,{handler:async(route,{path,req})=>{
@@ -49,7 +49,7 @@ test('merged source is shown separately from an unavailable running policy and r
    await route.fulfill({json:operation});return true;
   }
  }});
- await control.getByRole('button',{name:'Manage Requests',exact:true}).click();const history=page.getByRole('dialog',{name:'Manage Requests',exact:true});await history.getByRole('button',{name:'Recorded request',exact:true}).click();await page.getByRole('option',{name:'Console test · Approved',exact:true}).click();
+ await control.getByRole('button',{name:'Manage Requests',exact:true}).click();const history=page.getByRole('dialog',{name:'Manage Requests',exact:true});await history.getByRole('row').filter({hasText:'Console test'}).getByRole('button',{name:'Inspect',exact:true}).click();
  await history.getByRole('button',{name:'Prepare source review',exact:true}).click();await expect(history.getByText('runtime unverified',{exact:true})).toBeVisible();await expect(history.getByRole('link',{name:'Open source changes on GitHub',exact:true})).toHaveAttribute('target','_blank');await expect(history.getByRole('button',{name:'Apply & verify running policy',exact:true})).toBeEnabled();
  expect(writes).toHaveLength(1);expect(errors).toEqual([]);await history.screenshot({path:test.info().outputPath('profile-source-runtime-separation.png')});
 });

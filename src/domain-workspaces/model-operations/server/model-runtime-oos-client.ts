@@ -163,6 +163,11 @@ export function createModelRuntimeClient(options: ModelRuntimeClientOptions = {}
       if (!modelIdentifier(row.command_id)) throw new ModelRuntimeContractError();
       return verifyConnectionOperation(await request("/connections/reconcile", row), row.command_id);
     }),
+    configuration: (revision: number) => checked(async () => {
+      const snapshot = verifyConfiguration(assertModelConfiguration(await request("/configuration/" + revision)));
+      integrity(snapshot.revision === revision);
+      return snapshot;
+    }),
     registry: () => checked(async () => {
       const value = assertModelRegistry(await request("/registry?include_health=true")); verifyConfiguration(value.configuration);
       for (const backend of value.backends) integrity(backend.registered === Object.hasOwn(value.configuration.configuration.backends, backend.backend_id));
@@ -175,9 +180,9 @@ export function createModelRuntimeClient(options: ModelRuntimeClientOptions = {}
       if (model !== null) integrity(value.models.every(item => item.model === model));
       return value;
     }),
-    list: (cursor: string | null = null) => checked(async (): Promise<ModelRuntimePage> => {
+    list: (cursor: string | null = null, filters = new URLSearchParams()) => checked(async (): Promise<ModelRuntimePage> => {
       if (cursor !== null && !modelIdentifier(cursor)) throw new ModelRuntimeContractError();
-      const query = new URLSearchParams({ limit: "100" }); if (cursor) query.set("cursor", cursor);
+      const query = new URLSearchParams(filters); query.set("limit", "100"); if (cursor) query.set("cursor", cursor);
       const row = modelExact(await request("/requests?" + query), ["requests", "next_cursor"]);
       integrity(Array.isArray(row.requests) && row.requests.length <= 100 && (row.next_cursor === null || modelIdentifier(row.next_cursor)));
       const requests = row.requests.map(item => verifyOperation(item));

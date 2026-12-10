@@ -21,10 +21,28 @@ acceptance and Platform commissioning. Source alone is not activation.
 ## Models & Routing Procedure
 
 The overview uses the same compact summary/actions, register and selected-item
-layout as other controls. **Manage registrations**, **Review routing** and
-**Operation history** open focused views of the existing controls. Inspection
+layout as other controls. Connections, models and workflows fill one summary row.
+**Models & connections**, **Choose permission profile** and **Review routing**
+open focused controls. **History** opens the operation and configuration history
+from the Model setup header. Inspection
 remains available when edits are blocked. Disconnected preview is explicitly
 sample-only and cannot submit changes, connect accounts or create receipts.
+
+### Search and page registers
+
+Numbering follows the current search and filters across pages. Changing a
+search, filter, or page size restarts at the first row. Purpose profile counts
+follow search, lifecycle and provider while the availability filters show
+subsets of those counts. Workflow routing filters by saved setting, and the
+model register stays scoped to the selected provider connection. The health
+filter is available when that connection has several observed states.
+
+Manage Requests searches by request name or reference with review and
+implementation filters. History searches by model, connection identifier or
+operation reference with an outcome filter. OOS applies the query before
+paging the records owned by the authenticated caller. Find by reference
+continues to open a specific original record. Use Retry for transient reads
+and Refresh first page if a stored page no longer describes the source.
 
 ### Experimental API connections
 
@@ -47,8 +65,8 @@ testing pending**. Maturity is independent of health or a successful model probe
 No eligible provider accounts are available for this qualification. The existing
 Codex/Ollama controls, defaults, task overrides, fallbacks and history remain.
 
-Choose **API connections**, select the reviewed preset and a short name, then
-explicitly enter its API key. Keys use a dedicated protected same-origin ingress
+Open **Models & connections**, then choose **Add / manage API connections**.
+Select the reviewed preset and a short name, then explicitly enter its API key. Keys use a dedicated protected same-origin ingress
 to Platform/Vault; they are never autosaved, included in advisor context, kept in
 browser storage or passed through the generic model request journal. Closing or
 changing connection clears unsent key material. Reload recovery stores only the
@@ -84,7 +102,7 @@ owns durable connection state and receipts. Source alone does not activate them.
    First registration needs no prior completed request or lifecycle receipt.
    The existing OOS connection and verified operator session are sufficient
    Console-side configuration.
-2. Open **Manage registrations**, then select and register an admitted backend. Where account sign-in is supported,
+2. Open **Models & connections**, then select and register an admitted backend. Where account sign-in is supported,
    choose **Connect account** and complete its native device challenge.
    The code is private operator metadata. Provider tokens stay in Platform
    custody and never enter Console configuration or browser storage.
@@ -328,11 +346,12 @@ reads do not dispatch inference or change model registration.
 Landing Unit Decision: feature_single_landing_unit, operator-approved maintenance
 `maintenance-provider-health-governance-operations-console-20261030`.
 
-### Pending maintenance preview: clarity and recovery
+### Purpose profile requests and recovery
 
-The unpublished Model maintenance preview keeps the existing native API,
-Platform source schema and review authority. Policy summaries explicitly
-distinguish activation permission from provider health and invocation evidence.
+Purpose profiles shows what each Console AI Capability is allowed to do.
+Select an availability count to filter the profile register. Use **Inspect**
+to see permitted workflows, permission checks and retained evidence.
+Provider health and successful invocations are checked separately.
 Use **Models & routing** from the Profile Dashboard to inspect or choose model
 settings. Routing defaults and overrides retain their existing enforcement.
 
@@ -340,11 +359,16 @@ To request a purpose profile, choose the registered workflow and describe its
 purpose and usage. The system prepares its registered callers, admitted context
 and output contract. Explicit technical setup remains available to integration
 maintainers; recorded references must be reviewed for current applicability.
-The form does not manufacture contract evidence. Approval or
-rejection still requires the real recorded decision reference and digest.
+The form does not manufacture contract evidence. For approval or rejection, record your reason. The service binds the decision
+evidence to that exact request revision.
 
 Keep a pending submission open. If its response cannot be confirmed, use
 **Check original request** or **Check request result** before another submission.
+Use **Back To Register** to set an unsaved draft aside while the workspace is
+open. Closing the workspace or switching tabs asks whether to discard it.
+**Manage Requests** lists recorded requests. Inspect a row to see the decision,
+implementation and event history. If you have the original submission
+reference, use **Find by reference** in that register.
 Only the original request ID is retained for browser recovery. Successful
 readback clears that recovery reference. A failed source refresh disables
 profile actions until **Retry** returns current authoritative evidence.
@@ -521,3 +545,25 @@ custody. Do not place project contents or secrets in published policy fields.
 Loading is separate from unavailable or failed reads. Preview contains labelled
 samples and cannot save selections, decisions or operating changes. These staged
 extensions still require source review and exact composed operating acceptance.
+
+
+### Review model choices and restore retained settings
+
+The routing register shows the effective settings resolved by Platform.
+Source-editor assistance can inherit from its source-authoring workflow.
+The system default is listed separately from the managed workflows. Saved
+fallbacks and fallbacks with current health evidence are separate counts.
+If the readback is missing or belongs to a different configuration revision,
+the Console marks inherited routing unavailable.
+
+Use **Models & connections** to inspect the registered and observed runtime
+versions. When they differ, use **Verify & update registration**. A saved
+fallback can still need verification. Remove a model only after its saved
+routing references have been changed; the removal dialog names the model
+before submitting. A connection with registered models cannot be unregistered.
+
+Use **History** to inspect a command's result. If a request's result
+is uncertain, check the original reference before retrying. To restore prior
+settings, choose the retained revision and review its routing, registration
+and permission differences before submitting. Restoration records a new
+revision. Historical configuration evidence stays available.

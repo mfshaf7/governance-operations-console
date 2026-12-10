@@ -149,7 +149,7 @@ export type ModelProfileCheckProjection = {
 };
 
 export type ModelOperationsSummaryMetric = {
-  id: string;
+  id: ModelProfileAvailability;
   label: "Available" | "Blocked" | "Exception" | "Retired" | "Suspended";
   tone: OperationTone;
   value: string;

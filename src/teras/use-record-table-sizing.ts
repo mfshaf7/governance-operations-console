@@ -52,7 +52,7 @@ function intrinsicWidth(element: HTMLElement, context: CanvasRenderingContext2D)
     textWidth + icons + (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0) + 2));
 }
 
-export function useRecordTableSizing(ariaLabel: string, columns: Column[]) {
+export function useRecordTableSizing(ariaLabel: string, columns: Column[], compact = false) {
   const shellRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLTableElement>(null);
   const [sizes, setSizes] = useState<{ widths: number[]; minima: number[] }>({ widths: [], minima: [] });
@@ -115,6 +115,18 @@ export function useRecordTableSizing(ariaLabel: string, columns: Column[]) {
       const floor = columns[index].intent === "primary" ? Math.max(240, minima[index]) : minima[index];
       const reduction = Math.min(Math.max(0, deficit), Math.max(0, widths[index] - floor));
       widths[index] -= reduction; deficit -= reduction;
+    }
+    // Compact dialogs can give up default width where the heading and controls
+    // still fit. Keep measured minima and operator-adjusted widths intact.
+    if (compact && deficit > 0) {
+      for (let index = columns.length - 1; index >= 0 && deficit > 0; index--) {
+        const column = columns[index];
+        if (saved.current[column.key] !== undefined) continue;
+        const floor = column.intent === "primary" ? Math.max(224, minima[index]) : minima[index];
+        const reduction = Math.min(deficit, Math.max(0, widths[index] - floor));
+        widths[index] -= reduction;
+        deficit -= reduction;
+      }
     }
     // Older preferences can describe a table narrower than its frame. Keep
     // the outside edge anchored even when every width has been remembered.

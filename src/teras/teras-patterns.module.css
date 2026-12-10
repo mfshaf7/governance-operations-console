@@ -2034,6 +2034,10 @@ button.terasSummaryCard:focus-visible {
   gap: 0.52rem;
 }
 
+.terasRecordControlSummaryGrid[data-columns="3"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .terasRecordControlActionTray,
 .terasRecordControlActionReceipt {
   min-height: 0;

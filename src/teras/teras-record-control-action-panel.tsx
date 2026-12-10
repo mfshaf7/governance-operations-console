@@ -26,6 +26,7 @@ export function TerasRecordControlActionPanel({
   boundaryTitle,
   className,
   description,
+  headerActions,
   kicker,
   receipt,
   title,
@@ -39,6 +40,7 @@ export function TerasRecordControlActionPanel({
   boundaryTitle?: ReactNode;
   className?: string;
   description: ReactNode;
+  headerActions?: ReactNode;
   kicker: string;
   receipt?: TerasRecordControlReceipt | null;
   title: ReactNode;
@@ -58,6 +60,8 @@ export function TerasRecordControlActionPanel({
       treatment="rail"
     >
       <TerasPanelHeader
+        actions={headerActions}
+        actionsLayout="inline"
         description={description}
         kicker={kicker}
         title={title}

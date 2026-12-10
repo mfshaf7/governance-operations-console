@@ -22,7 +22,7 @@ async function open(page,handler){
   return route.continue();
  });
  await page.goto(base,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>{const n=document.querySelector('button[title="Open MODEL"]');return n&&Object.keys(n).some(k=>k.startsWith('__reactProps$'));});await page.locator('button[title="Open MODEL"]').click();
- const control=page.getByRole('dialog',{name:'Model Operations Control',exact:true});await expect(control.locator('tbody tr')).toHaveCount(1);return {control,writes};
+ const control=page.getByRole('dialog',{name:'Model Operations',exact:true});await expect(control.locator('tbody tr')).toHaveCount(1);return {control,writes};
 }
 async function fillRequest(page,control){
  await control.getByRole('button',{name:'Request Profile',exact:true}).click();const form=page.getByRole('dialog',{name:'Request purpose profile',exact:true});
@@ -34,10 +34,10 @@ for(const width of [1280,1700])test(`policy dashboard and compact routing are re
  await page.setViewportSize({width,height:width===1280?800:1000});const {control,writes}=await open(page);
  await control.getByRole('button',{name:'Open Profile Dashboard',exact:true}).click();const dashboard=page.getByRole('dialog',{name:'Model Profile Dashboard',exact:true});
  await expect(dashboard.getByText('Policy permits use',{exact:true})).toBeVisible();await expect(dashboard.getByText('Profile change evidence',{exact:true})).toBeVisible();await expect(dashboard.getByText('Platform-controlled',{exact:true})).toHaveCount(0);
- const content=dashboard.getByRole('region',{name:'Profile dashboard content'});await expect(content).toBeVisible();expect(await dashboard.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
+ const content=dashboard.getByRole('region',{name:'Workflow eligibility and profile evidence'});await expect(content).toBeVisible();expect(await dashboard.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
  await dashboard.screenshot({path:test.info().outputPath('dashboard.png')});
  await dashboard.getByRole('button',{name:'Models & routing',exact:true}).click();await expect(dashboard).toHaveCount(0);
- await expect(control.getByRole('columnheader',{name:'Reasoning / thinking',exact:true})).toBeVisible();await expect(control.getByRole('row').filter({hasText:'System default'})).toContainText('High');
+ await expect(control.getByRole('columnheader',{name:'Reasoning / thinking',exact:true})).toBeVisible();await expect(control.getByRole('row').filter({has:page.getByRole('cell',{name:'System default',exact:true})})).toContainText('High');
  await control.screenshot({path:test.info().outputPath('routing-register.png')});await control.getByRole('button',{name:'Review routing',exact:true}).click();const routing=page.getByRole('dialog',{name:'Workflow routing',exact:true});
  await expect(routing.locator('[data-height="content"][data-width="standard"]')).toHaveCount(1);const box=await routing.locator('[data-width="standard"]').boundingBox();expect(box.width).toBeLessThanOrEqual(753);expect(await routing.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
  await routing.screenshot({path:test.info().outputPath('routing-dialog.png')});expect(writes).toEqual([]);
@@ -67,8 +67,8 @@ test('successful submission remains successful when its separate register refres
 });
 test('compact routing keeps four fallbacks reachable and preserves the unsaved-draft guard',async({page})=>{
  await page.setViewportSize({width:1280,height:800});const {control,writes}=await open(page);await control.getByRole('radio',{name:'Models & routing',exact:true}).click();await control.getByRole('button',{name:'Review routing',exact:true}).click();
- const dialog=page.getByRole('dialog',{name:'Workflow routing',exact:true});for(let i=0;i<3;i++)await dialog.getByRole('button',{name:'Add explicit fallback',exact:true}).click();
- await expect(dialog.getByRole('button',{name:'Remove fallback',exact:true})).toHaveCount(4);await expect(dialog.getByRole('button',{name:'Add explicit fallback',exact:true})).toBeDisabled();await dialog.getByRole('button',{name:'Save routing',exact:true}).scrollIntoViewIfNeeded();await expect(dialog.getByRole('button',{name:'Save routing',exact:true})).toBeDisabled();
+ const dialog=page.getByRole('dialog',{name:'Workflow routing',exact:true});for(let i=0;i<3;i++)await dialog.getByRole('button',{name:'Add fallback',exact:true}).click();
+ await expect(dialog.getByRole('button',{name:'Remove fallback',exact:true})).toHaveCount(4);await expect(dialog.getByRole('button',{name:'Add fallback',exact:true})).toBeDisabled();await dialog.getByRole('button',{name:'Save routing',exact:true}).scrollIntoViewIfNeeded();await expect(dialog.getByRole('button',{name:'Save routing',exact:true})).toBeDisabled();
  const scrollbar=await dialog.getByRole('button',{name:'Save routing',exact:true}).evaluate(button=>{let node=button.parentElement;while(node){const style=getComputedStyle(node);if(style.overflowY==='auto'&&node.scrollHeight>node.clientHeight+1)return {width:style.scrollbarWidth,color:style.scrollbarColor};node=node.parentElement;}return null;});
  expect(scrollbar).not.toBeNull();expect(scrollbar.width).toBe('thin');expect(scrollbar.color).not.toBe('auto');
  await dialog.screenshot({path:test.info().outputPath('routing-scrollbar.png')});
@@ -82,7 +82,8 @@ test('API connection continuation selects its exact source connection in model r
  const {control,writes}=await open(page,async(route,{path})=>{
  if(path==='/api/model-operations/runtime/registry'){await route.fulfill({json:registry});return true;}
  if(path==='/api/model-operations/runtime/connections'){await route.fulfill({json:{revision:1,presets,connections:[{connection_id:id,provider:'claude-api',name:'Synthetic connected provider',state:'active',credential_generation:zero,credential_present:true,pending_operation:null,updated_at:'2026-11-06T00:00:00Z',...maturity}]}});return true;}return false;});
- await control.getByRole('radio',{name:'Models & routing',exact:true}).click();await control.getByRole('button',{name:'API connections',exact:true}).click();const dialog=page.getByRole('dialog',{name:'API connections',exact:true});await dialog.getByRole('button',{name:'Named connection',exact:true}).click();await page.getByRole('option',{name:/Synthetic connected provider/}).click();await dialog.getByRole('button',{name:'Continue to model registration',exact:true}).click();
+ await control.getByRole('radio',{name:'Models & routing',exact:true}).click();await control.getByRole('button',{name:'Models & connections',exact:true}).click();
+ await page.getByRole('dialog',{name:'Model registrations',exact:true}).getByRole('button',{name:'Add / manage API connections',exact:true}).click();const dialog=page.getByRole('dialog',{name:'API connections',exact:true});await dialog.getByRole('button',{name:'Named connection',exact:true}).click();await page.getByRole('option',{name:/Synthetic connected provider/}).click();await dialog.getByRole('button',{name:'Continue to model registration',exact:true}).click();
  const registration=page.getByRole('dialog',{name:'Model registrations',exact:true});await expect(registration.getByRole('button',{name:'Provider connection',exact:true})).toContainText('Synthetic connected provider');await expect(registration.getByRole('button',{name:'Register connection',exact:true})).toBeEnabled();await expect(registration).toContainText('Experimental');expect(writes).toEqual([]);
 });
 test('recorded policy references fill explicitly while keeping new purpose choices',async({page})=>{

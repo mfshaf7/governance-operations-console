@@ -1,20 +1,22 @@
 "use client";
 
 import {
-  TerasActionButton, TerasActionRow, TerasList,
+  TerasActionButton, TerasActionRow, TerasContentTray, TerasDialogMetadata, TerasList,
   TerasPanel, TerasPanelHeader, TerasStatusItem, TerasTechnicalDetails,
 } from "@/teras";
 import type { ModelRegistry } from "../../../work-model/model-runtime-contract.ts";
 import { modelRegistrationInspection } from "./model-registrations-view-model.ts";
 
 export function RegisteredModelInspector({
-  registry, modelId, backendLabel, verificationBlocked, removalBlocked, onVerify, onRemove,
+  registry, modelId, backendLabel, selectionOutsidePage, verificationBlocked, removalBlocked, routeReferences, onVerify, onRemove,
 }: {
   registry: ModelRegistry;
   modelId: string;
   backendLabel: string;
+  selectionOutsidePage: boolean;
   verificationBlocked: boolean;
   removalBlocked: boolean;
+  routeReferences: string[];
   onVerify: () => void;
   onRemove: () => void;
 }) {
@@ -25,14 +27,17 @@ export function RegisteredModelInspector({
     spacing="compact" fit="fill" overflow="auto">
     <TerasPanelHeader kicker="Selected model" title={model.model} description={backendLabel}
       statusLabel={inspection.healthLabel} statusTone={inspection.healthTone} />
+    {selectionOutsidePage ? <TerasContentTray role="status" description="The selected model is on another page. Verify and Remove apply to the model shown here." /> : null}
     <TerasList ariaLabel="Model verification summary" frame="contained">
       {inspection.summary.map(row => <TerasStatusItem key={row.id} label={row.label}
         detail={row.detail} status={row.value} tone={row.tone} />)}
     </TerasList>
+    <TerasDialogMetadata ariaLabel="Model registration details" items={inspection.technical.slice(0,2).map(({label, ...fact}) => ({...fact, label: String(label)}))} />
+    {routeReferences.length ? <TerasContentTray kicker="Used in routing" description={`Update the saved settings for ${routeReferences.join(", ")} before removing this registration.`} /> : null}
     <TerasActionRow>
       <TerasActionButton disabled={verificationBlocked} onClick={onVerify}>Verify & update registration</TerasActionButton>
       <TerasActionButton disabled={removalBlocked} emphasis="secondary" onClick={onRemove}>Remove selected registration</TerasActionButton>
     </TerasActionRow>
-    <TerasTechnicalDetails items={inspection.technical} />
+    <TerasTechnicalDetails items={inspection.technical.slice(2)} />
   </TerasPanel>;
 }

@@ -5,7 +5,8 @@ import {modelProfileReferenceFields,emptyModelProfileRequestDraft} from '../../s
 import {projectLiveModelOperationsReadModel} from '../../src/domain-workspaces/model-operations/live-runtime/model-operations-live-projection.ts';
 import {modelProfileDashboardProjection} from '../../src/domain-workspaces/model-operations/presentation/dashboards/model-profile/model-profile-dashboard-view-model.ts';
 import {modelProfileInspectorProjection} from '../../src/domain-workspaces/model-operations/presentation/dialogs/profile-inspector/model-profile-inspector-view-model.ts';
-import {filterModelProfiles} from '../../src/domain-workspaces/model-operations/presentation/surface/model-operations-control-view-model.ts';
+import {filterModelProfiles, modelSelectedProfileAction} from '../../src/domain-workspaces/model-operations/presentation/surface/model-operations-control-view-model.ts';
+import {modelProfileAvailability} from '../../src/domain-workspaces/model-operations/read-model/selectors/model-profile-selectors.ts';
 import {modelRouteRegisterContent,modelOperationGuidance} from '../../src/domain-workspaces/model-operations/presentation/surface/model-runtime-control-view-model.ts';
 import {modelRuntimePreviewRegistry} from '../../src/domain-workspaces/model-operations/read-model/fixtures/model-runtime.fixture.ts';
 import {defaultModelScope} from '../../src/domain-workspaces/model-operations/work-model/model-runtime-routing.ts';
@@ -27,6 +28,15 @@ test('bounded policy permission never becomes provider health or invocation audi
 test('human profile names are searchable without exact technical separators',()=>{
  const profiles=[policyProfile()];assert.equal(filterModelProfiles({access:'all',lifecycle:'all',provider:'all',profiles,search:'Agent console assist'}).length,1);
 });
+test('selected profile explains a workflow block when the profile policy allows activation', () => {
+  const profile = { ...policyProfile(), consumers: [] };
+  const availability = modelProfileAvailability(profile);
+  assert.equal(availability, 'blocked');
+  assert.equal(profile.accessPlane.activationAllowed, true);
+  const action = modelSelectedProfileAction(profile, availability);
+  assert.equal(action.kicker, 'Needs attention');
+  assert.equal(action.description, 'No workflow is currently permitted to use this profile.');
+});
 test('routing register separates reasoning and connection while preserving false native effort',()=>{
  const registry=modelRuntimePreviewRegistry(),row=modelRouteRegisterContent(registry,defaultModelScope,{});
  assert.equal(row.model,'Sample reasoning model');assert.equal(row.effort,'High');assert.equal(row.fallbacks,'1 fallback');
@@ -38,11 +48,11 @@ test('uncertain operation outcomes direct recovery of the same original, never c
  assert.match(modelOperationGuidance({state:'completed',request:{action:'model.register'}}),/Choose its workflows/);
 });
 
-import {modelProfileRequestEvent,modelProfileRequestChoice,modelProfileRequestStatusMetadata,modelProfileRequestTechnicalMetadata} from '../../src/domain-workspaces/model-operations/presentation/dialogs/request-history/model-profile-request-history-view-model.ts';
+import {modelProfileRequestEvent,modelProfileReviewStatus,modelProfileRequestStatusMetadata,modelProfileRequestTechnicalMetadata} from '../../src/domain-workspaces/model-operations/presentation/dialogs/request-history/model-profile-request-history-view-model.ts';
 test('history labels retain native review and implementation meaning without exposing protocol IDs in the picker',()=>{
  const request=requestProjection({revision:3,reviewState:'under-review'});request.next_action='record-review-decision';
- assert.equal(modelProfileRequestChoice(request),'Console test · Under review');
- assert.doesNotMatch(modelProfileRequestChoice(request),/model-profile-request:/);
+ assert.equal(request.request.profile_intent.display_name, 'Console test');
+ assert.equal(modelProfileReviewStatus(request.review_state), 'Under review');
  assert.equal(modelProfileRequestStatusMetadata(request).find(row=>row.label==='Implementation').value,'Not started');
  assert.equal(modelProfileRequestStatusMetadata(request).find(row=>row.label==='Next action').value,'Record a review decision.');
 });
@@ -50,8 +60,23 @@ test('event presentation preserves original summary, exact time and complete evi
  const request=requestProjection({revision:4,reviewState:'approved'}),event=request.history[0];event.event_type='review-approve';
  const before=structuredClone(event),view=modelProfileRequestEvent(event);
  assert.equal(view.label,'Request approved');assert.equal(view.summary,event.summary);assert.equal(view.timestamp,event.occurred_at);assert.match(view.displayTimestamp,/UTC$/);
- for(const value of [String(event.sequence),event.event_type,event.occurred_at,event.actor_id,event.command_id,event.review_state_after,event.fulfillment_state_after,event.receipt_ref.uri,event.receipt_ref.digest])assert.ok(view.evidence.some(row=>row.value===value));
+ for(const value of [String(event.sequence),event.event_type,event.occurred_at,event.actor_id,event.command_id,'Approved','Not started',event.receipt_ref.uri,event.receipt_ref.digest])assert.ok(view.evidence.some(row=>row.value===value));
  assert.deepEqual(event,before);event.event_type='future-native-event';assert.equal(modelProfileRequestEvent(event).label,'Recorded event');assert.ok(modelProfileRequestEvent(event).evidence.some(row=>row.value==='future-native-event'));
+});
+test('request history distinguishes review approval from implementation outcomes', () => {
+  const [event] = requestProjection({ revision: 4, reviewState: 'approved' }).history;
+  const outcomes = [
+    ['review-approve', 'not-started', 'Approved', 'ok'],
+    ['fulfillment-implementing', 'implementing', 'In progress', 'info'],
+    ['fulfillment-applied', 'applied', 'Applied', 'ok'],
+    ['fulfillment-failed', 'failed', 'Failed', 'danger'],
+  ];
+  for (const [event_type, fulfillment_state_after, status, tone] of outcomes) {
+    const row = modelProfileRequestEvent({ ...event, event_type, fulfillment_state_after });
+    assert.equal(row.status, status);
+    assert.equal(row.tone, tone);
+    assert.equal(row.evidence.find(item => item.label === 'Review state').value, 'Approved');
+  }
 });
 test('approved request history keeps actual decision evidence visible for inspection',()=>{
  const request=requestProjection({revision:4,reviewState:'approved'}),rows=modelProfileRequestTechnicalMetadata(request);

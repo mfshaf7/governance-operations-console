@@ -4,8 +4,8 @@ import styles from "./teras-patterns.module.css";
 
 export type TerasTechnicalDetailItem = TerasMetadataItem;
 
-export function TerasTechnicalDetails({ items, summary = "Technical details", children, defaultOpen = false }: {
-  items: readonly TerasTechnicalDetailItem[];
+export function TerasTechnicalDetails({ items = [], summary = "Technical details", children, defaultOpen = false }: {
+  items?: readonly TerasTechnicalDetailItem[];
   summary?: ReactNode;
   children?: ReactNode;
   defaultOpen?: boolean;

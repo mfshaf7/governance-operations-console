@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { TerasActionButton, TerasContentTray, TerasDialogMetadata, TerasDraftCloseGuardDialog, TerasFieldStack, TerasModalShell, TerasTechnicalDetails } from "@/teras";
+import { RepositoryReference } from "../../../../operation-integrations/repository-reference.tsx";
 import { repositoryWorkspaceName } from "../../../domain/repository-workspace-reference.ts";
 import type { RepositoryCustodyLinkIntent, RepositoryCustodyWorkflowResult } from "../../../live-runtime/repository-custody-live-types.ts";
 import { RepositoryRequestAttachment } from "../gate-resolution/repository-request-attachment.tsx";
@@ -41,7 +42,9 @@ export function RepositoryLinkExistingDialog({ enabled, executionAvailable, resu
       {result ? <TerasContentTray kicker="Link completed" title="Repository linked"
         description="The link is saved. Continue onboarding in Workspace Registry to use this repository in managed project work.">
         <TerasDialogMetadata ariaLabel="Linked repository details" items={[
-          { label: "GitHub repository", value: result.provider_readback?.canonical_url ?? result.request.target.name },
+          { label: "GitHub repository", value: result.provider_readback?.canonical_url
+            ? <RepositoryReference reference={result.provider_readback.canonical_url} />
+            : result.request.target.name },
           { label: "Workspace repository", value: repositoryWorkspaceName(result.request.requested_custody.workspace_owner_ref) ?? result.request.requested_custody.workspace_owner_ref },
         ]} />
         <TerasTechnicalDetails items={[

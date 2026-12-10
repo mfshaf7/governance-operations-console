@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { modelHistoryQuery } from "../work-model/model-history-query.ts";
 
 import { consoleModelOperationsModeSelected, consoleModelOperationsReadMode } from "../../../console-integration/configuration/console-runtime-configuration.ts";
 import { modelOperationsReadModel } from "../read-model/model-operations-read-model.ts";
@@ -78,7 +79,15 @@ export async function listModelOperationsRoute() {
 }
 
 export async function modelProfileRequestHistoryRoute(request:NextRequest){
- try{requireLiveMode();const query=request.nextUrl.searchParams;if([...query.keys()].some(key=>key!=='cursor')||query.getAll('cursor').length>1)throw new ModelOperationsOosError('Select one request-history cursor.','model_profile_history_query_invalid',400);return NextResponse.json(await listModelProfileRequestPage(query.get('cursor')),{headers:noStoreHeaders});}catch(error){return errorResponse(error);}
+  try {
+    requireLiveMode();
+    let query: URLSearchParams;
+    try { query = modelHistoryQuery(request.nextUrl.searchParams, ["review_state", "fulfillment_state"]); }
+    catch (error) { throw new ModelOperationsOosError((error as Error).message, "model_profile_history_query_invalid", 400); }
+    const cursor = query.get("cursor");
+    query.delete("cursor");
+    return NextResponse.json(await listModelProfileRequestPage(cursor, {}, query), {headers:noStoreHeaders});
+  } catch (error) { return errorResponse(error); }
 }
 
 export async function modelProfileRequestOptionsRoute(){

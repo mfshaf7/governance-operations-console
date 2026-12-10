@@ -159,7 +159,7 @@ export function localExceptionRuntimeSummaryMetadata(
 }
 
 function words(value:string){return value.replace(/[-_]+/g," ").replace(/\b\w/g,word=>word.toUpperCase());}
-export function modelProfileTitle(profile: ModelProfileRecord) {
+export function modelProfileTitle(profile: { policy: Pick<ModelProfileRecord["policy"], "profileId" | "displayName"> }) {
   return profile.policy.displayName ?? words(profile.policy.profileId.replace(/-v\d+$/, ""));
 }
 export function modelProfilePurpose(profile: ModelProfileRecord) {

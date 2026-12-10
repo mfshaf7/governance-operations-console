@@ -3,24 +3,26 @@
 import { useEffect, useState } from "react";
 import {
   TerasActionButton, TerasContentTray, TerasDialog, TerasDraftCloseGuardDialog,
-  TerasFieldStack, TerasMetadataList, TerasSelectField,
+  TerasFieldStack, TerasDialogMetadata, TerasSelectField,
 } from "@/teras";
 import type { ModelRegistry } from "../../../work-model/model-runtime-contract.ts";
 import { workflowTaskLabel } from "../../../work-model/model-runtime-routing.ts";
 import { capabilityProfileMetadata } from "../../shared/model-profile-lifecycle-view-model.ts";
 
-export function ModelCapabilityProfilesDialog({ registry, preview, blocked, pending, onClose, onSubmit }: {
+export function ModelCapabilityProfilesDialog({ registry, preview, blocked, pending, onClose, onOpenProfiles, onSubmit }: {
   registry: ModelRegistry;
   preview: boolean;
   blocked: boolean;
   pending: boolean;
   onClose: () => void;
+  onOpenProfiles: () => void;
   onSubmit: (input: { capability_id: string; profile_id: string }, revision: number) => Promise<unknown>;
 }) {
   const [capabilityId, setCapabilityId] = useState(registry.capabilities?.[0]?.capability_id ?? "");
   const capability = registry.capabilities?.find(row => row.capability_id === capabilityId);
   const [profileId, setProfileId] = useState(capability?.selected_profile_id ?? "");
   const [revision, setRevision] = useState(registry.configuration.revision);
+  const [openProfiles, setOpenProfiles] = useState(false);
   const [leave, setLeave] = useState(false), [nextCapability, setNextCapability] = useState<string | null>(null);
   const dirty = Boolean(capability && profileId !== capability.selected_profile_id);
   const moved = revision !== registry.configuration.revision;
@@ -44,22 +46,29 @@ export function ModelCapabilityProfilesDialog({ registry, preview, blocked, pend
       <TerasFieldStack spacing="normal">
         {preview ? <TerasContentTray kicker="Design preview" description="Sample choices only. Saving is disabled." /> : blocked ? <TerasContentTray kicker="Read-only selection" description="The source must be current and earlier operations resolved before saving. The last confirmed selection remains visible." /> : null}
         <TerasSelectField label="Console AI Capability" helper="Choose the AI function this permission profile applies to." value={capabilityId} disabled={pending}
-          options={(registry.capabilities ?? []).map(row => ({ value: row.capability_id, label: workflowTaskLabel(row.capability_id) }))}
+          options={(registry.capabilities ?? []).map(row => ({ value: row.capability_id, label: row.name || workflowTaskLabel(row.capability_id) }))}
           onValueChange={id => dirty ? setNextCapability(id) : choose(id)} />
         {capability ? <>
-          <TerasMetadataList items={capabilityProfileMetadata(capability)} />
+          <TerasDialogMetadata ariaLabel="Current permission profile" items={capabilityProfileMetadata(capability).map(({label, ...fact}) => ({...fact, label: String(label)}))} />
           <TerasSelectField label="Permission profile" value={profileId} disabled={pending}
             options={capability.profiles.filter(row => row.selectable || row.profile_id === capability.selected_profile_id || row.profile_id === profileId).map(row => ({ value: row.profile_id,
               label: (row.profile_id === capability.capability_id ? "Standard profile" : row.name) + (!row.selectable ? " · " + row.state : "") }))}
             onValueChange={setProfileId} />
-          <TerasContentTray kicker="How it is used" description="Both the capability's base permissions and the selected profile must allow each request. Create or change profiles in Purpose profiles; activation and selection are separate actions." />
+          {capability.profiles.some(row => !row.selectable && row.profile_id !== capability.selected_profile_id) ? <TerasContentTray
+            kicker="Unavailable profiles"
+            description={capability.profiles.filter(row => !row.selectable && row.profile_id !== capability.selected_profile_id).map(row => row.name + " (" + row.state + ")").join(", ")} /> : null}
+          <TerasContentTray kicker="Manage permission profiles"
+            description={capability.profiles.some(row => row.selectable && row.profile_id !== capability.selected_profile_id)
+              ? "Only active profiles approved for this capability can be selected."
+              : "No other active permission profile is available for this capability."}
+            actions={<TerasActionButton emphasis="secondary" disabled={pending} onClick={() => { if (dirty) { setOpenProfiles(true); setLeave(true); } else onOpenProfiles(); }}>Open Purpose profiles</TerasActionButton>} />
         </> : <TerasContentTray kicker="Capability choices unavailable" description="The model service has not supplied a current capability catalog." />}
         {moved ? <TerasContentTray kicker="Settings changed" description="Close and reopen this form to review the current selection before saving." /> : null}
       </TerasFieldStack>
     </TerasDialog>
     <TerasDraftCloseGuardDialog open={leave || nextCapability !== null} kicker="Permission profile draft"
       title="Discard this unsaved profile selection?" description="The saved selection remains unchanged."
-      leaveLabel="Discard draft" onKeepEditing={() => { setLeave(false); setNextCapability(null); }}
-      onLeave={() => { setLeave(false); if (nextCapability) { choose(nextCapability); setNextCapability(null); } else onClose(); }} />
+      leaveLabel="Discard draft" onKeepEditing={() => { setLeave(false); setNextCapability(null); setOpenProfiles(false); }}
+      onLeave={() => { setLeave(false); if (nextCapability) { choose(nextCapability); setNextCapability(null); } else if (openProfiles) onOpenProfiles(); else onClose(); }} />
   </>;
 }
