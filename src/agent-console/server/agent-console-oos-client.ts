@@ -106,7 +106,7 @@ export async function invokeGovernedAgent(
     candidate: projectAgentContextCandidate(input.candidate),
     operator_draft: assertAdvisorScope(options.draftContext.scope),
     conversation: options.draftContext.conversation,
-    requested_response_format: advisorDraftInstructions,
+    ...(diagnostics ? {} : { requested_response_format: advisorDraftInstructions }),
   } : input.conversation?.length || options.selectedProjectKnowledge ? { candidate: projectAgentContextCandidate(input.candidate), conversation: input.conversation ?? [],
     ...(options.selectedProjectKnowledge ? { selected_project: options.selectedProjectKnowledge } : {}),
     coverage: "Complete selected recent working messages, not a full conversation or accepted project authority. Current supplied source observations take precedence." }
