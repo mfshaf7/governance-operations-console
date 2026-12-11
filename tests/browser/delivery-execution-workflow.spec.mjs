@@ -55,7 +55,24 @@ async function harness(page, initial = {}){
   page.on("pageerror",error=>state.errors.push(error.message));
   await page.route("**/api/**",async route=>{
     const request=route.request(),path=new URL(request.url()).pathname;
-    if(path==="/api/delivery/workspace"){state.reads++;return route.fulfill({json:{mode:"live",projection:inventory()}});}
+    if(path==="/api/delivery/workspace"){
+      const q = new URL(request.url()).searchParams;
+      const view = q.get("view");
+      if (view === "operating-summary" || view === "retained-summary") {
+        const counts = view === "operating-summary" ? { new: state.history ? 0 : 1, ready: 0, "in-progress": 0, blocked: 0, parked: 0 }
+          : { done: state.history ? 1 : 0, retired: 0 };
+        return route.fulfill({json:{mode:"live",projection:{status:"current",observed_at:new Date().toISOString(),counts}}});
+      }
+      const projection = inventory();
+      if (view === "register") {
+        const selection = {surface:q.get("surface"),scope:q.get("scope"),query:q.get("q") ?? "",status:q.get("status") ?? "all"};
+        return route.fulfill({json:{mode:"live",status:"current",projection:{
+          ...projection, packages:projection.packages.filter(pkg => selection.status === "all" || pkg.package_posture === selection.status),
+        },page:{selection,next_cursor:null,total:null}}});
+      }
+      state.reads++;
+      return route.fulfill({json:{mode:"live",projection}});
+    }
     if(state.history && path==="/api/delivery/execution/delivery-1/change-control") {
       const at = new Date().toISOString();
       return route.fulfill({json:{mode:"live",status:"current",observedAt:at,error:null,projection:{
@@ -330,7 +347,8 @@ async function openWorkSession(page, feature = false, retained = false, entryIsN
   const workspace=page.getByRole("dialog",{name:"Delivery Workspace",exact:true});
   await workspace.locator('[data-delivery-workspace-section="execution-board"]').click();
   if (history) {
-    await workspace.getByRole("radio", {name:"History",exact:true}).click();
+    await workspace.getByRole("button", {name:"Package status",exact:true}).click();
+    await page.getByRole("option", {name:"Done",exact:true}).click();
     await workspace.getByRole("button", {name:/^Epic 1 Connected Execution Check/}).click();
   }
   await workspace.getByRole("button",{name:"Open Work Board",exact:true}).click();
@@ -344,11 +362,17 @@ async function openWorkSession(page, feature = false, retained = false, entryIsN
 }
 
 test("Prepare Session follows its original result after a lost response and reload", async ({ page }) => {
-  const access = deliverySourceAccess("source-intent:preparation-ready", `sha256:${"a".repeat(64)}`, null, "approved");
+  const access = deliverySourceAccess("source-intent:preparation-ready", `sha256:${"a".repeat(64)}`, null, "approved", { confirmed: true });
   const { state, modal } = await harness(page, {
     entryIsNew: true, sessionId: null, sessionStatus: "decision-required", code: "work-session-start-required",
     prepareOnStart: true,
-    sourceAccess: route => route.fulfill({ json:{ mode:"live",error:null,projection:[access.preparation] } }),
+    sourceAccess: (route, path) => {
+      if (path.startsWith("/api/environment-operations/")) return route.fulfill({ json: access.operation });
+      const verifiesStart = new URL(route.request().url()).searchParams.has("verify_start");
+      const projection = verifiesStart ? { ...access.preparation, start_access: "active" }
+        : path.endsWith("/source-authorizations") ? [access.preparation] : access.preparation;
+      return route.fulfill({ json: { mode: "live", error: null, projection } });
+    },
   });
   await modal.getByRole("button",{ name:"Prepare Session", exact:true }).click();
   await expect(modal.getByRole("heading",{ name:"Checking the original result", exact:true })).toBeVisible();
@@ -472,7 +496,7 @@ test("a closed change group shows the same proof from either covered work item",
   expect(state.writes).toEqual([]);
 });
 
-test("Delivery History opens the work session and review proof for inspection", async ({ page }) => {
+test("The Done filter opens the work session and review proof for inspection", async ({ page }) => {
   const { state, modal } = await harness(page, {
     history: true, feature: true, complete: true, sessionStatus: "closed", sessionId: null, omitSessionCoverage: true,
   });

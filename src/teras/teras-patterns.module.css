@@ -6229,6 +6229,7 @@ button.terasSummaryCard:focus-visible {
 .terasNoteField > label,
 .terasNoteFieldHeading > :first-child,
 .terasReadoutField > span,
+.terasActionField > span,
 .terasSelectField > span,
 .terasTextField > span {
   color: var(--teras-inner-title-muted, rgba(255, 218, 148, 0.62));
@@ -6434,15 +6435,18 @@ button.terasSummaryCard:focus-visible {
   white-space: nowrap;
 }
 
+.terasActionField,
 .terasSelectField {
+  --teras-field-control-min-height: 2.55rem;
   display: grid;
   align-content: start;
   gap: 0.42rem;
   min-width: 0;
 }
 
+.terasActionField > .actionButton,
 .terasSelectField .filterSelectButton {
-  min-height: 2.55rem;
+  min-height: var(--teras-field-control-min-height);
 }
 
 .terasSelectField[data-treatment="highlighted"] .filterSelectButton {

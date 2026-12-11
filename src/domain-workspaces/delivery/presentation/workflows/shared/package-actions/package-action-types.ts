@@ -7,5 +7,6 @@ export type DeliveryPackageActionRoute = "refinement" | "work-design";
 export type DeliveryPackageActionState = {
   deliveryPackage: DeliveryPackageSummary;
   route: DeliveryPackageActionRoute;
+  readOnly?: boolean;
   surface: DeliverySurfaceConfig;
 };

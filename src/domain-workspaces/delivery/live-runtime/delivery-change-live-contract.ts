@@ -21,6 +21,7 @@ const operationTypes = [
   "remove_work_item",
   "manage_dependency",
   "apply_pi_plan",
+  "carry_over_pi",
   "manage_blocker",
   "manage_parking",
   "request_repository",
@@ -95,6 +96,26 @@ export function assertDeliveryChangeOperation(
   oneOf(operation.type, operationTypes, "operation type");
   const payload = record(operation.payload, "operation payload");
   switch (operation.type) {
+    case "carry_over_pi": {
+      const validPI = /^PI-\d{4}-\d{2}$/u;
+      if (typeof payload.from_pi !== "string" || !validPI.test(payload.from_pi) ||
+          payload.to_pi !== null && (typeof payload.to_pi !== "string" || !validPI.test(payload.to_pi) || payload.to_pi === payload.from_pi)) {
+        invalid("Choose the original PI and a different saved destination PI.");
+      }
+      nonEmpty(payload.reason, "carryover reason");
+      const decisions = array(payload.decisions, "Carryover decisions");
+      if (!decisions.length || decisions.length > 50) invalid("Review up to 50 decisions for one Epic.");
+      for (const raw of decisions) {
+        const decision = record(raw, "Carryover decision");
+        workItemId(decision.work_item_id, "Carryover work item");
+        oneOf(decision.action, ["carry_forward", "return_to_backlog"], "Carryover action");
+        if (decision.action === "carry_forward") {
+          if (payload.to_pi === null) invalid("Select the destination PI for work to carry forward.");
+          assertDatedPlacement(decision);
+        }
+      }
+      break;
+    }
     case "apply_pi_plan": {
       if (typeof payload.pi !== "string" || !/^PI-\d{4}-\d{2}$/.test(payload.pi)) invalid("A valid PI is required.");
       if (payload.feature_addition !== undefined) {

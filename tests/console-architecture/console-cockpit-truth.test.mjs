@@ -73,9 +73,9 @@ test("commit ratios above 100 percent stay informational in the card, selected c
 
 test("Delivery page context distinguishes retained history from current work", () => {
   const now = new Date().toISOString();
-  const read = projectAgentOwnerSnapshot("delivery", { mode: "live", projection: { projection_state: { status: "fresh" }, packages: [{ backend_status: "done" }, { backend_status: "parked" }, { backend_status: "retired" }, { backend_status: "in-progress" }] } }, now);
+  const read = projectAgentOwnerSnapshot("delivery", { mode: "live", projection: { status: "current", counts: { new: 0, ready: 0, "in-progress": 1, blocked: 0, parked: 1 } } }, now);
   const page = buildAgentWorkspaceContext({ delivery: read }, now, "DELIVERY");
-  assert.equal(page.scope, "page"); assert.match(page.signals[0], /4 retained Delivery initiatives\. 1 current/); assert.doesNotMatch(page.signals[0], /open Delivery|done excluded/);
+  assert.equal(page.scope, "page"); assert.match(page.signals[0], /1 current Delivery package.*1 parked/);
 });
 
 test("Account identity matches enforcing source and clears on conflict, expiry or unsafe permissions", async () => {

@@ -42,6 +42,16 @@ Family Map. Select it to inspect its status and manage PI planning, the
 technical plan, package blockers, closeout, and records. Choose **Open Work
 Board** to manage the items inside the package.
 
+Use **Planning Increment** on the Package Board to switch periods. All packages
+for the selected PI appear on one board, and each column's search covers that
+column across the PI. **Work by PI** in the selected package opens another
+period with the same Epic selected. When the previous period has unfinished work, the current
+board shows **Review unfinished work** and its count next to the PI
+selector. Select it to open the previous PI, then choose **Review unfinished
+work** in PI Planning. Pick the items and their destination, review the
+decisions, then record them. Read the recorded outcome before resubmitting
+after an interrupted response.
+
 **Next Action**, below **Work Overview**, points to the next review based on
 the package status and verified work checks. An unchecked item starts with
 **Check Work Requirements** on the Work Board. A checked requirement that
@@ -378,13 +388,10 @@ current owner inventory. This opens the matching package's tree, including
 planning-stage packages which are outside the Execution lanes. Ambiguous or
 unavailable entries show an error.
 
-The global Delivery register includes all current and retained package roots.
-Its routine refresh loads full active and parked execution trees while
-explicitly deferring completed and retired child graphs. Unloaded archived
-counts are unknown, never zero. Current/History navigation, global package
-totals and filters keep their existing meaning.
-History uses the original exact owner stage reads; these do not require
-scanning every archived execution graph before the register can appear.
+The PI Package Board reads a bounded page of original Epic summaries. Each
+summary reflects the selected scope and preserves recorded moves from a
+previous PI. The original Work Board and Work Tree load on selection,
+including for completed and retired packages. Unavailable counts are unknown.
 
 Original Intake evidence loads independently through bounded target pages.
 Verified rows can appear progressively, but global admission totals remain

@@ -17,6 +17,7 @@ import type { DeliveryPackageRegisterPackage } from "./package-register-types.ts
 export function DeliveryPackageRegisterTable({
   rowOffset=0,
   history = false,
+  packageStatuses = false,
   onSelectPackage,
   onViewPackage,
   packages,
@@ -24,6 +25,7 @@ export function DeliveryPackageRegisterTable({
 }: {
   rowOffset?:number;
   history?: boolean;
+  packageStatuses?: boolean;
   onSelectPackage: (deliveryPackage: DeliveryPackageRegisterPackage) => void;
   onViewPackage: (deliveryPackage: DeliveryPackageRegisterPackage) => void;
   packages: DeliveryPackageRegisterPackage[];
@@ -44,7 +46,7 @@ export function DeliveryPackageRegisterTable({
       key: "package",
       render: (deliveryPackage) => (
         <TerasRecordCellText
-          description={deliveryPackage.source_ref}
+          description={deliveryPackage.legacy_epic_id ? `Epic #${deliveryPackage.legacy_epic_id}` : deliveryPackage.source_ref}
           title={deliveryPackage.display_name}
         />
       ),
@@ -65,12 +67,12 @@ export function DeliveryPackageRegisterTable({
       },
     },
     {
-      header: history ? "Current Epic status" : "Status",
+      header: packageStatuses ? "Package status" : history ? "Current Epic status" : "Status",
       intent: "status",
       key: "status",
       render: (deliveryPackage) => (
-        <TerasStatusPill tone={history ? deliveryPackage.tone : deliveryPackageRegisterStatusTone(deliveryPackage)}>
-          {history ? deliveryPackage.package_posture : deliveryPackageRegisterStatusLabel(deliveryPackage)}
+        <TerasStatusPill tone={history || packageStatuses ? deliveryPackage.tone : deliveryPackageRegisterStatusTone(deliveryPackage)}>
+          {history || packageStatuses ? deliveryPackage.package_posture : deliveryPackageRegisterStatusLabel(deliveryPackage)}
         </TerasStatusPill>
       ),
     },
@@ -95,7 +97,7 @@ export function DeliveryPackageRegisterTable({
   return (
     <TerasRecordTable
       ariaLabel="Delivery packages"
-      columns={registerColumns}
+      columns={packageStatuses ? registerColumns.filter(column => column.key !== "evidence") : registerColumns}
       fill
       getRowId={(deliveryPackage) => deliveryPackage.delivery_package_id}
       onSelect={onSelectPackage}

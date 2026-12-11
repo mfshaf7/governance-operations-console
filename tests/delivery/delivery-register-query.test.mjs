@@ -104,3 +104,26 @@ test("Delivery register current/history retain canonical scope and reach late ma
  assert.equal(original.projection.packages[0].backend_status,"done");
  assert.equal(model.packages.length,61);assert.deepEqual(model.board_summary,baseline.board_summary);
 });
+
+test("the unified Delivery register asks the owner for compact summaries with native search and status", async () => {
+  const query = new URLSearchParams({ view: "register", surface: "refinement", scope: "all", q: "Epic #2030", status: "Done" });
+  const fetchImpl = async (url, init) => {
+    const owner = new URL(url).searchParams;
+    assertCanonicalSourceRequest(init);
+    assert.equal(owner.get("view"), "register-summaries");
+    assert.equal(owner.get("q"), "2030");
+    assert.equal(owner.get("status"), "done");
+    return canonicalSourceResponse({
+      schema_version: 1, workflow_id: "delivery-register-summaries", mutation_authority: "none", next_cursor: null,
+      rows: [{id:2030,record_ref:"openproject://work_packages/2030",title:"Retained package",status:"done"}],
+    }, binding);
+  };
+  const result = await readDeliveryRegister(query, undefined, { env, fetchImpl });
+  assert.equal(result.projection.packages[0].delivery_package_id, "delivery-2030");
+  assert.equal(result.projection.packages[0].package_posture, "Done");
+  assert.deepEqual(result.projection.packages[0].available_actions, []);
+  assert.deepEqual(result.projection.selected_packages, []);
+  assert.deepEqual(result.projection.art_tree.roots, []);
+  assert.equal(result.page.next_cursor, null);
+  assert.equal(result.page.total, null);
+});

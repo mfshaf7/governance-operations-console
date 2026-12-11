@@ -50,11 +50,14 @@ export function DeliveryPackageWorkflowRouter({
     return null;
   }
 
+  const readOnly = packageAction.readOnly === true || model.history_scope === "history" ||
+    ["done", "retired", "parked"].includes(packageAction.deliveryPackage.backend_status);
+
   if (packageAction.route === "work-design") {
     return (
       <DeliveryWorkDesignSessionModal
         onCanonicalChanged={async () => { onRefreshRegister(); await onCanonicalChanged?.(); }}
-        readOnly={model.history_scope === "history" || ["done", "retired"].includes(packageAction.deliveryPackage.backend_status)}
+        readOnly={readOnly}
         key={packageAction.deliveryPackage.delivery_package_id}
         onApplied={(record) => {
           setPendingRefinementPackageId(
@@ -75,7 +78,7 @@ export function DeliveryPackageWorkflowRouter({
             return;
           }
 
-          onRefreshRegister();
+          if (!readOnly) onRefreshRegister();
         }}
         workflow={{ ...packageAction, deliveryPackage: [...model.packages].reverse().find(row => row.delivery_package_id === packageAction.deliveryPackage.delivery_package_id) ?? packageAction.deliveryPackage }}
       />
@@ -86,7 +89,7 @@ export function DeliveryPackageWorkflowRouter({
     return (
       <DeliveryRefinementWorkflowModal
         onCanonicalChanged={async () => { onRefreshRegister(); await onCanonicalChanged?.(); }}
-        readOnly={model.history_scope === "history" || ["done", "retired"].includes(packageAction.deliveryPackage.backend_status)}
+        readOnly={readOnly}
         key={packageAction.deliveryPackage.delivery_package_id}
         onClose={onCloseRefinement}
         sourceWorkDesignPackage={sourceWorkDesignPackageForRefinement(

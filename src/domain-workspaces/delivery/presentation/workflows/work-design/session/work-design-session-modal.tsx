@@ -30,6 +30,8 @@ type WorkDesignModalProps = {
 };
 
 export function DeliveryWorkDesignSessionModal(props: WorkDesignModalProps) {
+  if (props.readOnly) return <DeliveryWorkDesignSessionBody {...props} />;
+
   return <SavedWorkBoundary storageKey={`delivery-work-design-session:${props.workflow.deliveryPackage.delivery_package_id}:v2`} onClose={props.onClose} readOnly={props.readOnly}
     normalize={value => normalizeWorkDesignPersistedSession(value, props.workflow.deliveryPackage.delivery_package_id)}>
     <DeliveryWorkDesignSessionBody {...props}/>
@@ -42,10 +44,10 @@ function DeliveryWorkDesignSessionBody(props: WorkDesignModalProps) {
   useEffect(() => {setSavedTree(props.readOnly ? loadWorkDesignSessionDraft(props.workflow.deliveryPackage.delivery_package_id)?.treeDraft?.tree : undefined);},[props.readOnly,props.workflow.deliveryPackage.delivery_package_id]);
   const retained = useMemo(() => {
     if (!props.readOnly) return {tree:undefined,error:null};
-    if (savedTree) return {tree:savedTree,error:null};
+    if (source.mode === "disconnected-preview" && savedTree) return {tree:savedTree,error:null};
     try {return {tree:deliveryHistoryDesignTree(source.projection,props.workflow.deliveryPackage.delivery_package_id) ?? undefined,error:null};}
     catch {return {tree:undefined,error:"The selected package tree could not be verified."};}
-  }, [props.readOnly,props.workflow.deliveryPackage.delivery_package_id,source.projection,savedTree]);
+  }, [props.readOnly,props.workflow.deliveryPackage.delivery_package_id,source.mode,source.projection,savedTree]);
   if (props.readOnly && !retained.tree) return <TerasDialog open title="Design Hub" kicker="Work Design Session" description={props.workflow.deliveryPackage.display_name} contentOverflow="auto" height="content" width="standard" closeLabel="Close Design Hub" onClose={props.onClose} actions={<TerasActionButton onClick={props.onClose}>Back to Register</TerasActionButton>}>
     {retained.error || source.projectionError ? <TerasEmptyState>{retained.error ?? source.projectionError}</TerasEmptyState> : source.loading ? <TerasLoadingState label="Loading saved Work Design…" skeleton="details" /> : <TerasEmptyState>No saved Work Design tree is available for this item.</TerasEmptyState>}
   </TerasDialog>;

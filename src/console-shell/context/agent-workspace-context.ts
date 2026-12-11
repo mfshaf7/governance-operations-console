@@ -9,7 +9,7 @@ export const agentContextSources = {
   registry: "/api/workspace-registry",
   proposals: "/api/proposals",
   prototypes: "/api/prototypes/records",
-  delivery: "/api/delivery/workspace",
+  delivery: "/api/delivery/workspace?view=operating-summary",
   orchestration: "/api/orchestration",
   lifecycle: "/api/lifecycle-transitions",
   platform: "/api/environment-operations",
@@ -71,12 +71,15 @@ export function projectAgentOwnerSnapshot(source: AgentContextSource, value: unk
       detail = `${partial ? "Partial: " : ""}${rows.length} prototypes (${tally(rows, "lifecycle")}); ${rows.slice(0, 2).map(r => label(object(r).name)).join(", ")}`;
       sourceRevision = revision(projection.sourceRevision);
     } else if (source === "delivery") {
-      const projection = object(body.projection); const state = object(projection.projection_state);
-      if (state.status !== "fresh") throw new Error("Delivery not fresh");
-      const rows = list(projection.packages); const active = rows.filter(row => !["done", "retired", "parked"].includes(String(object(row).backend_status)));
-      const deferred = rows.filter(row => object(row).backend_status === "parked").length;
-      detail = `${rows.length} retained Delivery initiatives. ${active.length} current${active.length ? ` (${tally(active, "package_posture")})` : ""}. ${deferred} deferred.`;
-      sourceRevision = revision(state.source_revision);
+      const projection = object(body.projection), counts = object(projection.counts);
+      const values = ["new", "ready", "in-progress", "blocked", "parked"].map(key => counts[key]);
+      if (projection.status !== "current" || !values.every((n): n is number => Number.isSafeInteger(n) && (n as number) >= 0)) {
+        throw new Error("Delivery not current");
+      }
+      const [queued, ready, inProgress, blocked, parked] = values;
+      const total = queued + ready + inProgress + blocked;
+      detail = `${total} current Delivery ${total === 1 ? "package" : "packages"} (${queued} new, ${ready} ready, ${inProgress} in progress, ${blocked} blocked); ${parked} parked. Recorded package statuses.`;
+      sourceRevision = revision(projection.source_revision);
     } else if (source === "orchestration") {
       const rows = list(body.runs); partial=rows.length>=100; detail = `${partial ? "Partial recent window: " : ""}${list(body.definitions).length} definitions; ${rows.length} runs (${tally(rows, "state")})`;
     } else if (source === "lifecycle") {

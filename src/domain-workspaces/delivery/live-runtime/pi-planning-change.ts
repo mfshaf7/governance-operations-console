@@ -70,10 +70,11 @@ export function piPlanningCommandScope(pi: string) {
   return `pi-planning:${pi}`;
 }
 
-export async function applyPIPlanningEpic(epicId: number, request: string, pi: string, onChecking: () => void): Promise<DeliveryChangeResult> {
+export async function applyPIPlanningEpic(epicId: number, request: string, pi: string, onChecking: () => void,
+  scope = piPlanningCommandScope(pi)): Promise<DeliveryChangeResult> {
   const { commandId } = JSON.parse(request) as { commandId: string };
   return submitTrackedDeliveryCommand({
-    scope: piPlanningCommandScope(pi),
+    scope,
     reference: { kind: "change-control", target: `delivery-${epicId}`, commandId },
     send: () => fetch(`${piPlanningChangePath(epicId)}/commands`, {
       method: "POST", body: request, headers: { "Content-Type": "application/json" },

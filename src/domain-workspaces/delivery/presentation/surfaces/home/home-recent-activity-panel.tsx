@@ -1,5 +1,8 @@
 import {
   TerasEmptyState,
+  TerasActionButton,
+  TerasLoadingState,
+  TerasContentTray,
   TerasPanel,
   TerasPanelHeader,
   TerasTimeline,
@@ -14,10 +17,20 @@ import {
 
 export function DeliveryHomeRecentActivityPanel({
   recentActivity,
-  sourceDetail,
+  live,
+  loading,
+  error,
+  partial,
+  onRetry,
+  onOpenIntake,
 }: {
-  sourceDetail?: string;
   recentActivity: DeliveryHomeRecentActivity[];
+  live: boolean;
+  loading: boolean;
+  error: boolean;
+  partial: boolean;
+  onRetry: () => void;
+  onOpenIntake: () => void;
 }) {
   const panelProjection = deliveryHomeRecentActivityPanelProjection(
     recentActivity.length,
@@ -33,12 +46,16 @@ export function DeliveryHomeRecentActivityPanel({
     >
       <TerasPanelHeader
         kicker="Delivery Activity"
-        statusLabel={panelProjection.statusLabel}
+        statusLabel={loading || error ? undefined : panelProjection.statusLabel}
         statusTone={panelProjection.tone}
-        title="Recent activity"
-        description={sourceDetail ?? "Latest recorded events in this Delivery scope."}
+        title={live ? "Intake activity" : "Recent activity"}
+        description={live ? partial ? "Showing verified receipts from the available page of active work." : "Dated intake receipts for current Delivery work." : undefined}
+        actions={live ? <TerasActionButton emphasis="secondary" onClick={onOpenIntake}>Open Intake</TerasActionButton> : undefined}
       />
-      {recentActivity.length > 0 ? (
+      {loading ? <TerasLoadingState fill label="Loading Intake activity…" /> :
+        error ? <TerasContentTray fit="fill" role="alert" title="Intake activity couldn’t load"
+          actions={<TerasActionButton emphasis="secondary" onClick={onRetry}>Retry loading</TerasActionButton>} /> :
+        recentActivity.length > 0 ? (
         <TerasTimeline
           frame="contained"
           ariaLabel="Recent Delivery activity"
@@ -66,7 +83,7 @@ export function DeliveryHomeRecentActivityPanel({
         </TerasTimeline>
       ) : (
         <TerasEmptyState fill>
-          {sourceDetail ?? "No recent Delivery audit events are projected."}
+          {live ? "No dated receipts in this view." : "No recent Delivery events."}
         </TerasEmptyState>
       )}
     </TerasPanel>

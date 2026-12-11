@@ -1,6 +1,7 @@
 "use client";
 
 import type { ButtonHTMLAttributes, CSSProperties, HTMLAttributes, ReactNode } from "react";
+import { useId } from "react";
 
 import styles from "./teras-patterns.module.css";
 import type { TerasTone } from "./teras-types";
@@ -90,6 +91,17 @@ export function TerasActionButton({
       {busy ? <TerasLoadingIndicator /> : null}
       {children}
     </button>
+  );
+}
+
+export function TerasActionField({ label, ...action }: TerasActionButtonProps & { label: string }) {
+  const labelId = useId();
+
+  return (
+    <div className={styles.terasActionField} role="group" aria-labelledby={labelId}>
+      <span id={labelId}>{label}</span>
+      <TerasActionButton {...action} />
+    </div>
   );
 }
 

@@ -1,4 +1,4 @@
-export { TerasActionButton, TerasActionRow } from "./teras-action";
+export { TerasActionButton, TerasActionField, TerasActionRow } from "./teras-action";
 export type {
   TerasActionButtonProps,
   TerasActionEmphasis,

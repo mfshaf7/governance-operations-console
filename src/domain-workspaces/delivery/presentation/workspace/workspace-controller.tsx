@@ -13,6 +13,7 @@ import type { OperationWorkbenchDomainContract } from "../../../../operation-wor
 import { useConsoleRuntimeCapabilities } from "../../../../console-integration/configuration/use-console-runtime-capabilities.ts";
 import { deliveryModelForScope } from "../../live-runtime/delivery-history-projection.ts";
 import { useDeliveryWorkspaceLiveRuntime } from "../../live-runtime/use-delivery-workspace-live-runtime.ts";
+import { projectCanonicalDeliveryWorkspace } from "../../live-runtime/delivery-workspace-live-projection.ts";
 import {
   resolveConsolePrimaryRecordIsolation,
   selectConsoleAuthorityProjection,
@@ -53,7 +54,15 @@ export function DeliveryWorkspaceController({
   onClose: () => void;
 }) {
   const consoleRuntime = useConsoleRuntimeCapabilities();
-  const live = useDeliveryWorkspaceLiveRuntime(consoleRuntime.status === "current" && consoleRuntime.projection?.mode === "live");
+  const entrySurface = entryIntent ? deliverySurfaceIdFromRequiredMove(entryIntent.requiredMoveRef) : null;
+  const [activeWorkspaceSurfaceId, setActiveWorkspaceSurfaceId] =
+    useWorkspaceViewState<DeliveryWorkspaceSurfaceId>("delivery:activeWorkspaceSurfaceId", entrySurface ?? "home");
+  const liveEnabled = consoleRuntime.status === "current" && consoleRuntime.projection?.mode === "live";
+  const independent = ["catalog", "pi-planning", "intake", "execution-board"].includes(activeWorkspaceSurfaceId);
+  const live = useDeliveryWorkspaceLiveRuntime(liveEnabled, !independent);
+  const independentShell = useMemo(() => projectCanonicalDeliveryWorkspace({
+    workflow_id: "delivery-initiatives", project: { identifier: "workspace-delivery-art" }, initiatives: [],
+  }, "operating-overview-unread", new Date().toISOString()), []);
   const primaryRecordIsolation = resolveConsolePrimaryRecordIsolation({
     liveAuthorityAvailable: live.model !== null,
     runtimeMode: consoleRuntime.projection?.mode ?? null,
@@ -67,28 +76,27 @@ export function DeliveryWorkspaceController({
     live: live.model,
   });
 
-  if (!selectedBaseModel) {
+  const baseModel = selectedBaseModel ?? (liveEnabled ? independentShell : null);
+  if (!baseModel) {
     return (
       <DeliveryWorkspaceUnavailable
         contract={contract}
         onClose={onClose}
-        onRetry={async () => {
-          if (consoleRuntime.status === "current" && consoleRuntime.projection?.mode === "live") {
-            await live.refresh();
-          } else {
-            await consoleRuntime.load();
-          }
-        }}
-        loading={consoleRuntime.status === "loading" || (consoleRuntime.projection?.mode === "live" && !live.error)}
+        onRetry={async () => { await consoleRuntime.load(); }}
+        loading={consoleRuntime.status === "loading"}
       />
     );
   }
 
   return (
     <AvailableDeliveryWorkspaceController
-      baseModel={selectedBaseModel}
+      activeWorkspaceSurfaceId={activeWorkspaceSurfaceId}
+      setActiveWorkspaceSurfaceId={setActiveWorkspaceSurfaceId}
+      baseModel={baseModel}
+      currentInventoryAvailable={Boolean(selectedBaseModel)}
+      operatingReadPending={!live.error}
       allowLocalProjection={primaryRecordIsolation.fixtureAllowed}
-      onSourceRefresh={live.refresh}
+      onSourceRefresh={async () => { if (independent) live.invalidate(); else await live.refresh(); }}
       contract={contract}
       entryIntent={entryIntent}
       onClose={onClose}
@@ -97,6 +105,10 @@ export function DeliveryWorkspaceController({
 }
 
 function AvailableDeliveryWorkspaceController({
+  activeWorkspaceSurfaceId,
+  setActiveWorkspaceSurfaceId,
+  currentInventoryAvailable,
+  operatingReadPending,
   allowLocalProjection,
   onSourceRefresh,
   baseModel,
@@ -104,6 +116,10 @@ function AvailableDeliveryWorkspaceController({
   entryIntent,
   onClose,
 }: {
+  activeWorkspaceSurfaceId: DeliveryWorkspaceSurfaceId;
+  setActiveWorkspaceSurfaceId: (surface: DeliveryWorkspaceSurfaceId) => void;
+  currentInventoryAvailable: boolean;
+  operatingReadPending: boolean;
   allowLocalProjection: boolean;
   onSourceRefresh: () => Promise<void>;
   baseModel: DeliveryReadModel;
@@ -118,13 +134,9 @@ function AvailableDeliveryWorkspaceController({
   );
   const [packageRegisterFocus, setPackageRegisterFocus] =
     useState<DeliveryPackageRegisterFocus | null>(null);
-  const [activeWorkspaceSurfaceId, setActiveWorkspaceSurfaceId] =
-    useWorkspaceViewState<DeliveryWorkspaceSurfaceId>('delivery:activeWorkspaceSurfaceId', "home");
   const [workspaceMounted, setWorkspaceMounted] = useState(false);
   const appliedEntryIntentRef = useRef<string | null>(null);
-  const [recordScope,setRecordScope] = useWorkspaceViewState<"current"|"history">('delivery:recordScope', "current");
-  const effectiveRecordScope = activeWorkspaceSurfaceId === "home" || activeWorkspaceSurfaceId === "catalog" || activeWorkspaceSurfaceId === "pi-planning"
-    ? "current" : recordScope;
+  const [executionEntry, setExecutionEntry] = useState<{ id: string; inspectTechnicalPlan: boolean } | null>(null);
   const completeModel = useMemo(
     () =>
       allowLocalProjection ? projectDeliveryEffectiveReadModel({
@@ -133,7 +145,7 @@ function AvailableDeliveryWorkspaceController({
       }) : baseModel,
     [allowLocalProjection, baseModel, localProjection],
   );
-  const model = useMemo(() => allowLocalProjection ? completeModel : deliveryModelForScope(completeModel,effectiveRecordScope),[allowLocalProjection,completeModel,effectiveRecordScope]);
+  const model = useMemo(() => allowLocalProjection ? completeModel : deliveryModelForScope(completeModel, "current"), [allowLocalProjection, completeModel]);
   const executionCount = useMemo(
     () => getExecutionBoardPackages(model).length,
     [model],
@@ -141,6 +153,9 @@ function AvailableDeliveryWorkspaceController({
 
   useEffect(() => {
     setWorkspaceMounted(true);
+    return () => {
+      appliedEntryIntentRef.current = null;
+    };
   }, []);
 
   useEffect(() => {
@@ -159,25 +174,27 @@ function AvailableDeliveryWorkspaceController({
     if (!surfaceId) {
       return;
     }
-
     const relatedPackage = completeModel.packages.find(p => p.delivery_package_id === entryIntent.subjectRef || `delivery-package:${p.legacy_epic_id}` === entryIntent.subjectRef);
-    const resolvedSubjectRef = relatedPackage?.delivery_package_id ?? entryIntent.subjectRef;
-    if (!allowLocalProjection) {
-      const target = relatedPackage;
-      const source = completeModel.intake_sources.find(s => s.accepted_source_id === entryIntent.subjectRef);
-      if (entryIntent.requiredMoveRef === "delivery.intake.history" ||
-        (target && ["done", "retired", "parked"].includes(target.backend_status)) || source?.intake_status === "consumed") {
-        setRecordScope("history");
-      }
-    }
+    const recordedEpic = /^(?:delivery[-:]|delivery-package:|openproject:\/\/work_packages\/)([1-9][0-9]*)$/.exec(entryIntent.subjectRef);
+    const resolvedSubjectRef = relatedPackage?.delivery_package_id ??
+      (recordedEpic ? `delivery-${recordedEpic[1]}` : entryIntent.subjectRef);
     appliedEntryIntentRef.current = entryKey;
     if (surfaceId === "work-design" || surfaceId === "refinement") {
       focusPackageRegister(surfaceId, resolvedSubjectRef);
       return;
     }
 
+    setExecutionEntry(surfaceId === "execution-board" ? {
+      id: resolvedSubjectRef,
+      inspectTechnicalPlan: entryIntent.requiredMoveRef === "delivery.execution-board.inspect-technical-plan",
+    } : null);
     setActiveWorkspaceSurfaceId(surfaceId);
-  }, [entryIntent, allowLocalProjection, completeModel]);
+  }, [entryIntent, completeModel, setActiveWorkspaceSurfaceId]);
+
+  function changeWorkspaceSurface(surface: DeliveryWorkspaceSurfaceId) {
+    setExecutionEntry(null);
+    setActiveWorkspaceSurfaceId(surface);
+  }
 
   function focusPackageRegister(
     surfaceId: Extract<
@@ -209,13 +226,15 @@ function AvailableDeliveryWorkspaceController({
   return (
     <DeliveryWorkspaceModal
       activeSurfaceId={activeWorkspaceSurfaceId}
+      currentInventoryAvailable={currentInventoryAvailable}
+      operatingReadPending={operatingReadPending}
       contract={contract}
       entryIntent={entryIntent}
       executionCount={executionCount}
+      executionEntry={executionEntry}
       onExecutionChanged={onSourceRefresh}
       model={model}
-      onRecordScopeChange={allowLocalProjection ? undefined : setRecordScope}
-      onActiveSurfaceChange={setActiveWorkspaceSurfaceId}
+      onActiveSurfaceChange={changeWorkspaceSurface}
       onClose={onClose}
       onConsumeSource={consumeIntakeSource}
       onRequestPackageRegisterFocus={focusPackageRegister}
@@ -279,6 +298,7 @@ function deliverySurfaceIdFromRequiredMove(
   if (
     surfaceId === "execution-board" ||
     surfaceId === "catalog" ||
+    surfaceId === "pi-planning" ||
     surfaceId === "intake" ||
     surfaceId === "refinement" ||
     surfaceId === "work-design"

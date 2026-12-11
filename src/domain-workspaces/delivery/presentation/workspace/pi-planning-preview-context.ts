@@ -5,6 +5,7 @@ import type { PreviewPIPlan } from "../../local-runtime/projections/pi-planning-
 
 export const PIPlanningPreviewContext = createContext<{
   open: (packageId: string) => void;
+  openPeriod?: (pi: string) => void;
   plans: Record<string, PreviewPIPlan>;
   preview: boolean;
 } | null>(null);

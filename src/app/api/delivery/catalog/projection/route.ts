@@ -2,6 +2,6 @@ import { readCatalogProjectionRoute } from "../../../../../domain-workspaces/del
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
-  return readCatalogProjectionRoute();
+export async function GET(request: Request) {
+  return readCatalogProjectionRoute(request.signal);
 }
