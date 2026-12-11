@@ -9,6 +9,8 @@ export function ControlBoardWorkspaceFrame({
   boardVariant = "light",
   canvasControls,
   header,
+  headerAside,
+  headerPlacement = "workspace",
   hidden = false,
   selected,
   selectedFrame = "panel",
@@ -18,6 +20,8 @@ export function ControlBoardWorkspaceFrame({
   boardVariant?: "dark" | "light";
   canvasControls?: ReactNode;
   header: ReactNode;
+  headerAside?: ReactNode;
+  headerPlacement?: "workspace" | "board";
   hidden?: boolean;
   selected?: ReactNode;
   selectedFrame?: "bare" | "panel";
@@ -33,10 +37,16 @@ export function ControlBoardWorkspaceFrame({
     <div className={styles.controlBoardWorkspaceFrame} hidden={hidden}>
       <TerasPanel
         className={styles.controlBoardControlStrip}
+        data-header-placement={split ? headerPlacement : undefined}
         frame="padded"
         treatment="neutral"
       >
         {header}
+        {headerAside && (
+          <div className={styles.controlBoardHeaderAside} data-control-board-header-aside="true">
+            {headerAside}
+          </div>
+        )}
       </TerasPanel>
 
       <div className={styles.controlBoardWorkspace} data-split={split}>

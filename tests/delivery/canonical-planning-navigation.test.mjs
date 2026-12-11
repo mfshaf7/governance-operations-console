@@ -116,8 +116,11 @@ test("actual UI entry, native editor refresh and evidence handoff are composed t
   const root = new URL("../../src/domain-workspaces/delivery/", import.meta.url);
   const read = (path) => readFileSync(new URL(path, root), "utf8");
   const board = read("presentation/surfaces/execution-board/execution-board-surface.tsx");
-  assert.match(board, /executionInspectionPackage\(parseExecutionWorkItemReference\(artReference\), model\)/);
-  assert.match(board, /navigateBoard\(\{ packageId: item.delivery_package_id, view: "art-tree"/);
+  assert.match(board, /const itemId = parseExecutionWorkItemReference\(artReference\)/);
+  assert.match(board, /fetch\(`\/api\/delivery\/workspace\?view=execution-item&item=\$\{itemId\}`/);
+  assert.match(board, /packageId = body.projection.delivery_id/);
+  assert.match(board, /executionInspectionPackage\(itemId, model\).delivery_package_id/);
+  assert.match(board, /navigateBoard\(\{ packageId, view: "art-tree"/);
   assert.match(board, /getExecutionBoardSelectedPackage\(selectedPackageId, model\)/);
   assert.match(board, /deliveryControlBoardTreeByPackageId\(\{ model, packages: model.packages \}\)/);
   assert.match(board, /const canonicalSnapshot = await deliveryChangeRuntime.refresh\(\)/);

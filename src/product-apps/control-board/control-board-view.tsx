@@ -26,22 +26,25 @@ export function ControlBoardView({
   postureTerms,
   selectedPackageId,
   hiddenEmptyPostures = [],
+  pageSearch = false,
 }: {
   onSelectPackage: (packageId: string) => void;
   packages: ControlBoardPackage[];
   postureTerms: ControlBoardPostureTerms;
   selectedPackageId: string | null;
   hiddenEmptyPostures?: ControlBoardPackage["posture"][];
+  pageSearch?: boolean;
 }) {
   return (
     <ControlBoardStatusBoard
       groups={controlBoardPostureOrder.map(posture => ({
         posture,
         items: packages.filter(item => item.posture === posture),
-      })).filter(group => group.items.length > 0 || !hiddenEmptyPostures.includes(group.posture))}
+      })).filter(group => group.items.length > 0 || !pageSearch && !hiddenEmptyPostures.includes(group.posture))}
       postureTerms={postureTerms}
       emptyMessage="No package currently projects to this posture."
       filterItems={filterControlBoardPackages}
+      showLaneSearch={!pageSearch}
       renderItem={item => (
         <ControlBoardPackageCard
           key={item.packageId}
@@ -60,12 +63,14 @@ export function ControlBoardStatusBoard<Item>({
   emptyMessage,
   filterItems,
   renderItem,
+  showLaneSearch = true,
 }: {
   groups: { posture: ControlBoardPackagePosture; items: Item[] }[];
   postureTerms: ControlBoardPostureTerms;
   emptyMessage: string;
   filterItems: (items: Item[], query: string) => Item[];
   renderItem: (item: Item) => ReactNode;
+  showLaneSearch?: boolean;
 }) {
   const [queries, setQueries] = useState<Partial<Record<ControlBoardPackagePosture, string>>>({});
 
@@ -73,7 +78,7 @@ export function ControlBoardStatusBoard<Item>({
     <ControlBoardLaneRow>
       {groups.map(({ posture, items }) => {
         const query = queries[posture] ?? "";
-        const visible = filterItems(items, query);
+        const visible = showLaneSearch ? filterItems(items, query) : items;
         const { label, description } = postureTerms[posture];
 
         return (
@@ -81,12 +86,12 @@ export function ControlBoardStatusBoard<Item>({
             count={items.length}
             description={description}
             key={posture}
-            search={{
+            search={showLaneSearch ? {
               label: `Search ${label} items`,
               value: query,
               onValueChange: value => setQueries(current => ({ ...current, [posture]: value })),
               resultLabel: query.trim() ? `${visible.length} of ${items.length} shown` : undefined,
-            }}
+            } : undefined}
             title={label}
             tone={controlBoardPostureTone(posture)}
           >

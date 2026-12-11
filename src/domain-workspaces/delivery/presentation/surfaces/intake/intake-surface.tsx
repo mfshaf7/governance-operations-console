@@ -74,8 +74,10 @@ export function DeliveryIntakeSurface({
   const [statusFilter, setStatusFilter] = useWorkspaceViewState<
     DeliveryIntakeSourceStatus | "all"
   >('delivery-intake:statusFilter', "all");
-  const nativeHistory=model.source_truth==="OpenProject-backed OOS"&&model.history_scope==="history";
-  const page=useDeliveryIntakeRegisterPage({query:search,owner:ownerFilter,status:statusFilter},nativeHistory);
+  const nativeHistory = model.source_truth === "OpenProject-backed OOS";
+  const [receiptStatus, setReceiptStatus] = useWorkspaceViewState<"all" | "consumed" | "unverified">("delivery-intake:receiptStatus", "all");
+  const selectedOwner = nativeHistory && receiptStatus === "unverified" ? "all" : ownerFilter;
+  const page = useDeliveryIntakeRegisterPage({ query: search, owner: selectedOwner, status: nativeHistory ? receiptStatus : statusFilter }, nativeHistory);
   const [localPosition,setLocalPosition]=useState({key:"",offset:0});
   const localKey=JSON.stringify([search,ownerFilter,statusFilter,pageSize]);
   if(localPosition.key!==localKey)setLocalPosition({key:localKey,offset:0});
@@ -83,7 +85,7 @@ export function DeliveryIntakeSurface({
   const sources = nativeHistory?page.sources:getDeliveryIntakeSources(model);
   const ownerOptions = [...new Set(["all",ownerFilter,...intakeOwnerFilterOptions([...getDeliveryIntakeSources(model),...sources]),...model.packages.map(row=>row.source_custody?.owner).filter((owner):owner is string=>Boolean(owner))])];
   const normalizedSearch = search.trim().toLowerCase();
-  const filteredSources = sources.filter((source) => {
+  const filteredSources = nativeHistory ? sources : sources.filter((source) => {
     const matchesOwner = ownerFilter === "all" || source.owner === ownerFilter;
     const matchesStatus =
       statusFilter === "all" || source.intake_status === statusFilter;
@@ -109,6 +111,7 @@ export function DeliveryIntakeSurface({
   });
   const visibleSources=nativeHistory?filteredSources:filteredSources.slice(offset,offset+pageSize);
   const evidenceIssues = nativeHistory?page.issues:intakeEvidenceIssuesForView(model, search, ownerFilter, statusFilter);
+  const visibleCount = visibleSources.length + (nativeHistory ? evidenceIssues.length : 0);
   const selectedSource =
     visibleSources.find((source) => source.accepted_source_id === selectedSourceId) ??
     visibleSources[0] ??
@@ -195,6 +198,20 @@ export function DeliveryIntakeSurface({
     setReturnToFocusedSourceAfterConsumedSummary(false);
   }
 
+  const searchControl = {
+    ariaLabel: "Search intake accepted sources",
+    onValueChange: setSearch,
+    placeholder: "Search accepted source or Epic number",
+    value: search,
+  };
+  const ownerControl = {
+    label: "Filter source workspace",
+    onValueChange: setOwnerFilter,
+    options: (nativeHistory && receiptStatus === "unverified" ? ["all"] : ownerOptions)
+      .map(owner => ({ label: owner === "all" ? "All workspaces" : owner, value: owner })),
+    value: selectedOwner,
+  };
+
   return (
     <>
       <DeliveryHistoryDialog deliveryId={nativeHistoryId} onClose={()=>setNativeHistoryId(null)} focus="intake"/>
@@ -204,38 +221,27 @@ export function DeliveryIntakeSurface({
         mode="register-selected"
         register={
           <TerasRegisterPanel
-            description={model.history_scope === "history" ? "Completed handoffs and their original receipts. Intake needs no repeat approval." : "Proposal and Prototype handoffs complete Intake automatically. Their receipts are in History."}
-            filterBar={
-              <TerasFilterBar
-                search={{
-                  ariaLabel: "Search intake accepted sources",
-                  onValueChange: setSearch,
-                  placeholder: "Search accepted source, workspace, evidence...",
-                  value: search,
-                }}
-                filters={[
-                  {
-                    label: "Filter source workspace",
-                    onValueChange: setOwnerFilter,
-                    options: ownerOptions.map((owner) => ({
-                      label: owner === "all" ? "All source workspaces" : owner,
-                      value: owner,
-                    })),
-                    value: ownerFilter,
-                  },
-                  {
-                    label: "Filter intake status",
-                    onValueChange: setStatusFilter,
-                    options: intakeStatusFilterOptions,
-                    value: statusFilter,
-                  },
-                ]}
-              />
-            }
-            footer={<TerasRegisterPagination label="Delivery Intake register" offset={nativeHistory?page.offset:offset} count={visibleSources.length} page={nativeHistory?page.page:Math.floor(offset/pageSize)+1} total={nativeHistory?null:filteredSources.length} pending={nativeHistory&&page.loading} unavailable={nativeHistory&&Boolean(page.error)} hasPrevious={nativeHistory?page.hasPrevious:offset>0} hasNext={nativeHistory?Boolean(page.nextCursor):offset+visibleSources.length<filteredSources.length} onPrevious={nativeHistory?page.previous:()=>setLocalPosition({key:localKey,offset:Math.max(0,offset-pageSize)})} onNext={nativeHistory?page.next:()=>setLocalPosition({key:localKey,offset:offset+visibleSources.length})} onReset={nativeHistory&&page.error?page.first:undefined} nextLabel={nativeHistory&&visibleSources.length===0&&page.nextCursor?"Continue search":undefined}/>}
+            description={nativeHistory ? "Open a recorded Proposal or Prototype handoff to review its original receipt. Pending handoffs stay in the source workspace." : "Proposal and Prototype handoffs complete Intake automatically."}
+            filterBar={nativeHistory ? <TerasFilterBar search={searchControl} filters={[
+              ownerControl,
+              { label: "Filter Intake status", value: receiptStatus,
+                onValueChange: value => {
+                  if (value === "all" || value === "consumed" || value === "unverified") setReceiptStatus(value);
+                },
+                options: [
+                  { label: "All statuses", value: "all" },
+                  { label: "Receipt recorded", value: "consumed" },
+                  { label: "Needs verification", value: "unverified" },
+                ],
+              },
+            ]} />
+              : <TerasFilterBar search={searchControl} filters={[ownerControl, {
+                label: "Filter intake status", onValueChange: setStatusFilter, options: intakeStatusFilterOptions, value: statusFilter,
+              }]} />}
+            footer={<TerasRegisterPagination density="compact" label="Delivery Intake register" offset={nativeHistory?page.offset:offset} count={visibleCount} page={nativeHistory?page.page:Math.floor(offset/pageSize)+1} total={nativeHistory?null:filteredSources.length} pending={nativeHistory&&page.loading} unavailable={nativeHistory&&Boolean(page.error)} hasPrevious={nativeHistory?page.hasPrevious:offset>0} hasNext={nativeHistory?Boolean(page.nextCursor):offset+visibleSources.length<filteredSources.length} onPrevious={nativeHistory?page.previous:()=>setLocalPosition({key:localKey,offset:Math.max(0,offset-pageSize)})} onNext={nativeHistory?page.next:()=>setLocalPosition({key:localKey,offset:offset+visibleSources.length})} onReset={nativeHistory&&page.error?page.first:undefined} nextLabel="Next"/>}
             kicker={surface.title}
             statusLabel={nativeHistory ? page.error ? page.verified ? "Last loaded" : "Intake unavailable"
-              : page.loading && !page.verified ? "Loading Intake history" : `${visibleSources.length} on this page`
+              : page.loading && !page.verified ? "Loading Intake history" : `${visibleCount} on this page`
               : model.history_scope==="history"&&model.evidence_coverage?.intake.complete===false?"Loading original evidence":`${filteredSources.length}/${sources.length} shown`}
             statusTone="warn"
             title="Accepted Source Register"
@@ -265,9 +271,9 @@ export function DeliveryIntakeSurface({
                 sources={visibleSources}
                 rowOffset={nativeHistory?page.offset:offset}
               />
-            ) : (
+            ) : nativeHistory && evidenceIssues.length ? null : (
               <TerasEmptyState fill>
-                {nativeHistory ? page.nextCursor ? "No matches yet. Continue searching older sources." : "No sources match these filters." : model.history_scope === "current" ? "No sources need Intake. Completed handoffs are in History; newly received work continues in Work Design." : model.evidence_coverage?.intake.state === "unavailable" ? "Source history could not be loaded. Try again." : model.evidence_coverage?.intake.complete === false ? "Loading source history…" : "No sources match these filters."}
+                {nativeHistory && page.nextCursor ? "No matching handoffs on this page. Select Next to check the remaining results." : "No sources match these filters."}
               </TerasEmptyState>
             )}
           </TerasRegisterPanel>

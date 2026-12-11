@@ -9,6 +9,7 @@ import { withExecutionTreeDependencies } from "../../../work-model/execution/exe
 import { useProjectContextChoices } from "@/agent-console";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import type { DeliveryArtNode, DeliveryAvailableAction, DeliveryPackageSummary, DeliveryReadModel } from "../../../read-model/index.ts";
 import {
@@ -40,6 +41,8 @@ import {
   ControlBoardView,
   ControlBoardWorkspaceFrame,
   ControlBoardWorkspaceHeader,
+  type ControlBoardPackage,
+  type ControlBoardFamilyGroup,
 } from "@/product-apps/control-board";
 import { ControlBoardCanvasField, ControlBoardCanvasNavigation } from "@/product-apps/control-board/control-board-inspection-layout";
 import {
@@ -152,33 +155,47 @@ function hasBlockedReviewTarget(tree: DeliveryChangeNode, workItemId: number): b
 }
 
 export function DeliveryExecutionBoard({
+  scopedOverview,
+  overviewFallback,
   focusPackageId = null,
   inspectFocusedTechnicalPlan = false,
   model,
   onOpenCatalog,
   onTreeEditStateChange,
   onWorkBoardSummaryChange,
-  showIntro = true,
   onCanonicalChanged,
 }: {
+  scopedOverview?: {
+    title: string;
+    description: string;
+    scopeActions: ReactNode;
+    cards: ControlBoardPackage[];
+    familyGroups: ControlBoardFamilyGroup[];
+    selectedId: string;
+    onSelect: (id: string) => void;
+    selectedSupplement?: ReactNode;
+    selectionFallback?: ReactNode;
+  };
+  overviewFallback?: ReactNode;
   focusPackageId?: string | null;
   inspectFocusedTechnicalPlan?: boolean;
   model: DeliveryReadModel;
   onOpenCatalog?: (target: CatalogDeliveryLinkTarget | null) => void;
   onTreeEditStateChange?: (state: ExecutionTreeEditState) => void;
   onWorkBoardSummaryChange?: (summary: ExecutionWorkBoardSummary | null) => void;
-  showIntro?: boolean;
   onCanonicalChanged?: () => Promise<void>;
 }) {
-  const readOnly = model.history_scope === "history";
   const planningNavigation = usePIPlanningPreview();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [findStructureOpen, setFindStructureOpen] = useState(false);
   const [artReference, setArtReference] = useState("");
   const [findStructureError, setFindStructureError] = useState<string | null>(null);
+  const [findingStructure, setFindingStructure] = useState(false);
   const [overviewView, setOverviewView] = useWorkspaceViewState<"control-board" | "family-map">("delivery-execution:overview", "control-board");
   const [activeView, setActiveView] = useWorkspaceViewState<"work-board" | "art-tree">(`delivery-execution:${model.history_scope}:work-view`, "work-board");
-  const [selectedPackageId, setSelectedPackageId] = useWorkspaceViewState(`delivery-execution:${model.history_scope}:package`, "");
+  const [localPackageId, setLocalPackageId] = useWorkspaceViewState(`delivery-execution:${model.history_scope}:package`, "");
+  const selectedPackageId = scopedOverview?.selectedId ?? localPackageId;
+  const setSelectedPackageId = scopedOverview?.onSelect ?? setLocalPackageId;
   const [packageWorkspaceOpen, setPackageWorkspaceOpen] = useWorkspaceViewState(`delivery-execution:${model.history_scope}:package-open`, false);
   const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
   const [boardScope, setBoardScope] = useState("");
@@ -269,7 +286,10 @@ export function DeliveryExecutionBoard({
     () => deliveryControlBoardTreeByPackageId({ model, packages: model.packages }),
     [model],
   );
-  const selectedPackage = getExecutionBoardSelectedPackage(selectedPackageId, model);
+  const selectedPackage = scopedOverview || model.history_scope === "history"
+    ? model.packages.find(item => item.delivery_package_id === selectedPackageId) ?? null
+    : getExecutionBoardSelectedPackage(selectedPackageId, model);
+  const readOnly = model.history_scope === "history" || selectedPackage?.backend_status === "done" || selectedPackage?.backend_status === "retired";
   useProjectContextChoices(model.source_truth === "OpenProject-backed OOS" && selectedPackage
     ? [{ kind: "delivery", id: selectedPackage.delivery_package_id, title: selectedPackage.display_name }] : []);
   const selectedDetails = selectedPackage
@@ -317,7 +337,7 @@ export function DeliveryExecutionBoard({
   const plannedScope = selectedPackage ? previewPIPlansForEpic(model.preview_pi_plans, selectedPackage.legacy_epic_id) : [];
   const packageWorkItems = useMemo(() => executionPackageWorkItems(selectedTree, selectedPackage), [selectedTree, selectedPackage]);
   const localPlanning = model.source_truth === "mock";
-  const schedulingCatalog = useCatalogLiveRuntime({ enabled: !localPlanning });
+  const schedulingCatalog = useCatalogLiveRuntime({ enabled: !localPlanning && Boolean(selectedPackage) && (!readOnly || packageWorkspaceOpen) });
   const schedulingValues = localPlanning ? model.catalog.values
     : schedulingCatalog.projectionStatus === "current" ? schedulingCatalog.readModel?.values : undefined;
   const calendar = useMemo(() => datedIterationIndex(schedulingValues ?? []), [schedulingValues]);
@@ -398,7 +418,7 @@ export function DeliveryExecutionBoard({
   );
   const submitLiveExecutionAction = useCallback(
     async (submission: ExecutionActionSubmission) => {
-      if (readOnly) throw new Error("Delivery History is read-only.");
+      if (readOnly) throw new Error("Completed and retired packages are read-only.");
       if (deliveryChangeRuntime.mode === "disconnected-preview") return null;
       if (deliveryChangeRuntime.mode !== "live") {
         throw new Error("Canonical Delivery change truth is unavailable.");
@@ -597,47 +617,48 @@ export function DeliveryExecutionBoard({
     deliveryCloseoutRuntime.mode,
     model,
   ]);
-  const ownerHistory=useDeliveryOwnerHistory(model.source_truth === "OpenProject-backed OOS" ? selectedPackage?.delivery_package_id??null : null);
+  const ownerHistory = useDeliveryOwnerHistory(model.source_truth === "OpenProject-backed OOS" &&
+    actionSession.activeAction ? selectedPackage?.delivery_package_id ?? null : null);
   const selectedAuditEvents = selectedPackage && ownerHistory.projection
     ? [...ownerHistory.projection.events,...(ownerHistory.projection.activity?.items??[])].map(event=>({actor:event.actor,category:event.receipt_ref?"receipt" as const:"action" as const,delivery_package_id:selectedPackage.delivery_package_id,
       detail:"detail" in event&&typeof event.detail==="string"?event.detail:event.evidence_refs.join(" · "),event_id:event.event_id,occurred_at:event.occurred_at,receipt_id:event.receipt_ref,title:event.title,tone:event.tone})).sort((a,b)=>Date.parse(b.occurred_at)-Date.parse(a.occurred_at))
     : selectedPackage
     ? getPackageAuditEvents(selectedPackage.delivery_package_id, model)
     : [];
-  const overviewHeaderActions = (
+  const findWorkTreeAction = model.source_truth === "OpenProject-backed OOS" && !overviewFallback ? (
+    <TerasActionButton emphasis="secondary" onClick={() => {
+      setArtReference("");
+      setFindStructureError(null);
+      setFindStructureOpen(true);
+    }}>Find Work Tree</TerasActionButton>
+  ) : null;
+  const overviewViewSwitcher = !overviewFallback ? (
+    <TerasSegmentedControl
+      ariaLabel="Execution Board views"
+      onValueChange={setOverviewView}
+      options={[
+        { label: "Control Board", value: "control-board" },
+        { label: "Family Map", value: "family-map" },
+      ]}
+      value={overviewView}
+    />
+  ) : null;
+  const overviewNavigation = (
     <TerasActionRow spacing="tight">
-      {model.source_truth === "OpenProject-backed OOS" && !readOnly ? (
-        <TerasActionButton emphasis="secondary" onClick={() => {
-          setArtReference("");
-          setFindStructureError(null);
-          setFindStructureOpen(true);
-        }}>Find Work Tree</TerasActionButton>
-      ) : null}
-      <TerasSegmentedControl
-        ariaLabel="Execution Board views"
-        onValueChange={setOverviewView}
-        options={[
-          { label: "Control Board", value: "control-board" },
-          { label: "Family Map", value: "family-map" },
-        ]}
-        value={overviewView}
-      />
+      {findWorkTreeAction}
+      {overviewViewSwitcher}
     </TerasActionRow>
   );
-  const overviewHeader = showIntro ? (
-    <ControlBoardWorkspaceHeader
-      actions={overviewHeaderActions}
+  const overviewHeader = scopedOverview ? <ControlBoardWorkspaceHeader
+      actions={<TerasActionRow spacing="tight">{scopedOverview.scopeActions}</TerasActionRow>}
       kicker={boardLevelLabels.execution}
-      title="Delivery Package Control"
-      description="Select a package to inspect its status and open its workspace."
-    />
-  ) : (
-    <ControlBoardThinHeader
-      actions={overviewHeaderActions}
-      kicker="Board View"
-      description="Switch between package posture and family map."
-    />
-  );
+      title={scopedOverview.title}
+      description={scopedOverview.description}
+    /> : <ControlBoardThinHeader
+      actions={overviewNavigation}
+      kicker={boardLevelLabels.execution}
+      description="Select a package to open its Work Board and Work Tree."
+    />;
   const packageHeader = selectedPackage ? (
     <div ref={boardHeading} tabIndex={-1}>
       <ControlBoardWorkspaceHeader
@@ -823,6 +844,34 @@ export function DeliveryExecutionBoard({
       setActiveView("work-board");
     }
     setSelectedPackageId(nextPackageId);
+  }
+
+  async function findWorkTree() {
+    setFindingStructure(true);
+    setFindStructureError(null);
+    try {
+      const itemId = parseExecutionWorkItemReference(artReference);
+      let packageId: string;
+      if (scopedOverview) {
+        const direct = scopedOverview.cards.find(card => card.packageId === `delivery-${itemId}`);
+        if (direct) packageId = direct.packageId;
+        else {
+          const response = await fetch(`/api/delivery/workspace?view=execution-item&item=${itemId}`, { cache: "no-store" });
+          const body = await response.json();
+          if (!response.ok || body.mode !== "live" || body.status !== "current" ||
+              typeof body.projection?.delivery_id !== "string" || !/^delivery-[1-9]\d*$/u.test(body.projection.delivery_id)) {
+            throw Error("Delivery could not find the original Epic for that work item.");
+          }
+          packageId = body.projection.delivery_id;
+        }
+      } else packageId = executionInspectionPackage(itemId, model).delivery_package_id;
+      navigateBoard({ packageId, view: "art-tree", scope: "", workItemId: null, featureId: null });
+      setFindStructureOpen(false);
+    } catch (error) {
+      setFindStructureError(error instanceof Error ? error.message : "Delivery could not find the work tree for that number.");
+    } finally {
+      setFindingStructure(false);
+    }
   }
 
   function applyBoardLocation(location: BoardLocation) {
@@ -1147,14 +1196,15 @@ export function DeliveryExecutionBoard({
     }
   }
 
-  const overviewContent = overviewView === "control-board" ? (
-    <ControlBoardView packages={boardPackages} postureTerms={deliveryControlBoardPostureTerms}
-      hiddenEmptyPostures={["New"]} selectedPackageId={selectedPackage?.delivery_package_id ?? null} onSelectPackage={handleSelectedPackageChange} />
+  const visibleCards = scopedOverview?.cards ?? boardPackages;
+  const overviewContent = overviewFallback ?? (overviewView === "control-board" ? (
+    <ControlBoardView packages={visibleCards} postureTerms={deliveryControlBoardPostureTerms}
+      selectedPackageId={selectedPackageId || selectedPackage?.delivery_package_id || null} onSelectPackage={handleSelectedPackageChange} />
   ) : (
-    <ControlBoardFamilyMapView familyGroups={deliveryControlBoardFamilyGroups(model, packages)}
-      packages={boardPackages} postureTerms={deliveryControlBoardPostureTerms}
-      selectedPackageId={selectedPackage?.delivery_package_id ?? null} onSelectPackage={handleSelectedPackageChange} />
-  );
+    <ControlBoardFamilyMapView familyGroups={scopedOverview?.familyGroups ?? deliveryControlBoardFamilyGroups(model, packages)}
+      packages={visibleCards} postureTerms={deliveryControlBoardPostureTerms}
+      selectedPackageId={selectedPackageId || selectedPackage?.delivery_package_id || null} onSelectPackage={handleSelectedPackageChange} />
+  ));
 
   const workBoardContent = activeView === "work-board" ? (
     selectedTree ? choosingFeature ? (
@@ -1251,6 +1301,7 @@ export function DeliveryExecutionBoard({
 
   const packagePanel = selectedPackage ? (
       <ExecutionSelectedPackagePanel
+        planningContext={scopedOverview?.selectedSupplement}
         onInspectTechnicalPlan={() => openTechnicalPlan(planRequirement.status !== "unknown" && planRequirement.workItemId
           ? Number(planRequirement.workItemId.slice("work-item-".length))
           : (!selectedChild?.featureProgress ? selectedChild?.node.legacy_work_package_id : null) ?? selectedWorkItemId)}
@@ -1282,7 +1333,7 @@ export function DeliveryExecutionBoard({
         previewPlanRecorded={localPlanning && previewPlacements.size > 0}
         selectedActions={readOnly ? [] : selectedActions}
       />
-    ) : <TerasEmptyState fill>Select a Delivery Package to inspect its work and available actions.</TerasEmptyState>;
+    ) : <TerasEmptyState fill>{readOnly ? "Select a package to inspect its original work." : "Select a Delivery Package to inspect its work and available actions."}</TerasEmptyState>;
   const selectedPackageProjection = selectedPackage
     ? getDeliveryEffectivePackageProjection(selectedPackage)
     : null;
@@ -1359,8 +1410,11 @@ export function DeliveryExecutionBoard({
         canvasControls={boardLevelControl("execution")}
         board={overviewContent}
         header={overviewHeader}
+        headerAside={scopedOverview && overviewViewSwitcher ? overviewNavigation : undefined}
+        headerPlacement={scopedOverview ? "board" : undefined}
         hidden={Boolean(packageWorkspaceOpen && selectedPackage)}
-        selected={packageWorkspaceOpen && selectedPackage ? undefined : packagePanel}
+        selected={packageWorkspaceOpen && selectedPackage ? undefined : scopedOverview?.selectionFallback && !selectedPackage
+          ? scopedOverview.selectionFallback : packagePanel}
         selectedTone={selectedPackageProjection?.tone ?? "info"}
       />
       {packageWorkspaceOpen && selectedPackage && <ControlBoardWorkspaceFrame
@@ -1373,7 +1427,7 @@ export function DeliveryExecutionBoard({
         selectedTone={treeEditActive ? "warn" : inspectedWork?.lane.tone ?? selectedPackageProjection?.tone ?? "info"}
       />}
       <TerasDialog
-        actions={<TerasActionButton type="submit" form="find-execution-art-tree" disabled={!artReference.trim()}>Open Work Tree</TerasActionButton>}
+        actions={<TerasActionButton type="submit" form="find-execution-art-tree" disabled={!artReference.trim() || findingStructure}>Open Work Tree</TerasActionButton>}
         closeLabel="Close work item lookup"
         contentOverflow="auto"
         description="Enter an epic or work item number to open its package tree."
@@ -1386,19 +1440,14 @@ export function DeliveryExecutionBoard({
       >
         <form id="find-execution-art-tree" onSubmit={event => {
           event.preventDefault();
-          try {
-            const item = executionInspectionPackage(parseExecutionWorkItemReference(artReference), model);
-            navigateBoard({ packageId: item.delivery_package_id, view: "art-tree", scope: "", workItemId: null, featureId: null });
-            setFindStructureOpen(false);
-          } catch (error) {
-            setFindStructureError(error instanceof Error ? error.message : "Delivery could not find the work tree for that number.");
-          }
+          void findWorkTree();
         }}>
           <TerasTextField label="Work item number" value={artReference} onValueChange={value => {
             setArtReference(value);
             setFindStructureError(null);
           }} />
           {findStructureError ? <TerasEmptyState>{findStructureError}</TerasEmptyState> : null}
+          {findingStructure ? <TerasLoadingState inline label="Finding the original Epic…" /> : null}
         </form>
       </TerasDialog>
       {!readOnly && selectedPackage && actionSession.activeAction ? (

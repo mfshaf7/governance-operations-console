@@ -14,23 +14,23 @@ import type {
 } from "../../read-model/index.ts";
 
 import {
+  TerasActionButton,
+  TerasContentTray,
   TerasDraftCloseGuardDialog,
-  TerasActionRow,
+  TerasLoadingState,
   TerasModalShell,
   TerasFullscreenSurfaceFrame,
   TerasSurfaceNav,
-  TerasSegmentedControl,
   TerasSurfaceNavButton,
   TerasSurfaceSummaryHeader,
 } from "@/teras";
 import { projectOperationSurfaceStatusItems } from "@/domain-workspaces/operation-projections";
+import type { TerasSurfaceStatusItem } from "@/teras";
 import { DeliveryHomeSurface } from "../surfaces/home/home-surface.tsx";
 import type { DeliveryHomeTarget } from "../surfaces/home/home-view-model.ts";
-import {
-  DeliveryExecutionBoard,
-  type ExecutionTreeEditState,
-} from "../surfaces/execution-board/execution-board-surface.tsx";
+import type { ExecutionTreeEditState } from "../surfaces/execution-board/execution-board-surface.tsx";
 import type { ExecutionWorkBoardSummary } from "../surfaces/execution-board/execution-package-work-board.tsx";
+import { DeliveryExecutionSurface } from "../surfaces/execution-board/execution-surface.tsx";
 import { DeliveryIntakeSurface } from "../surfaces/intake/intake-surface.tsx";
 import { DeliveryCatalogSurface } from "../surfaces/catalog/catalog-surface.tsx";
 import { DeliveryRefinementSurface } from "../surfaces/refinement/refinement-surface.tsx";
@@ -57,16 +57,21 @@ import {
 import { DeliveryPackageWorkflowRouter } from "../package-register/index.ts";
 import { DeliveryPIPlanningSurface } from "../surfaces/pi-planning/pi-planning-surface.tsx";
 import { PIPlanningPreviewContext } from "./pi-planning-preview-context.ts";
+import { useDeliveryIntakeActivity } from "../../live-runtime/use-delivery-intake-activity.ts";
+import { useDeliveryPackageSummary } from "../../live-runtime/use-delivery-package-summary.ts";
+import type { DeliveryWorkspaceSummaryCard } from "./workspace-summary-model.ts";
 
 export function DeliveryWorkspaceModal({
   activeSurfaceId,
+  currentInventoryAvailable = true,
+  operatingReadPending = false,
   contract,
   entryIntent,
   executionCount,
+  executionEntry,
   onExecutionChanged,
   model,
   onActiveSurfaceChange,
-  onRecordScopeChange,
   onClose,
   onConsumeSource,
   onRequestPackageRegisterFocus,
@@ -74,14 +79,16 @@ export function DeliveryWorkspaceModal({
   packageRegisterFocus,
 }: {
   activeSurfaceId: DeliveryWorkspaceSurfaceId;
+  currentInventoryAvailable?: boolean;
+  operatingReadPending?: boolean;
   contract: OperationWorkbenchDomainContract;
   entryIntent: ConsoleSurfaceEntryIntent | null;
   executionCount: number;
+  executionEntry: { id: string; inspectTechnicalPlan: boolean } | null;
   onExecutionChanged?: () => Promise<void>;
   model: DeliveryReadModel;
   onActiveSurfaceChange: (surfaceId: DeliveryWorkspaceSurfaceId) => void;
   onClose: () => void;
-  onRecordScopeChange?: (scope: "current" | "history") => void;
   onConsumeSource: (source: DeliveryIntakeSource) => void;
   onRequestPackageRegisterFocus: (
     surfaceId: Extract<
@@ -101,13 +108,11 @@ export function DeliveryWorkspaceModal({
   const [planningDraftDirty, setPlanningDraftDirty] = useState(false);
   const [planningIncrement, setPlanningIncrement] = useState("");
   const [planningHandoff, setPlanningHandoff] = useState<{ packageId: string; from: "refinement" | "execution-board" } | null>(null);
-  const workspaceSections = model.history_scope !== "history"
-    ? [
-        ...deliveryWorkspaceSurfaces.slice(0, 4),
-        { id: "pi-planning" as const, title: "PI Planning", tone: "info" as const },
-        ...deliveryWorkspaceSurfaces.slice(4),
-      ]
-    : deliveryWorkspaceSurfaces;
+  const workspaceSections = [
+    ...deliveryWorkspaceSurfaces.slice(0, 4),
+    { id: "pi-planning" as const, title: "PI Planning", tone: "info" as const },
+    ...deliveryWorkspaceSurfaces.slice(4),
+  ];
   const [workspacePackageAction, setWorkspacePackageAction] =
     useState<DeliveryPackageActionState | null>(null);
   const [catalogDeliveryLinkTarget, setCatalogDeliveryLinkTarget] =
@@ -118,6 +123,7 @@ export function DeliveryWorkspaceModal({
     token: number;
   } | null>(null);
   const [executionWorkBoardSummary, setExecutionWorkBoardSummary] = useState<ExecutionWorkBoardSummary | null>(null);
+  const [executionPISummary, setExecutionPISummary] = useState<DeliveryWorkspaceSummaryCard[] | null>(null);
   const [executionTreeEditState, setExecutionTreeEditState] =
     useState<ExecutionTreeEditState>({
       active: false,
@@ -132,18 +138,60 @@ export function DeliveryWorkspaceModal({
         surfaceId: DeliveryWorkspaceSurfaceId;
         type: "surface";
       }
-    | { type: "scope"; scope: "current" | "history" }
     | null
   >(null);
   const [workspaceExecutionFocus, setWorkspaceExecutionFocus] = useState<string | null>(null);
   const compactBoardLayout = activeSurfaceId === "execution-board" || activeSurfaceId === "pi-planning";
   const workBoardSummary = activeSurfaceId === "execution-board" ? executionWorkBoardSummary : null;
-  const workspaceSummaryStats = workBoardSummary?.metrics ?? deliveryWorkspaceSummaryStats({
+  const nativeExecution = activeSurfaceId === "execution-board" && !localPlanning;
+  const nativeIntake = activeSurfaceId === "intake" && !localPlanning;
+  const operatingSummary = useDeliveryPackageSummary("operating", !localPlanning);
+  const intakeActivity = useDeliveryIntakeActivity(model, activeSurfaceId === "home" || nativeIntake);
+  const refreshAfterChange = useCallback(async () => {
+    const refreshSummary = operatingSummary.refresh();
+    await Promise.all([onExecutionChanged?.(), refreshSummary, intakeActivity.refresh()]);
+  }, [onExecutionChanged, operatingSummary.refresh, intakeActivity.refresh]);
+  const recordWorkDesignApplied: typeof onWorkDesignApplied = (deliveryPackage, receipt) => {
+    onWorkDesignApplied(deliveryPackage, receipt);
+    void operatingSummary.refresh();
+  };
+  const waitForOperatingRead = !currentInventoryAvailable && !nativeExecution && !nativeIntake &&
+    activeSurfaceId !== "catalog" && activeSurfaceId !== "pi-planning";
+  const workspaceSummaryStats = workBoardSummary?.metrics ?? (nativeExecution ? executionPISummary ?? [
+    { id: "pi-packages", label: "Packages", tone: "info", value: "—" },
+    { id: "pi-active", label: "In Progress", tone: "info", value: "—" },
+    { id: "pi-blocked", label: "Blocked", tone: "warn", value: "—" },
+    { id: "pi-done", label: "Done", tone: "ok", value: "—" },
+  ] : deliveryWorkspaceSummaryStats({
     activeSurfaceId,
     executionCount,
     model: activeSurfaceId === "pi-planning" && planningSource ? planningSource : model,
     planningIncrement,
-  });
+    currentInventoryAvailable,
+    activeCounts: operatingSummary.snapshot?.counts,
+    currentIntakeReceipts: intakeActivity.receivedInCurrentWork,
+    currentIntakeIssues: intakeActivity.unverifiedInCurrentWork,
+  }));
+  const overviewStatus = currentInventoryAvailable ? deliveryWorkspaceComponentStatuses(model) : [];
+  const modelStatuses = projectOperationSurfaceStatusItems(overviewStatus);
+  const statusItems: TerasSurfaceStatusItem[] = (() => {
+    if (localPlanning) return modelStatuses;
+    const ownerStatus = operatingSummary.status;
+    const ownerTone = ownerStatus === "current" ? "ok" : ownerStatus === "loading" ? "muted" : "danger";
+    const ownerLabel = ownerStatus === "current" ? "Online"
+      : ownerStatus === "loading" ? "Checking" : ownerStatus === "denied" ? "Access denied" : "Unavailable";
+    const ownerDetail = "Delivery package counts are checked with the Broker independently of the operating work overview.";
+    const projection = modelStatuses.find(item => item.id === "projection");
+    const ownerFacts = operatingSummary.snapshot ? [{ label: "Last verified", value: operatingSummary.snapshot.observedAt }] : [];
+    return [
+      { id: "backend", label: "Backend", stateLabel: ownerLabel, tone: ownerTone, detail: ownerDetail, facts: ownerFacts },
+      projection ?? { id: "projection", label: "Projection", stateLabel: waitForOperatingRead ? (operatingReadPending ? "Loading" : "Unavailable") : "Separate read",
+        tone: waitForOperatingRead && !operatingReadPending ? "danger" : "muted", detail: "This area has its own data read.", facts: [] },
+      { id: "write-path", label: "Write Path", stateLabel: "Per action", tone: "info",
+        detail: "Each workflow checks its source and permissions before making a change.", facts: [] },
+      { id: "oos", label: "OOS", stateLabel: ownerLabel, tone: ownerTone, detail: ownerDetail, facts: ownerFacts },
+    ];
+  })();
   const workspaceSummaryDescription =
     deliveryWorkspaceSummaryDescription(activeSurfaceId);
   const recordExecutionTreeEditState = useCallback(
@@ -224,7 +272,6 @@ export function DeliveryWorkspaceModal({
       return;
     }
 
-    if(pendingExit.type === "scope") { onRecordScopeChange?.(pendingExit.scope); return; }
     setPlanningHandoff(null);
     onActiveSurfaceChange(pendingExit.surfaceId);
   }
@@ -279,16 +326,22 @@ export function DeliveryWorkspaceModal({
   }
 
   return (
-    <PIPlanningPreviewContext.Provider value={model.history_scope !== "history" ? {
+    <PIPlanningPreviewContext.Provider value={{
       plans: model.preview_pi_plans ?? {},
       preview: localPlanning,
+      openPeriod: pi => {
+        if (dirtyExecutionTreeDraftActive()) return;
+        setPlanningHandoff(null);
+        setPlanningIncrement(pi);
+        onActiveSurfaceChange("pi-planning");
+      },
       open: (packageId) => {
         if (activeSurfaceId !== "refinement" && activeSurfaceId !== "execution-board") return;
         if (dirtyExecutionTreeDraftActive()) return;
         setPlanningHandoff({ packageId, from: activeSurfaceId });
         onActiveSurfaceChange("pi-planning");
       },
-    } : null}>
+    }}>
     <TerasModalShell
       agentHost
       bodyLayout="fill"
@@ -311,28 +364,6 @@ export function DeliveryWorkspaceModal({
             kicker="Workspace Nav"
             title="Delivery Areas"
           >
-            {onRecordScopeChange ? (
-              <TerasActionRow spacing="none">
-                <TerasSegmentedControl
-                  ariaLabel="Delivery record scope"
-                  disabled={activeSurfaceId === "home" || activeSurfaceId === "catalog" || activeSurfaceId === "pi-planning"}
-                  layout="fit"
-                  size="compact"
-                  value={model.history_scope ?? "current"}
-                  options={[
-                    { label: "Current", value: "current" as const },
-                    { label: "History", value: "history" as const },
-                  ]}
-                  onValueChange={(scope) => {
-                    if (planningDraftDirty || dirtyExecutionTreeDraftActive()) {
-                      setPendingWorkspaceExit({ type: "scope", scope });
-                    } else {
-                      onRecordScopeChange(scope);
-                    }
-                  }}
-                />
-              </TerasActionRow>
-            ) : null}
             {workspaceSections.map((surface, index) => {
               const count = deliverySurfaceItemCount({
                 executionCount,
@@ -351,7 +382,8 @@ export function DeliveryWorkspaceModal({
                       ? "Command"
                       : surface.id === "catalog"
                         ? undefined
-                        : String(count)
+                        : surface.id === "intake" && !localPlanning ? undefined
+                          : currentInventoryAvailable ? String(count) : "—"
                   }
                   onClick={() => requestActiveSurfaceChange(surface.id)}
                   title={surface.id === "pi-planning" ? surface.title : workspaceNavTitle(surface.id)}
@@ -365,27 +397,38 @@ export function DeliveryWorkspaceModal({
           <TerasSurfaceSummaryHeader
             ariaLabel="Delivery workspace summary"
             description={workspaceSummaryDescription}
-            metrics={workspaceSummaryStats.map(metric => ({
-              ...metric,
-              value: metric.value === "—" ? <span aria-label="Total not available"
-                title={activeSurfaceId === "pi-planning" ? "Select a PI after planning data has loaded."
-                  : "The full total is not available. Open Intake to browse source history."}>—</span> : metric.value,
-            }))}
-            statuses={projectOperationSurfaceStatusItems(
-              deliveryWorkspaceComponentStatuses(model),
-            )}
-            title={`${model.history_scope ? model.history_scope === "history" ? "History · " : "Current · " : ""}${workBoardSummary?.title ?? deliveryWorkspaceSummaryTitle(activeSurfaceId)}`}
+            metrics={workspaceSummaryStats.map(metric => {
+              const detail = "detail" in metric && typeof metric.detail === "string" ? metric.detail : undefined;
+              const source = metric.id === "parked" || activeSurfaceId === "home" && metric.id === "blocked" ? operatingSummary.snapshot : null;
+              const stale = source?.status === "stale";
+              const title = stale ? `Last verified ${new Date(source.observedAt).toLocaleTimeString()}. ${detail ?? ""}`
+                : detail ?? (metric.value === "—" ? "This count is currently unavailable." : undefined);
+              return {
+                ...metric,
+                tone: stale ? "stale" : metric.tone,
+                value: title ? <span title={title} aria-label={metric.value === "—" ? "Total not available" : undefined}>
+                  {metric.value}{stale ? " · Last checked" : ""}
+                </span> : metric.value,
+              };
+            })}
+            statuses={statusItems}
+            title={workBoardSummary?.title ?? deliveryWorkspaceSummaryTitle(activeSurfaceId)}
           />
         }
       >
-        {activeSurfaceId === "pi-planning" ? <DeliveryPIPlanningSurface
+        {waitForOperatingRead && activeSurfaceId !== "execution-board" ? (
+          operatingReadPending ? <TerasLoadingState fill label="Loading Delivery workspace…" /> :
+            <TerasContentTray fit="fill" role="alert" title="Current Delivery work couldn’t load"
+              description="Retry the current work read or open another Delivery area."
+              actions={<TerasActionButton emphasis="secondary" onClick={() => void refreshAfterChange()}>Retry loading</TerasActionButton>} />
+        ) : activeSurfaceId === "pi-planning" ? <DeliveryPIPlanningSurface
           model={model}
           source={localPlanning ? null : planningSource}
           previousPI={planningIncrement}
           focusPackageId={planningHandoff?.packageId ?? null}
           onDirtyChange={setPlanningDraftDirty}
           onPlanningIncrementChange={setPlanningIncrement}
-          onCanonicalChanged={onExecutionChanged}
+          onCanonicalChanged={refreshAfterChange}
           onModelRead={setPlanningSource}
           returnLabel={planningHandoff ? "Back to " + workspaceNavTitle(planningHandoff.from) : undefined}
           onReturn={planningHandoff ? () => {
@@ -394,8 +437,10 @@ export function DeliveryWorkspaceModal({
             setPlanningHandoff(null);
           } : undefined}
         /> : <DeliveryWorkspaceSurfaceContent
-          onExecutionChanged={onExecutionChanged}
-          key={`${activeSurfaceId}:${model.history_scope??"preview"}`}
+          intakeActivity={intakeActivity}
+          statusItems={statusItems}
+          onExecutionChanged={refreshAfterChange}
+          key={activeSurfaceId}
           activeSurfaceId={activeSurfaceId}
           catalogDeliveryLinkTarget={catalogDeliveryLinkTarget}
           catalogRepositoryFocusId={
@@ -404,12 +449,9 @@ export function DeliveryWorkspaceModal({
               ? entryIntent.subjectRef
               : null
           }
-          inspectTechnicalPlan={entryIntent?.requiredMoveRef === "delivery.execution-board.inspect-technical-plan"}
-          executionFocusPackageId={
-            workspaceExecutionFocus ?? (entryIntent?.requiredMoveRef.startsWith("delivery.execution-board.")
-              ? entryIntent.subjectRef
-              : null)
-          }
+          inspectTechnicalPlan={Boolean(executionEntry?.inspectTechnicalPlan)}
+          executionFocusPackageId={workspaceExecutionFocus ?? executionEntry?.id ?? null}
+          onExecutionPISummaryChange={setExecutionPISummary}
           model={model}
           onActiveSurfaceChange={requestActiveSurfaceChange}
           onClearIntakeFocus={() => setWorkspaceIntakeFocus(null)}
@@ -424,7 +466,7 @@ export function DeliveryWorkspaceModal({
           intakeFocus={workspaceIntakeFocus}
           onOpenPackageAction={openWorkspacePackageAction}
           onRequestPackageRegisterFocus={onRequestPackageRegisterFocus}
-          onWorkDesignApplied={onWorkDesignApplied}
+          onWorkDesignApplied={recordWorkDesignApplied}
           packageRegisterFocus={packageRegisterFocus}
         />}
       </TerasFullscreenSurfaceFrame>
@@ -434,9 +476,7 @@ export function DeliveryWorkspaceModal({
         onCloseWorkDesign={() => setWorkspacePackageAction(null)}
         onOpenRefinementPackage={onRequestPackageRegisterFocus}
         onRefreshRegister={() => undefined}
-        onWorkDesignApplied={(deliveryPackage, record) => {
-          onWorkDesignApplied(deliveryPackage, record);
-        }}
+        onWorkDesignApplied={recordWorkDesignApplied}
         packageAction={workspacePackageAction}
       />
       <TerasDraftCloseGuardDialog
@@ -468,11 +508,14 @@ export function DeliveryWorkspaceModal({
 }
 
 function DeliveryWorkspaceSurfaceContent({
+  intakeActivity,
+  statusItems,
   onExecutionChanged,
   activeSurfaceId,
   catalogDeliveryLinkTarget,
   catalogRepositoryFocusId,
   executionFocusPackageId,
+  onExecutionPISummaryChange,
   inspectTechnicalPlan,
   model,
   onActiveSurfaceChange,
@@ -488,11 +531,14 @@ function DeliveryWorkspaceSurfaceContent({
   onWorkDesignApplied,
   packageRegisterFocus,
 }: {
+  intakeActivity: ReturnType<typeof useDeliveryIntakeActivity>;
+  statusItems: TerasSurfaceStatusItem[];
   onExecutionChanged?: () => Promise<void>;
   activeSurfaceId: DeliveryWorkspaceSurfaceId;
   catalogDeliveryLinkTarget: CatalogDeliveryLinkTarget | null;
   catalogRepositoryFocusId: string | null;
   executionFocusPackageId: string | null;
+  onExecutionPISummaryChange: (cards: DeliveryWorkspaceSummaryCard[] | null) => void;
   inspectTechnicalPlan: boolean;
   model: DeliveryReadModel;
   onActiveSurfaceChange: (surfaceId: DeliveryWorkspaceSurfaceId) => void;
@@ -524,6 +570,8 @@ function DeliveryWorkspaceSurfaceContent({
   if (activeSurfaceId === "home") {
     return (
       <DeliveryHomeSurface
+        activity={intakeActivity}
+        statusItems={statusItems}
         model={model}
         onActiveSurfaceChange={onActiveSurfaceChange}
         onOpenPackageAction={onOpenPackageAction}
@@ -551,15 +599,15 @@ function DeliveryWorkspaceSurfaceContent({
 
   if (activeSurface.id === "execution-board") {
     return (
-      <DeliveryExecutionBoard
+      <DeliveryExecutionSurface
         onCanonicalChanged={onExecutionChanged}
+        onPISummaryChange={onExecutionPISummaryChange}
         focusPackageId={executionFocusPackageId}
         inspectFocusedTechnicalPlan={inspectTechnicalPlan}
         model={model}
         onOpenCatalog={onOpenCatalogForDelivery}
         onTreeEditStateChange={onExecutionTreeEditStateChange}
         onWorkBoardSummaryChange={onExecutionWorkBoardSummaryChange}
-        showIntro={false}
       />
     );
   }

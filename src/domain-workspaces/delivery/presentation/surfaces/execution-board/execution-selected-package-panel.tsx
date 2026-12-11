@@ -8,6 +8,7 @@ import { technicalPlanRequirement as uncheckedTechnicalPlan, type TechnicalPlanR
 import { executionActiveBlockerMetadata, executionSelectedPackageMetadata } from "./execution-board-view-model.ts";
 import { executionPackageNextAction, executionPackageText, executionPackageWorkGroups, executionReadableTime, executionWorkChoices } from "../../../work-model/execution/execution-package-content.ts";
 import { usePIPlanningPreview } from "../../workspace/pi-planning-preview-context.ts";
+import type { ReactNode } from "react";
 
 const packageActionLabels: Partial<Record<DeliveryAvailableAction["action_type"], string>> = {
   block: "Block Package",
@@ -31,7 +32,7 @@ export function ExecutionSelectedPackagePanel({ auditEvents, details, onActionSe
   scheduledWork, scheduledPIs, recordedAssignments, previewPlanRecorded,
   onInspectCloseout, onInspectHistory, readOnly = false, historyDetail,
   historyLoading = false, historyError, actionLoading = false, actionError,
-  onInspectTechnicalPlan, onInspectWaitingItem, onOpenWorkBoard, technicalPlanRequirement: requirementInput,
+  onInspectTechnicalPlan, onInspectWaitingItem, onOpenWorkBoard, technicalPlanRequirement: requirementInput, planningContext,
 }: {
   auditEvents: ReturnType<typeof getPackageAuditEvents>; details: ReturnType<typeof getPackageDetailsById>;
   onActionSelect: (action: DeliveryAvailableAction) => void; packageSummary: DeliveryPackageSummary; packageTree: DeliveryArtNode | null;
@@ -43,6 +44,7 @@ export function ExecutionSelectedPackagePanel({ auditEvents, details, onActionSe
   onInspectCloseout?: () => void; onInspectHistory?: () => void; readOnly?: boolean; historyDetail?: string;
   historyLoading?: boolean; historyError?: string | null; actionLoading?: boolean; actionError?: string | null;
   onInspectTechnicalPlan?: () => void; onInspectWaitingItem: (item: DeliveryArtNode) => void; onOpenWorkBoard: () => void; technicalPlanRequirement?: TechnicalPlanRequirement;
+  planningContext?: ReactNode;
 }) {
   const planning = usePIPlanningPreview();
   const planningSourceId = packageSummary.execution_handoff?.source_package_id ?? packageSummary.delivery_package_id;
@@ -113,9 +115,15 @@ export function ExecutionSelectedPackagePanel({ auditEvents, details, onActionSe
       </ControlBoardInspectorActions>
     </header>
     <TerasContentRegion key={packageSummary.delivery_package_id} data-execution-package-body="true" scroll>
-      <TerasInspectionSection title="Work Overview">
+      {planningContext ? <TerasInspectionSection title="Work by PI">
+        {planningContext}
+        {canOpenPIPlanning ? <TerasActionButton size="table-compact" emphasis="secondary" onClick={() => planning.open(planningSourceId)}>
+          Review PI Planning
+        </TerasActionButton> : null}
+      </TerasInspectionSection> : null}
+      <TerasInspectionSection title={planningContext ? "Overall Work" : "Work Overview"}>
         <TerasFieldStack spacing="compact">
-          <ControlBoardHighlightedMetadata items={[{
+          {planningContext ? null : <ControlBoardHighlightedMetadata items={[{
             ...targetPI,
             ...(scheduledPIs.length > 0 ? { label: "Scheduled in", value: scheduledPIs.join(", ") } : {}),
             ...(canOpenPIPlanning && {
@@ -126,7 +134,7 @@ export function ExecutionSelectedPackagePanel({ auditEvents, details, onActionSe
                 {hasRecordedPlan ? "Review PI plan" : "Open PI Planning"}
               </TerasActionButton>,
             }),
-          }]} />
+          }]} />}
           <TerasMetadataList items={workOverview} />
         </TerasFieldStack>
       </TerasInspectionSection>

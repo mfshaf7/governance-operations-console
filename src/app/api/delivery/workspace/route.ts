@@ -1,6 +1,7 @@
 import {readDeliveryRegister} from "../../../../domain-workspaces/delivery/server/delivery-register-query.ts";
+import { readDeliveryExecutionParent, readDeliveryExecutionPI } from "../../../../domain-workspaces/delivery/server/delivery-execution-pi-query.ts";
 import { NextResponse } from "next/server";
-import { readCanonicalDeliveryInventory } from "../../../../domain-workspaces/delivery/server/delivery-workspace-oos-client.ts";
+import { readCanonicalDeliveryInventory, readCanonicalDeliveryOperatingSummary } from "../../../../domain-workspaces/delivery/server/delivery-workspace-oos-client.ts";
 import { deliveryOosConfigured, DeliveryOosError } from "../../../../domain-workspaces/delivery/server/delivery-oos-client.ts";
 import { readCatalogProjection } from "../../../../domain-workspaces/delivery/server/refinement-catalog-oos-client.ts";
 import { catalogReadModelFromProjection } from "../../../../domain-workspaces/delivery/live-runtime/catalog-live-contract.ts";
@@ -16,6 +17,19 @@ export async function GET(request:Request) {
   try {
     const query=new URL(request.url).searchParams;
     if(query.get("view")==="register")return NextResponse.json(await readDeliveryRegister(query,request.signal),{headers});
+    if (query.get("view") === "execution-pi") {
+      const projection = await readDeliveryExecutionPI(query, request.signal);
+      return NextResponse.json({ mode: "live", status: "current", projection, error: null }, { headers });
+    }
+    if (query.get("view") === "execution-item") {
+      const projection = await readDeliveryExecutionParent(query, request.signal);
+      return NextResponse.json({ mode: "live", status: "current", projection, error: null }, { headers });
+    }
+    const summaryView = query.get("view");
+    if ((summaryView === "operating-summary" || summaryView === "retained-summary") && query.size === 1) {
+      const summaryScope = summaryView === "operating-summary" ? "operating" : "retained";
+      return NextResponse.json({ mode: "live", projection: await readCanonicalDeliveryOperatingSummary({ summaryScope }), error: null }, { headers });
+    }
     if (query.get("view") === "planning") {
       const selectedPI = query.get("pi");
       const focus = query.get("focus");
@@ -37,9 +51,17 @@ export async function GET(request:Request) {
       });
       return NextResponse.json({ mode: "live", projection: { ...inventory, catalog }, error: null }, { headers });
     }
-    return NextResponse.json({ mode: "live", projection: await readCanonicalDeliveryInventory({overview:true}), error: null }, { headers });
+    const owner = ownerQueryFetch(request.signal);
+    const operating = query.get("view") === "operating";
+    if (query.size && (!operating || query.size !== 1)) {
+      return NextResponse.json({ mode: "live", projection: null, error: "Select a valid Delivery workspace view." }, { headers, status: 400 });
+    }
+    return NextResponse.json({ mode: "live", projection: await readCanonicalDeliveryInventory({
+      overview: !operating, operating, fetchImpl: owner.fetchImpl,
+    }), error: null }, { headers });
   } catch (error) {
-    const status=error instanceof DeliveryOosError && [401,403].includes(error.status)?error.status:503;
+    const status=error instanceof DeliveryOosError &&
+      ([401,403].includes(error.status) || error.code === "delivery_execution_pi_invalid") ? error.status : 503;
     return NextResponse.json({ mode: "live", projection: null, error: "Canonical Delivery records are unavailable; fixtures are not a fallback." }, { headers, status });
   }
 }

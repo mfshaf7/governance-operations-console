@@ -21,6 +21,8 @@ import { usePIPlanningPreview } from "../../../workspace/pi-planning-preview-con
 
 type SavedRefinementProps = Parameters<typeof RefinementWorkflowBody>[0];
 export function DeliveryRefinementWorkflowModal(props: SavedRefinementProps) {
+  if (props.readOnly) return <RefinementWorkflowBody {...props} />;
+
   return <SavedWorkBoundary storageKey={`delivery-refinement-session:${props.workflow.deliveryPackage.delivery_package_id}:v1`} onClose={props.onClose} readOnly={props.readOnly}
     normalize={value => normalizeRefinementPersistedSession(value, props.workflow.deliveryPackage.delivery_package_id)}>
     <RefinementWorkflowBody {...props}/>

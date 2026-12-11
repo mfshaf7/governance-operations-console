@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ownerQueryFetch } from "../../../console-integration/server/owner-query-fetch.ts";
 
 import { assertCatalogMutationRequest } from "../live-runtime/catalog-live-contract.ts";
 import { deliveryLiveIdentity } from "../live-runtime/delivery-live-identity.ts";
@@ -81,10 +82,10 @@ export async function readRefinementRunRoute(
   }
 }
 
-export async function readCatalogProjectionRoute() {
+export async function readCatalogProjectionRoute(signal?: AbortSignal) {
   try {
     if (!deliveryOosConfigured()) return previewSnapshot();
-    return currentSnapshot(await readCatalogProjection());
+    return currentSnapshot(await readCatalogProjection({ fetchImpl: ownerQueryFetch(signal).fetchImpl }));
   } catch (error) {
     return deliveryAdapterErrorResponse(error, "catalog_adapter_failed");
   }

@@ -37,6 +37,7 @@ export type ControlBoardPackage = {
   progress: ControlBoardPackageProgress | null;
   sourceRef: string;
   sourceLabel?: string;
+  supplementalStatus?: string;
   tone: TerasTone;
 };
 

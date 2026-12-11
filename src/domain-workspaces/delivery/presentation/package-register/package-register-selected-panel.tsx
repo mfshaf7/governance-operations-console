@@ -17,16 +17,24 @@ export function DeliveryPackageRegisterSelectedPanel({
   action,
   deliveryPackage,
   onOpenAction,
+  inspectOnly = false,
+  outsidePage = false,
+  opening = false,
+  openError,
   surface,
 }: {
   action: DeliveryPackageActionSummary | null;
+  inspectOnly?: boolean;
+  outsidePage?: boolean;
+  opening?: boolean;
+  openError?: string | null;
   deliveryPackage: DeliveryPackageRegisterPackage | null;
   onOpenAction: (deliveryPackage: DeliveryPackageRegisterPackage) => void;
   surface: DeliverySurfaceConfig;
 }) {
   const [contextOpen, setContextOpen] = useState(false);
   const planning = usePIPlanningPreview();
-  const readyToPlan = planning && surface.id === "refinement" && deliveryPackage &&
+  const readyToPlan = planning && !inspectOnly && surface.id === "refinement" && deliveryPackage &&
     refinementPreparationComplete(deliveryPackage);
   const selectedProjection = deliveryPackageRegisterSelectedPanelProjection({
     deliveryPackage,
@@ -36,7 +44,7 @@ export function DeliveryPackageRegisterSelectedPanel({
   const fullDescription = selectedProjection.description;
   const longDescription = fullDescription.length > 280;
   const description = longDescription ? `${fullDescription.slice(0, 277).trimEnd()}…` : fullDescription;
-  const facts = deliveryPackageRegisterSelectedFacts(deliveryPackage).map(fact => {
+  const facts = deliveryPackageRegisterSelectedFacts(deliveryPackage).filter(fact => !inspectOnly || fact.label === "Source").map(fact => {
     if (fact.label === "Source") return { ...fact, label: "Source evidence", value: <TerasTechnicalDetails items={[{ label: "Original reference", value: fact.value }]} /> };
     if (planning && surface.id === "refinement" && fact.label === "Next Surface") return { ...fact, value: "PI Planning after preparation is recorded." };
     return fact;
@@ -55,7 +63,7 @@ export function DeliveryPackageRegisterSelectedPanel({
       }}
       kicker="Selected Package"
       title={selectedProjection.title}
-      description={description}
+      description={outsidePage ? "The selected package is on another page. " + description : description}
       facts={facts}
       action={
         readyToPlan
@@ -75,13 +83,15 @@ export function DeliveryPackageRegisterSelectedPanel({
                   data-delivery-package-id={deliveryPackage.delivery_package_id}
                   data-delivery-package-action={surface.id}
                   onClick={() => onOpenAction(deliveryPackage)}
+                  busy={opening}
+                  disabled={opening}
                   emphasis="primary"
                 >
-                  {action.buttonLabel}
+                  {opening ? "Opening package…" : openError ? "Retry opening" : action.buttonLabel}
                 </TerasActionButton>
               ),
-              description: action.description,
-              kicker: "Required Action",
+              description: openError ?? action.description,
+              kicker: openError ? "Package unavailable" : inspectOnly ? "Package record" : "Required Action",
               title: action.title,
             }
           : null

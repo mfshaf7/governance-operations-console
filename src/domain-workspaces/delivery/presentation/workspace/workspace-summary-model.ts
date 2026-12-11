@@ -20,6 +20,7 @@ export type DeliveryWorkspaceSummaryCard = {
   label: string;
   tone: DeliveryTone;
   value: string;
+  detail?: string;
 };
 
 export type DeliveryWorkspaceSummaryDescription = {
@@ -68,24 +69,38 @@ export function deliveryWorkspaceSummaryStats({
   executionCount,
   model,
   planningIncrement,
+  currentInventoryAvailable = true,
+  activeCounts,
+  currentIntakeReceipts,
+  currentIntakeIssues,
 }: {
   activeSurfaceId: DeliveryWorkspaceSurfaceId;
   executionCount: number;
   model: DeliveryReadModel;
   planningIncrement?: string;
+  currentInventoryAvailable?: boolean;
+  activeCounts?: Record<string, number>;
+  currentIntakeReceipts?: number | null;
+  currentIntakeIssues?: number | null;
 }): DeliveryWorkspaceSummaryCard[] {
+  const live = model.source_truth === "OpenProject-backed OOS";
   if (model.history_scope === "history" && !["catalog", "intake"].includes(activeSurfaceId)) {
     return deliveryOverviewStats(model, executionCount);
   }
   switch (activeSurfaceId) {
     case "intake":
+      if (live) return [
+        { id: "receipts", label: "Current receipts", tone: "info", value: String(currentIntakeReceipts ?? "—"), detail: "Verified handoffs for current and parked packages." },
+        { id: "unverified", label: "Needs verification", tone: currentIntakeIssues ? "warn" : "muted",
+          value: String(currentIntakeIssues ?? "—"), detail: "Handoffs on current and parked packages whose receipt could not be verified." },
+      ];
       return intakeWorkspaceSummaryStats(model);
     case "work-design":
-      return workflowWorkspaceSummaryStats("work_design", model);
+      return liveStageSummary(workflowWorkspaceSummaryStats("work_design", model), live, currentInventoryAvailable);
     case "refinement":
-      return refinementWorkspaceSummaryStats(model);
+      return liveStageSummary(refinementWorkspaceSummaryStats(model), live, currentInventoryAvailable);
     case "execution-board":
-      return executionWorkspaceSummaryStats(model);
+      return liveStageSummary(executionWorkspaceSummaryStats(model), live, currentInventoryAvailable);
     case "catalog":
       return catalogWorkspaceSummaryStats();
     case "pi-planning": {
@@ -114,8 +129,30 @@ export function deliveryWorkspaceSummaryStats({
     }
     case "home":
     default:
-      return deliveryOverviewStats(model, executionCount);
+      return deliveryOverviewStats(model, executionCount).map(metric => {
+        if (!live) return metric;
+        if (metric.id === "intake") return {
+          ...metric, label: "Intake receipts", value: String(currentIntakeReceipts ?? "—"),
+          detail: "Verified handoffs for current and parked packages.",
+        };
+        if (metric.id === "blocked") return {
+          ...metric, value: String(activeCounts?.blocked ?? "—"),
+          detail: "Packages with Blocked recorded on the Epic. Work-item blockers appear in the attention queue.",
+        };
+        return currentInventoryAvailable ? metric : { ...metric, value: "—" };
+      });
   }
+}
+
+function liveStageSummary(metrics: DeliveryWorkspaceSummaryCard[], live: boolean, available: boolean) {
+  if (!live) return metrics;
+  return metrics.map(metric => {
+    if (["done", "linked", "retired"].includes(metric.id)) return {
+      ...metric, value: "—", tone: "muted" as const,
+      detail: "The owner has no verified total for this workflow. Open a package to check its original record.",
+    };
+    return available ? metric : { ...metric, value: "—" };
+  });
 }
 
 function intakeWorkspaceSummaryStats(

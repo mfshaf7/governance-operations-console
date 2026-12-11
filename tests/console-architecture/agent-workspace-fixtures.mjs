@@ -5,7 +5,7 @@ export const bodies = {
  registry: { workflow_id: "workspace-inventory-registry", authority_revision: sha, records: [{ posture: "active" }] },
  proposals: { mode: "live", records: [{ projection: { status: "captured", projection_state: "current", body: "PRIVATE BODY MUST NOT ENTER MODEL" } }] },
  prototypes: { mode: "live", projection: { sourceRevision: "sha256:" + "b".repeat(64), readModel: { records: [{ name: "Example prototype", lifecycle: "exploring", sourcePath: "PRIVATE SOURCE PATH" }] } } },
- delivery: { mode: "live", projection: { projection_state: { status: "fresh", source_revision: "sha256:" + "b".repeat(64) }, packages: [{ backend_status: "in-progress" }] } },
+ delivery: { mode: "live", projection: { status: "current", source_revision: "sha256:" + "b".repeat(64), counts: { new: 0, ready: 0, "in-progress": 1, blocked: 0, parked: 0 } } },
  orchestration: { mode: "live", definitions: [{}], runs: [] },
  lifecycle: { mode: "live", transitions: [], truncated: false },
  platform: { mode: "live", catalog: { freshness: "current", source_version: sha, subjects: [{}] }, operations: [{ state: "succeeded" }] },

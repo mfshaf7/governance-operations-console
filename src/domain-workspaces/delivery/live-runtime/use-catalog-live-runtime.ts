@@ -31,27 +31,40 @@ export function useCatalogLiveRuntime({ enabled = true } = {}) {
   const [recoveryRequired, setRecoveryRequired] = useState(false);
   const pendingCommands = useRef(new Map<string, { catalogItemId: string; command: CatalogMutationCommand & { acceptanceId: string; acceptedAt: string } }>());
   const pendingRefresh = useRef<Promise<CatalogProjectionSnapshot> | null>(null);
+  const refreshRequest = useRef<AbortController | null>(null);
 
   const refresh = useCallback(async () => {
     if (pendingRefresh.current) return pendingRefresh.current;
-    const operation = fetch("/api/delivery/catalog/projection", { cache: "no-store" })
+    const controller = new AbortController();
+    refreshRequest.current = controller;
+    const operation = fetch("/api/delivery/catalog/projection", {
+      cache: "no-store",
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(80_000)]),
+    })
       .then(async (response) => {
         const body: unknown = await response.json().catch(() => null);
+        controller.signal.throwIfAborted();
+        if (response.status === 401 || response.status === 403) snapshotRef.current = null;
         if (!response.ok) throw catalogClientError(body);
         return assertCatalogProjectionSnapshot(body);
       })
       .then((next) => {
+        controller.signal.throwIfAborted();
         snapshotRef.current = next;
         setSnapshot(next);
         return next;
       })
       .catch(error => {
+        if (controller.signal.aborted) throw error;
         const next: CatalogProjectionSnapshot = { mode: "live", status: "offline", observedAt: new Date().toISOString(),
           projection: snapshotRef.current?.projection ?? null, error: error instanceof Error ? error.message : "Catalog values could not be loaded." };
         snapshotRef.current = next; setSnapshot(next); throw error;
       })
       .finally(() => {
-        pendingRefresh.current = null;
+        if (refreshRequest.current === controller) {
+          pendingRefresh.current = null;
+          refreshRequest.current = null;
+        }
       });
     pendingRefresh.current = operation;
     return operation;
@@ -59,17 +72,13 @@ export function useCatalogLiveRuntime({ enabled = true } = {}) {
 
   useEffect(() => {
     if (!enabled) return;
-    void refresh().catch((error) => {
-      const next: CatalogProjectionSnapshot = {
-        error: error instanceof Error ? error.message : "Catalog projection failed.",
-        mode: "live",
-        observedAt: new Date().toISOString(),
-        projection: null,
-        status: "offline",
-      };
-      snapshotRef.current = next;
-      setSnapshot(next);
-    });
+    const initial = setTimeout(() => void refresh().catch(() => undefined), 0);
+    return () => {
+      clearTimeout(initial);
+      refreshRequest.current?.abort();
+      refreshRequest.current = null;
+      pendingRefresh.current = null;
+    };
   }, [enabled, refresh]);
 
   const mutate = useCallback(

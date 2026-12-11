@@ -43,6 +43,7 @@ export function ControlBoardPackageCard({
           <TerasStatusPill tone="muted">
             {packageSummary.openChildCount === null ? "Child counts not loaded" : `${packageSummary.openChildCount} open`}
           </TerasStatusPill>
+          {packageSummary.supplementalStatus ? <TerasStatusPill tone="info">{packageSummary.supplementalStatus}</TerasStatusPill> : null}
         </>
       }
       selected={selected}

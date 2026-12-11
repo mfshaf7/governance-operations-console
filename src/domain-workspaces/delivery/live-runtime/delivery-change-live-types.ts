@@ -45,6 +45,18 @@ export type PIPlanFeatureAddition = {
 export type DatedPIPlacement = { iteration: string; start_date: string; end_date: string };
 
 export type DeliveryChangeOperation =
+  | {
+      type: "carry_over_pi";
+      payload: {
+        from_pi: string;
+        to_pi: string | null;
+        reason: string;
+        decisions: ({ work_item_id: string } & (
+          | ({ action: "carry_forward" } & DatedPIPlacement)
+          | { action: "return_to_backlog" }
+        ))[];
+      };
+    }
   | { type: "apply_pi_plan"; payload: { pi: string; feature_addition: PIPlanFeatureAddition } }
   | {
       type: "apply_pi_plan";

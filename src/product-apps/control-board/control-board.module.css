@@ -1,6 +1,7 @@
 .controlBoardWorkspaceFrame {
   --control-board-inspector-width: 390px;
   --control-board-columns: minmax(0, 1fr) minmax(340px, var(--control-board-inspector-width));
+  --control-board-column-gap: 0.82rem;
   display: grid;
   height: 100%;
   min-width: 0;
@@ -19,13 +20,36 @@
   padding: 0.82rem 0.95rem;
 }
 
+.controlBoardControlStrip[data-header-placement="board"] {
+  display: grid;
+  grid-template-columns: var(--control-board-columns);
+  column-gap: var(--control-board-column-gap);
+}
+
+.controlBoardHeaderAside {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  align-self: stretch;
+  padding-inline-start: var(--control-board-column-gap);
+}
+
+.controlBoardControlStrip[data-header-placement="board"] > .controlBoardHeaderAside::before {
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block: 0;
+  border-inline-start: 1px solid var(--line);
+  content: "";
+}
+
 .controlBoardWorkspace {
   display: grid;
   height: 100%;
   min-width: 0;
   min-height: 0;
   grid-template-columns: var(--control-board-columns);
-  gap: 0.82rem;
+  gap: var(--control-board-column-gap);
   align-items: stretch;
   overflow: hidden;
 }
@@ -504,6 +528,10 @@
 @media (max-width: 760px), (max-width: 1180px) and (max-height: 620px) {
   .controlBoardWorkspaceFrame {
     --control-board-columns: minmax(0, 1fr);
+  }
+
+  .controlBoardControlStrip[data-header-placement="board"] > .controlBoardHeaderAside::before {
+    content: none;
   }
 
   .controlBoardWorkspace {

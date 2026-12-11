@@ -22,6 +22,7 @@ import { activeIterationsForPi, planningWindowForTargetPi, targetPiCatalogId } f
 import { calendarDateNumber, calendarDateRange, currentPlanningIncrement, datedIterationIndex,
   recordedPlanningIteration } from "../../../work-model/catalog/planning-calendar.ts";
 import { PIPlanningFeatureDialog } from "./pi-planning-feature-dialog.tsx";
+import { PIPlanningCarryoverDialog } from "./pi-planning-carryover-dialog.tsx";
 import { PIPlanningCalendarDialog } from "./pi-planning-calendar-dialog.tsx";
 import { DeliveryPlanningCalendar } from "../../shared/delivery-planning-calendar.tsx";
 import { ControlBoardWorkspaceFrame, ControlBoardWorkspaceHeader } from "@/product-apps/control-board";
@@ -110,8 +111,12 @@ export function DeliveryPIPlanningSurface(props: PIPlanningSurfaceProps) {
   }, [refresh]);
 
   useEffect(() => {
-    if (!local) void refresh().catch(() => undefined);
-    return () => activeRead.current?.abort();
+    if (local) return;
+    const initial = setTimeout(() => void refresh().catch(() => undefined), 0);
+    return () => {
+      clearTimeout(initial);
+      activeRead.current?.abort();
+    };
   }, [local, refresh]);
 
   if (!local && !source) {
@@ -166,6 +171,7 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
   const [draft, setDraft] = useState<PreviewPIPlan | null>(null);
   const [review, setReview] = useState(false);
   const [addingFeature, setAddingFeature] = useState(false);
+  const [carryoverOpen, setCarryoverOpen] = useState(false);
   const [calendarDialog, setCalendarDialog] = useState<"setup" | "view" | null>(null);
   const [liveReview, setLiveReview] = useState<ReviewedPIEpic[] | null>(null);
   const [reviewError, setReviewError] = useState("");
@@ -638,6 +644,13 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
   }
 
   const reviewLocked = recording || checkingResult || Boolean(liveProgress.current);
+  const parentsWithOpenWork = new Set(nodes.filter(item => item.parentId && !inactive.has(item.status)).map(item => item.parentId));
+  const carryoverWork = nodes.flatMap(item => !local && item.number && item.currentPI === pi &&
+    (item.type === "Feature" || iterationBoardTypes.has(item.type)) && !inactive.has(item.status) &&
+    (!focusedEpicId || String(item.epicId) === focusedEpicId) ? [{
+      id: item.number, epicId: item.epicId, type: item.type, title: item.title, status: item.status,
+      hasOpenChildren: parentsWithOpenWork.has(item.id),
+    }] : []);
 
   const backView = focusedFeature ? "features" : view !== "overview" && focusedEpic ? "overview" : undefined;
   const canvasControls = backView ? <ControlBoardCanvasNavigation label="PI Planning navigation"
@@ -680,6 +693,10 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
         </TerasActionButton>}
         {canAddFeature && <TerasActionButton size="table-compact" emphasis="primary"
           disabled={draftDirty || checkingResult || Boolean(sourceError) || refreshing} onClick={() => setAddingFeature(true)}>Add Feature</TerasActionButton>}
+        {view === "overview" && carryoverWork.length > 0 && datedPI && calendarDateNumber(piWindow.endDate) < Date.now() - 86_400_000
+          ? <TerasActionButton size="table-compact" emphasis="primary"
+            disabled={draftDirty || checkingResult || Boolean(sourceError) || refreshing}
+            onClick={() => setCarryoverOpen(true)}>Review unfinished work</TerasActionButton> : null}
         {view !== "overview" && <TerasActionButton size="table-compact" emphasis="secondary"
           onClick={() => setCalendarDialog("view")}>View calendar</TerasActionButton>}
         <TerasSegmentedControl ariaLabel="Planning view" value={view}
@@ -913,6 +930,9 @@ function PIPlanningBoardSurface({ model, focusPackageId, previousPI, onReturn, r
         </TerasInspectionSection>;
       }}
       header={header} />}
+    {carryoverOpen && <PIPlanningCarryoverDialog pi={pi} values={model.catalog.values} work={carryoverWork}
+      onClose={() => setCarryoverOpen(false)}
+      onChanged={async () => { readPI?.(pi, true); await onCanonicalChanged?.(); }} />}
     {objectivesRow && <TerasDialog open kicker="PI Planning"
       title="PI objectives"
       description={`Epic #${objectivesRow.epic.legacy_epic_id} · ${objectivesRow.epic.display_name} · ${pi}`}

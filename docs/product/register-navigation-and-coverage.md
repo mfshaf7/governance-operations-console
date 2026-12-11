@@ -38,21 +38,41 @@ cancelled when selection changes.
   visible run page.
 - Managed Products reads a WGCF product page with its current original readiness
   evidence. Product inspection can read an exact original outside the page.
-- Delivery Work Design and Refinement search canonical source status. Saved-work
-  progress remains visible separately and does not become a global source filter.
-  Current scope excludes completed, retired and parked packages; History retains
-  them. The global Execution Board and dependency model remain separate reads.
-  Evidence cells show a short preview; full evidence text remains available in
-  the hover title and existing selected-package inspection.
-  Each status and Family Map column has an independent compact search. Searching
-  retains its total badge and normal card height; crowded columns scroll.
-  Execution cards and the selected-package heading show the known ART type and
-  number, such as **Epic 39**. Full source references remain available in hover
-  titles and inspection; column search matches either identity.
-- Delivery Home and Catalog always show the current projection. Their compact
-  scope switcher stays right-aligned above the section navigation, shows Current
-  and is disabled. Returning to the work sections restores the last selected work scope.
-- Delivery Intake History reads bounded native admission evidence directly.
+- Delivery Work Design and Refinement each use one package register. **Work in
+  this stage** uses the canonical operational overview, including Refinement
+  work on a package with other items already in execution. **All packages** and
+  specific lifecycle statuses read compact owner pages. The status filter and
+  search apply to the owner collection, before paging. Opening a package
+  checks its exact identity and stage state. Work outside the stage and
+  completed, retired or parked work opens read-only. The native workflow
+  continues to supply its own evidence. A package status does not prove that
+  a stage was performed. The workspace's operating read includes current and
+  parked work. Execution has one Package Board with a Planning Increment
+  selector and all status columns. The board opens on the current saved
+  calendar period when it can identify one. Choose Unscheduled for work
+  without an assignment. A package can appear under the same Epic in more
+  than one PI, with its progress and recorded moves shown in each period.
+  The original Work Board opens on selection and checks dependencies across
+  PI boundaries. Completed and retired originals open read-only.
+  Status and Family Map columns have independent search and scroll
+  within the board. Cards show the ART type and number, such as **Epic 39**.
+  Search also accepts the full source reference.
+- Intake opens directly on its native recorded handoff register. Pending
+  handoffs are handled in Proposal or Prototype until the owner record exists.
+  The register can filter recorded receipts and items whose receipt needs
+  verification. Receipt issues have the original target reference and a
+  link to its history. The current Intake summary counts require complete
+  coverage of the bounded current-package read.
+  Home reads a bounded page of Intake activity independently. PI Planning
+  and Catalog can open and retry against their own owners while the Delivery
+  overview is absent.
+- Delivery summary cards retain their positions during loading and failure.
+  Operating package counts have their own read. Execution shows the
+  selected PI's total and labels any status counts limited to the visible
+  page. The original Work Tree loads when selected.
+  Unavailable workflow totals use **—**. A zero requires verified owner
+  coverage for that metric.
+- The Intake register reads bounded native admission evidence directly.
   Evidence issues remain visible in a compact notice with inspectable details.
   Unknown global totals use **—** in the existing summary cards; they are not
   inferred from the current page. Package History
@@ -132,6 +152,9 @@ boundary; the size is an upper bound and is never evidence of collection complet
 
 Primary Console activity retains its distinct purpose and controls. Choice
 fields and individual-record event trails do not acquire register pagination.
+The Execution Package Board shows one complete planning scope. It gathers the
+selected PI's package summaries from bounded owner reads, then uses the full
+set for its columns, searches, counts and Family Map.
 
 
 Compact register panels retain their existing minimum body height when paging
