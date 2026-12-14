@@ -23,6 +23,23 @@ export type PrototypeWorkspaceLiveProjection = {
   nativeLifecycleOutcomes: NativeLifecycleOutcome[];
 };
 
+// The primary shell also composes lifecycle confirmations. Preserve those
+// and coverage while leaving documents and workflow receipts in the workspace.
+export function prototypeAttentionView(source: PrototypeWorkspaceLiveProjection & { ownerPage?: unknown; coverage?: unknown }) {
+  const records = source.readModel.records.map(record => ({
+    id: record.id, name: record.name, lifecycle: record.lifecycle, owner: record.owner,
+    sourceRef: record.sourceRef, currentMove: record.currentMove,
+    projectionFreshness: record.projectionFreshness, projectionVersion: record.projectionVersion,
+    openIssues: record.openIssues.map(({ status, owner, requiredFix }) => ({ status, owner, requiredFix })),
+    landing: { state: record.landing.state },
+    baseline: { state: record.baseline.state, evidenceRefs: record.baseline.evidenceRefs },
+    movementRequest: { state: record.movementRequest.state, requestReason: record.movementRequest.requestReason },
+    evidence: record.evidence.map(({ id }) => ({ id })),
+  }));
+  return { sourceRevision: source.sourceRevision, readModel: { records },
+    nativeLifecycleOutcomes: source.nativeLifecycleOutcomes, ownerPage: source.ownerPage, coverage: source.coverage };
+}
+
 // Builds UI records only from canonical owner facts and durable OOS progress.
 // Empty setup values are visibly unaccepted Landing defaults, not source proof.
 export function projectCanonicalPrototypeWorkspace(value: unknown, observedAt: string, sourceRevision?: string): PrototypeWorkspaceLiveProjection {

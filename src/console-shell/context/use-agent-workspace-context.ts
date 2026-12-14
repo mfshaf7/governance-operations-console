@@ -26,7 +26,24 @@ export function useAgentWorkspaceContext(
       lastRefresh = Date.now();
       refreshing = true;
       const deadline = AbortSignal.any([lifetime.signal, AbortSignal.timeout(80_000)]);
-      await Promise.all(Object.entries(agentContextSources).map(async ([key, path]) => {
+      // Only the primary Console needs actionable records. Never include these
+      // in agent snapshots, even when the independent count summary fails.
+      async function readDeliveryAttention() {
+        let payload: unknown = null;
+        try {
+          const response = await fetch("/api/delivery/workspace?view=attention", { cache: "no-store", signal: deadline });
+          if (response.ok) payload = await response.json();
+        } catch {
+          // Replace any prior routes when the operating read fails.
+        }
+        if (stopped) return;
+        const capturedAt = new Date().toISOString();
+        setOwnerReads(current => ({ ...current, delivery: {
+          state: payload ? "current" : "unavailable", payload, capturedAt,
+        } }));
+        setNow(capturedAt);
+      }
+      const agentReads = Object.entries(agentContextSources).map(async ([key, path]) => {
         if (key === "lifecycle" || key === "proposals") return;
         const source = key as AgentContextSource;
         try {
@@ -68,11 +85,18 @@ export function useAgentWorkspaceContext(
           const payload: unknown = await response.json();
           const capturedAt = new Date().toISOString();
           const snapshot = projectAgentOwnerSnapshot(source, payload, capturedAt);
-          if (!stopped) { setSnapshots(current => ({ ...current, [source]: snapshot })); setOwnerReads(current => ({ ...current, [source]: { state: snapshot.state, payload, capturedAt } })); setNow(capturedAt); }
+          if (stopped) return;
+          setSnapshots(current => ({ ...current, [source]: snapshot }));
+          if (source !== "delivery") setOwnerReads(current => ({ ...current, [source]: { state: snapshot.state, payload, capturedAt } }));
+          setNow(capturedAt);
         } catch {
-          if (!stopped) { setSnapshots(current => ({ ...current, [source]: { state: "unavailable", detail: "Owner read unavailable", revision: null, capturedAt: new Date().toISOString() } })); setOwnerReads(current => ({ ...current, [key]: { state: "unavailable", payload: null, capturedAt: new Date().toISOString() } })); }
+          if (stopped) return;
+          const capturedAt = new Date().toISOString();
+          setSnapshots(current => ({ ...current, [source]: { state: "unavailable", detail: "Owner read unavailable", revision: null, capturedAt } }));
+          if (source !== "delivery") setOwnerReads(current => ({ ...current, [source]: { state: "unavailable", payload: null, capturedAt } }));
         }
-      }));
+      });
+      await Promise.all([...agentReads, readDeliveryAttention()]);
       refreshing = false;
       if (!stopped) setNow(new Date().toISOString());
     }

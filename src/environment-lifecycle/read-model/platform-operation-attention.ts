@@ -19,6 +19,22 @@ export function platformOperationCollectionComplete(operations: readonly unknown
   return operations.length < platformOperationHistoryWindow;
 }
 
+// Resolve matching receipts across the entire validated owner window before
+// dropping history. Its original size still determines coverage and AI counts.
+export function platformAttentionView<T extends { operations: readonly PlatformOperationRecord[] }>(source: T) {
+  return { ...source, operationCount: source.operations.length,
+    operationStates: source.operations.map(operation => operation.state),
+    operations: platformOperationsNeedingRecovery(source.operations) };
+}
+
+export function platformAttentionCount(operations: readonly unknown[], count: unknown) {
+  if (count === undefined) return operations.length;
+  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < operations.length || count > platformOperationHistoryWindow) {
+    throw Error("Invalid Platform operation coverage.");
+  }
+  return count;
+}
+
 const diagnosticActions = new Set(["dev-integration.status", "dev-integration.access"]);
 
 function canonical(value: unknown): string {

@@ -7,25 +7,40 @@ export function useGovernanceActivityRuntime() {
     const [snapshot, setSnapshot] = useState<GovernanceActivitySnapshot>(loadingSnapshot);
     useEffect(() => {
         let stopped = false, busy = false, timer: ReturnType<typeof setTimeout> | undefined;
+        let previousPage: { digest: string; events: GovernanceActivitySnapshot["events"] } | null = null;
+        let lastRead = 0;
         const lifetime = new AbortController();
         async function refresh() {
             if (stopped || busy || document.visibilityState === "hidden")
                 return;
+            if (Date.now() - lastRead < refreshIntervalMs) {
+                if (timer) clearTimeout(timer);
+                timer = setTimeout(refresh, refreshIntervalMs - (Date.now() - lastRead));
+                return;
+            }
             busy = true;
             if (timer)
                 clearTimeout(timer);
             try {
-                const response = await fetch("/api/governance-activity", { cache: "no-store", headers: { Accept: "application/json" }, signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(15000)]) });
+                const headers = new Headers({ Accept: "application/json" });
+                if (previousPage) headers.set("X-Activity-Events", previousPage.digest);
+                const response = await fetch("/api/governance-activity", { cache: "no-store", headers, signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(15000)]) });
                 const body = await response.json().catch(() => null);
-                if (!stopped)
-                    setSnapshot(parseRuntimeSnapshot(body, response.ok));
+                if (stopped) return;
+                const digest = response.headers.get("X-Activity-Events");
+                const reuse = response.ok && body?.mode === "live" && body.events === null && previousPage && previousPage.digest === digest;
+                const next = parseRuntimeSnapshot(reuse && previousPage ? { ...body, events: previousPage.events } : body, response.ok);
+                previousPage = next.mode === "live" && next.status !== "offline" && digest && /^[a-f0-9]{64}$/.test(digest)
+                    ? { digest, events: next.events } : null;
+                setSnapshot(next);
             }
             catch {
                 if (!stopped)
-                    setSnapshot(previous => ({ ...previous, error: "Governance Activity refresh is unavailable. Retained events are not a current observation.", observedAt: new Date().toISOString(), status: "offline", sources: previous.sources.map(source => ({ ...source, state: "stale" })) }));
+                    setSnapshot(previous => ({ ...previous, error: "Governance Activity refresh is unavailable. Retained events are not a current observation.", status: "offline", sources: previous.sources.map(source => ({ ...source, state: "stale" })) }));
             }
             finally {
                 busy = false;
+                lastRead = Date.now();
                 if (!stopped)
                     timer = setTimeout(refresh, refreshIntervalMs);
             }

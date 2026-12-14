@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 
 import { composeGovernanceActivity } from "./governance-activity-composer.ts";
@@ -21,8 +22,16 @@ export async function listGovernanceActivityRoute(request: Request) {
         continuation = { owner, cursor };
       }
     }
-    return NextResponse.json(await composeGovernanceActivity({ continuation }), {
-      headers: noStoreHeaders,
+    const snapshot = await composeGovernanceActivity({ continuation });
+    if (continuation || snapshot.mode !== "live" || snapshot.status === "offline") {
+      return NextResponse.json(snapshot, { headers: noStoreHeaders });
+    }
+    // Re-read both owners every time. Only omit unchanged event bytes, never
+    // current coverage, observation times or the cursor for the next window.
+    const digest = createHash("sha256").update(JSON.stringify(snapshot.events)).digest("hex");
+    const unchanged = request?.headers?.get("X-Activity-Events") === digest;
+    return NextResponse.json(unchanged ? { ...snapshot, events: null } : snapshot, {
+      headers: { ...noStoreHeaders, "X-Activity-Events": digest },
     });
   } catch (error) {
     const normalized = error instanceof GovernanceActivityValidationError
