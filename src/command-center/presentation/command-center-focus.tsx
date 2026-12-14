@@ -414,9 +414,9 @@ export function CommandCenterFocus({
           snapshot.issues.length === 1 ? "issue" : "issues"
         }`
       : loadingSourceCount > 0
-        ? `${loadingSourceCount} sources loading`
+        ? `${loadingSourceCount} ${loadingSourceCount === 1 ? "source" : "sources"} loading`
       : degradedSourceCount > 0
-        ? `${degradedSourceCount} sources need review`
+        ? `${degradedSourceCount} ${degradedSourceCount === 1 ? "source needs" : "sources need"} review`
         : `${snapshot.sources.length} sources current`;
   const normalizedSearch = searchValue.trim().toLowerCase();
   const filteredCandidates = snapshot.candidates.filter((candidate) => {

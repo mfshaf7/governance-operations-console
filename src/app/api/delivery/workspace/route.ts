@@ -52,13 +52,22 @@ export async function GET(request:Request) {
       return NextResponse.json({ mode: "live", projection: { ...inventory, catalog }, error: null }, { headers });
     }
     const owner = ownerQueryFetch(request.signal);
-    const operating = query.get("view") === "operating";
+    const attention = query.get("view") === "attention";
+    const operating = attention || query.get("view") === "operating";
     if (query.size && (!operating || query.size !== 1)) {
       return NextResponse.json({ mode: "live", projection: null, error: "Select a valid Delivery workspace view." }, { headers, status: 400 });
     }
-    return NextResponse.json({ mode: "live", projection: await readCanonicalDeliveryInventory({
-      overview: !operating, operating, fetchImpl: owner.fetchImpl,
-    }), error: null }, { headers });
+    const inventory = await readCanonicalDeliveryInventory({ overview: !operating, operating, fetchImpl: owner.fetchImpl });
+    if (attention) {
+      // The owner has already evaluated dependencies. Never transfer its child
+      // graphs or selected-workspace details to the primary Console.
+      const { schema_version, generated_at, source_truth, projection_state, packages, intake_sources } = inventory;
+      return NextResponse.json({ mode: "live", error: null, projection: {
+        schema_version, generated_at, source_truth, projection_state, intake_sources,
+        packages: packages.filter(item => item.backend_status !== "parked"),
+      } }, { headers });
+    }
+    return NextResponse.json({ mode: "live", projection: inventory, error: null }, { headers });
   } catch (error) {
     const status=error instanceof DeliveryOosError &&
       ([401,403].includes(error.status) || error.code === "delivery_execution_pi_invalid") ? error.status : 503;

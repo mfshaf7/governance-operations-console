@@ -9,7 +9,11 @@ import { ownerAttentionSnapshot, attentionRecord, type ConsoleOwnerRead } from "
 export function projectDeliveryOwnerAttention(read: ConsoleOwnerRead | undefined) {
   return ownerAttentionSnapshot(registration, read, "Workspace Delivery ART", (payload) => {
     const body = attentionRecord(payload), projection = attentionRecord(body.projection);
-    if (body.mode !== "live" || body.error || attentionRecord(projection.projection_state).status !== "fresh") throw new Error("Delivery unavailable");
+    const age = Date.now() - Date.parse(typeof projection.generated_at === "string" ? projection.generated_at : "");
+    if (body.mode !== "live" || body.error || projection.schema_version !== 1 ||
+        projection.source_truth !== "OpenProject-backed OOS" || !Array.isArray(projection.packages) ||
+        !Array.isArray(projection.intake_sources) || !Number.isFinite(age) || age < -30_000 || age > 300_000 ||
+        attentionRecord(projection.projection_state).status !== "fresh") throw new Error("Delivery unavailable");
     const owner = projection as unknown as DeliveryReadModel;
     const model = { ...owner, packages: owner.packages.filter(record => !["done", "retired", "parked"].includes(record.backend_status)) };
     const source = deliverySourceMetadata(model);

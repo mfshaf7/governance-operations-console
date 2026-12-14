@@ -4,7 +4,7 @@ import type {
   ConsoleAttentionSourceMode,
 } from "../../console-integration/attention-contract";
 import { ownerAttentionSnapshot, ownerActionCandidate, attentionRecord, type ConsoleOwnerRead } from "../../console-integration/live-attention.ts";
-import { platformOperationsNeedingRecovery, platformOperationCollectionComplete } from "./platform-operation-attention.ts";
+import { platformOperationsNeedingRecovery, platformOperationCollectionComplete, platformAttentionCount, platformOperationHistoryWindow } from "./platform-operation-attention.ts";
 import { assertPlatformOperationCatalog, assertPlatformOperationList } from "../live-runtime/platform-operation-contract.ts";
 
 export function projectEnvironmentOwnerAttention(read: ConsoleOwnerRead | undefined, workspaceId: "dev-integration" | "governed-releases") {
@@ -13,12 +13,14 @@ export function projectEnvironmentOwnerAttention(read: ConsoleOwnerRead | undefi
     if (body.mode !== "live" || body.status !== "current" || body.error) throw new Error("Platform unavailable");
     const catalog = assertPlatformOperationCatalog(body.catalog);
     const operations = assertPlatformOperationList({ workflow_id: "platform-operation-list", operations: body.operations });
+    if (catalog.freshness !== "current") throw new Error("Platform catalog is stale");
+    platformAttentionCount(operations, body.operationCount);
     const subjects = new Set(catalog.subjects.filter(subject => workspaceId === "dev-integration" ? ["dev-integration-profile", "profile-request"].includes(subject.kind) : ["product-release", "product-runtime-lifecycle"].includes(subject.kind)).map(subject => subject.ref));
     return platformOperationsNeedingRecovery(operations).filter(operation => subjects.has(operation.command.subject.ref) && (operation.next_action.authority === "operator" || ["blocked", "failed"].includes(operation.state)) && !["succeeded", "cancelled"].includes(operation.state) && !["complete", "wait-for-provider", "poll-operation"].includes(operation.next_action.code))
       .map(operation => ownerActionCandidate({ id: `platform:${operation.operation_id}:${operation.next_action.code}`, title: operation.command.subject.ref, subjectRef: operation.operation_id, updatedAt: operation.updated_at, move: operation.next_action.code, reason: operation.next_action.reason, owner: operation.next_action.authority, observedAt, recovery: operation.state === "blocked" || operation.state === "failed", target: { id: workspaceId, kind: "workspace", workspaceId } }));
   });
-  const payload = read?.payload as { operations?: unknown[]; historyPage?: unknown } | undefined;
-  return result.source.freshness === "current" && !platformOperationCollectionComplete(payload?.operations ?? [], payload?.historyPage)
+  const payload = read?.payload as { operations?: unknown[]; operationCount?: number; historyPage?: unknown } | undefined;
+  return result.source.freshness === "current" && (payload?.operationCount === platformOperationHistoryWindow || !platformOperationCollectionComplete(payload?.operations ?? [], payload?.historyPage))
     ? { ...result, source: { ...result.source, freshness: "unverified" as const, version: "bounded-operation-window" } }
     : result;
 }

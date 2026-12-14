@@ -8,11 +8,11 @@ export const agentContextSources = {
   continuity: "/api/workspace-continuity",
   registry: "/api/workspace-registry",
   proposals: "/api/proposals",
-  prototypes: "/api/prototypes/records",
+  prototypes: "/api/prototypes/records?view=attention",
   delivery: "/api/delivery/workspace?view=operating-summary",
   orchestration: "/api/orchestration",
   lifecycle: "/api/lifecycle-transitions",
-  platform: "/api/environment-operations",
+  platform: "/api/environment-operations?view=attention",
   models: "/api/model-operations/runtime/registry",
   repositories: "/api/repositories/custody/requests",
 } as const;
@@ -87,7 +87,16 @@ export function projectAgentOwnerSnapshot(source: AgentContextSource, value: unk
     } else {
       const catalog = object(body.catalog);
       if (catalog.freshness !== "current") throw new Error("Platform catalog not current");
-      const rows = list(body.operations); partial=rows.length>=200; detail = `${partial ? "Partial recent window: " : ""}${list(catalog.subjects).length} admitted Platform subjects; ${rows.length} retained operations (${tally(rows, "state")}). Legacy environment cards are preview-only.`;
+      const rows = list(body.operations);
+      const count = body.operationCount === undefined ? rows.length : body.operationCount;
+      if (typeof count !== "number" || !Number.isSafeInteger(count) || count < rows.length || count > 200) throw Error("Invalid operation count");
+      const states = body.operationStates === undefined ? rows : list(body.operationStates).map(state => {
+        if (typeof state !== "string" || !["blocked","cancelled","failed","queued","requested","running","succeeded"].includes(state)) throw Error("Invalid operation state");
+        return { state };
+      });
+      if (states.length !== count) throw Error("Incomplete operation states");
+      partial = count >= 200;
+      detail = `${partial ? "Partial recent window: " : ""}${list(catalog.subjects).length} admitted Platform subjects; ${count} retained operations (${tally(states, "state")}). Legacy environment cards are preview-only.`;
       sourceRevision = revision(catalog.source_version);
     }
   }

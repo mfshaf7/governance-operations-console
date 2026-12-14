@@ -75,7 +75,7 @@ export function ConsoleActivityPanel({
   const {
     dialogOpen,outcome,setOutcome,query,setQuery,source,setSource,includeRoutine,setIncludeRoutine,
     recentEvents,visibleHead,hiddenRoutineCount,selectedEvent,filteredEvents,dialogSelectedEvent,
-    sourceOptions,outcomeOptions,setSelectedEventId,openFullActivity,closeHistory,currentPage,
+    sourceOptions,outcomeOptions,setRecentEventId,setHistoryEventId,openFullActivity,closeHistory,currentPage,
     pageNumber,loading,error,loadOlder,latest,exportActivity,
   }=useConsoleActivityController(snapshot);
 
@@ -114,10 +114,10 @@ export function ConsoleActivityPanel({
                 </ActivityButton>
               </div>
             </div>
-            {snapshot.observedAt === new Date(0).toISOString() ? <TerasLoadingState label="Loading governance activity…" /> : <ActivityList
+            {snapshot.status !== "offline" && snapshot.observedAt === new Date(0).toISOString() ? <TerasLoadingState label="Loading governance activity…" /> : <ActivityList
               emptyLabel="No operator activity in this loaded page. Show all events or open history to inspect older pages."
               events={recentEvents}
-              onSelect={setSelectedEventId}
+              onSelect={setRecentEventId}
               selectedEventId={selectedEvent?.eventId ?? null}
             />}
           </section>
@@ -141,7 +141,7 @@ export function ConsoleActivityPanel({
             <p className={styles.description} role="status">
               Loaded history page {pageNumber + 1}. Search and filters apply to this page only. Outcomes describe individual events, not overall project completion.
               {currentPage.truncated ? " Source history is partial; this is not the complete audit history." : " No additional truncation reported for this page."}
-              {!includeRoutine ? " Routine evidence reads are hidden; choose All events to inspect them." : " All event types in this page are shown."}
+              {!includeRoutine ? " Routine evidence reads are hidden; choose All events to inspect them." : " Routine reads are included."}
             </p>
             <TerasTechnicalDetails summary="Source coverage and limits"
               items={currentPage.sources.map(source => ({ label: source.label,
@@ -200,7 +200,7 @@ export function ConsoleActivityPanel({
               <ActivityList
                 emptyLabel="No activity matches the current filters."
                 events={filteredEvents}
-                onSelect={setSelectedEventId}
+                onSelect={setHistoryEventId}
                 selectedEventId={dialogSelectedEvent?.eventId ?? null}
               />
             </section>
@@ -376,20 +376,20 @@ function humanize(value: string) {
 }
 
 function activityDescription(snapshot: GovernanceActivitySnapshot) {
-  if (snapshot.observedAt === new Date(0).toISOString()) return "Loading activity from workflow and governance services.";
+  if (snapshot.status !== "offline" && snapshot.observedAt === new Date(0).toISOString()) return "Loading activity from workflow and governance services.";
   if (snapshot.mode === "disconnected-preview") {
     return "Disconnected preview of commands, receipts, state changes, blockers, and runtime changes.";
   }
   if (snapshot.status === "offline") {
-    return "Source activity could not be refreshed. Any retained events are from the last received page, not a current observation.";
+    return "Activity could not be refreshed. Any events shown are from the last successful check.";
   }
   if (snapshot.status === "partial") {
     const unavailable = snapshot.sources
-      .filter((source) => source.state !== "current" || source.truncated)
+      .filter((source) => source.state !== "current")
       .map((source) => source.label);
-    return unavailable.length > 0
-      ? `Live source activity is partial: ${unavailable.join(", ")}.`
-      : "Live source activity is partial or truncated.";
+    if (unavailable.length) return `Activity is incomplete. Check ${[...new Set(unavailable)].join(", ")}.`;
+    if (snapshot.continuations?.length) return "Showing the latest events. Open View all activity for older events.";
+    return "Showing a limited history. Open View all activity to check source coverage.";
   }
   return "Live commands, receipts, state changes, blockers, and runtime changes from their source systems.";
 }

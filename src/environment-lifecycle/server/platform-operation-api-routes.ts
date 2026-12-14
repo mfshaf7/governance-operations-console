@@ -1,3 +1,4 @@
+import { platformAttentionView } from "../read-model/platform-operation-attention.ts";
 import { NextRequest, NextResponse } from "next/server";
 
 import { consoleOosModeSelected } from "../../console-integration/configuration/console-runtime-configuration.ts";
@@ -15,6 +16,10 @@ export async function listPlatformOperationsRoute(request:NextRequest) {
   if (!consoleOosModeSelected()) return NextResponse.json({ catalog: null, error: null, mode: "disconnected-preview", observedAt: new Date().toISOString(), operations: [], status: "current" }, { headers: noStoreHeaders });
   try {
     const query=request?.nextUrl.searchParams;
+    if (query?.get("view") === "attention" && query.size === 1) {
+      const result = platformAttentionView(await readPlatformOperations());
+      return NextResponse.json({ ...result, mode: "live", observedAt: new Date().toISOString() }, { headers: noStoreHeaders });
+    }
     if(query&&[...query].some(([key,value])=>!["workspace","cursor"].includes(key)||value.length>512||query.getAll(key).length!==1))throw new PlatformOperationOosError("Unsupported history filter.","platform_history_query_invalid",400);
     const historyQuery=query?.has("workspace") ? new URLSearchParams({workspace:query.get("workspace")!,limit:"10",...(query.has("cursor")?{cursor:query.get("cursor")!}:{})}) : undefined;
     const result = await readPlatformOperations({},historyQuery);

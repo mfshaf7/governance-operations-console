@@ -318,8 +318,9 @@ export function CommandCenterSystemMoodFocus({
           ))}
         </div>
         <p className={styles.boundaryNote}>
-          Prototype projection only. Live authorities remain unchanged until
-          their read models are connected.
+          {posture.projectionMode === "synthetic"
+            ? "Preview only. These signals use sample data."
+            : "System Mood summarizes workspace activity. Check System Health for service status."}
         </p>
       </section>
     </div>

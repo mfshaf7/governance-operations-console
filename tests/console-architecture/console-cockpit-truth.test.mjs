@@ -48,7 +48,7 @@ test("Delivery attention distinguishes a recorded partial hold and keeps the pac
   const item = { delivery_package_id: "delivery-1384", display_name: "Delivery example", backend_status: "new",
     workflow_phase: "execution", package_posture: "In Progress", source_ref: "openproject://work_packages/1384",
     execution_navigation: { blocking_scope: "some-work", actionable_blocker_ids: [] } };
-  const projection = { source_truth: "OpenProject-backed OOS", generated_at: now,
+  const projection = { schema_version: 1, source_truth: "OpenProject-backed OOS", generated_at: now,
     projection_state: { status: "fresh", checked_at: now, source_revision: "test" }, packages: [item], intake_sources: [] };
   const read = () => projectDeliveryOwnerAttention({ state: "current", capturedAt: now, payload: { mode: "live", projection } });
   assert.deepEqual(read().candidates, []);
@@ -60,6 +60,16 @@ test("Delivery attention distinguishes a recorded partial hold and keeps the pac
   });
   assert.equal(pulse.signals.find(signal => signal.id === "active-operations")?.records[0]?.route?.entryIntent?.subjectRef, "delivery-1384");
   assert.equal(pulse.sources[0]?.route?.entryIntent?.requiredMoveRef, "delivery.execution-board.work-needs-review");
+  for (const invalid of [{source_truth:"mock"}, {schema_version:2}, {intake_sources:null},
+    {generated_at:"invalid"}, {generated_at:new Date(Date.now()-301000).toISOString()},
+    {generated_at:new Date(Date.now()+60000).toISOString()}, {projection_state:{status:"stale"}}]) {
+    const result = projectDeliveryOwnerAttention({state:"current",capturedAt:now,payload:{mode:"live",projection:{...projection,...invalid}}});
+    assert.equal(result.source.freshness,"unavailable");
+    assert.deepEqual(result.candidates,[]);
+  }
+  item.backend_status = "parked";
+  assert.equal(read().source.freshness,"current");
+  assert.deepEqual(read().candidates,[]);
 });
 
 test("commit ratios above 100 percent stay informational in the card, selected chart and alerts", () => {

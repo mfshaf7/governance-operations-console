@@ -147,3 +147,24 @@ failed reads or events with required next actions remain operator-visible.
 
 VMEM cards and chart legends use the compact `VMEM` label and numeric
 committed/limit values. The selected detail view retains the accounting explanation.
+
+## Verifying the primary reads
+
+Open Source coverage and compare the current sources and routes with Command
+Center. Both use the same attention snapshot. Delivery reads current action
+summaries separately from the package counts supplied to the agent. A count
+cannot identify a target. Missing or expired action data removes the route.
+Open the responsible workspace for original evidence and full history.
+
+The attention views keep workflow documents, child trees and resolved operation
+history out of the primary response. Platform checks the entire retained window
+for matching revocations before selecting unresolved work. Its original count
+determines coverage. Prototype retains lifecycle confirmations and evidence
+references. These views reduce browser traffic. Owner validation still reads the
+underlying records.
+
+Governance Activity rechecks sources even when events have not changed. Only an
+exact match for the loaded events permits reuse. Source health, timestamps and
+continuations come from the new check. History keeps its own selection when
+browsing older pages. Closing it leaves the recent detail attached to a visible
+row. The embedded and floating agents retain independent conversations.
