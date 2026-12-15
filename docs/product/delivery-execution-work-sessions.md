@@ -433,7 +433,14 @@ review authority.
    For a completed item, Delivery checks whether a session was saved when
    you select it. **Open Work Session** reopens the saved review. If the
    check fails, use **Retry saved session** to check the same work item.
-   From History, the saved Work Session opens for inspection.
+   For a completed package, choose its **Planning Increment** or
+   **Unscheduled**, select the package and open its Work Board. The saved
+   session opens for inspection. If the item had several sessions, compare
+   each cleanup result and time. Open the technical details for the exact
+   identifiers. A retained resource was left in place. **Partially available**
+   means some saved reviews could not be verified. You can inspect the
+   available links without selecting a session for further action.
+   Check repository access separately in the original Platform operation.
 3. In disconnected preview, **Review Start** is available for an item with an
    enabled local start intent. In live mode, wait for the OOS projection.
 4. If no session exists, choose `Prepare Session`. When an approved Technical

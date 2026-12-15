@@ -28,7 +28,9 @@ async function harness(page, initial = {}){
         execution_navigation:{authority:"operator-orchestration-service",eligibility:"check-selected-work-item",native_status:epic.status,workflow_phase:"execution",package_posture:state.history?"Done":state.complete?"Closeout Pending":"In Progress",closeout_pending:state.complete&&!state.history,
           active_work_item_ids:state.complete?[]:[4],prepared_work_item_ids:[],blocked_work_item_ids:[],refinement_work_item_ids:[]}}]},"browser-owner-revision",at);
   }
-  function session(reviewRead = false, workItemId = 3){return {mode:"live",status:"current",observedAt:new Date().toISOString(),error:null,projection:{
+  function session(reviewRead = false, workItemId = 3){
+    const at = new Date().toISOString();
+    return {mode:"live",status:"current",observedAt:at,error:null,projection:{
     workflow_id:"delivery-art-work-session",work_item_id:`work-item-${workItemId}`,delivery_id:"delivery-1",
     ...(state.omitSessionCoverage ? {} : { covered_work_item_ids: state.coveredWork ?? ["work-item-3","work-item-4"] }),
     landing_unit_id:"workflow",session_id:Object.hasOwn(state, "sessionId") ? state.sessionId : "work-session:delivery-1:workflow",session_revision:state.complete?"2026-11-17T02:00:00Z":"2026-11-17T01:00:00Z",state:state.sessionStatus??"closeout-required",
@@ -47,7 +49,13 @@ async function harness(page, initial = {}){
         state:state.closureConfirmed ? "revoked" : "revocation-pending" },
       closed_review:{ covered_work_item_ids:["work-item-3","work-item-4"],
         pull_request_urls:["https://github.com/example/work/pull/43"], verification_recorded:true } } : {}),
-    ...(state.feature && state.complete ? { cleanup_receipt:{ session_id:"work-session:delivery-1:workflow", outcome:"complete" },
+    ...(state.multipleSessions ? {
+      cleanup_history:[
+        {session_id:"work-session:delivery-1:initial",landing_unit_id:"initial",outcome:"complete",finalized_at:at},
+        {session_id:"work-session:delivery-1:fix",landing_unit_id:"fix",outcome:"complete-with-retained-resources",finalized_at:at},
+      ], session_revision:null, landing_unit_id:null, closed_review_unavailable:true,
+      closed_review:{ covered_work_item_ids:["work-item-3"],pull_request_urls:["https://github.com/example/work/pull/43"], verification_recorded:false },
+    } : state.feature && state.complete ? { cleanup_receipt:{ session_id:"work-session:delivery-1:workflow", outcome:"complete" },
       ...(reviewRead ? { closed_review:{ covered_work_item_ids:["work-item-3","work-item-4"],
         pull_request_urls:["https://github.com/example/work/pull/43"], verification_recorded:true } } : {}) } : {}),
     ...(state.pullRequest ? {pull_request:state.pullRequest} : {}),
@@ -55,6 +63,14 @@ async function harness(page, initial = {}){
   page.on("pageerror",error=>state.errors.push(error.message));
   await page.route("**/api/**",async route=>{
     const request=route.request(),path=new URL(request.url()).pathname;
+    if (path === "/api/delivery/catalog/projection") {
+      const at = new Date().toISOString();
+      return route.fulfill({json:{mode:"live",status:"current",observedAt:at,error:null,projection:{
+        schema_version:1,source_revision:"execution-test",projection_status:"ready",projected_at:at,
+        summary:{total_items:0,requestable_count:0,owner_routed_count:0,missing_route_count:0,drift_count:0},
+        groups:[],items:[],values:[],
+      }}});
+    }
     if(path==="/api/delivery/workspace"){
       const q = new URL(request.url()).searchParams;
       const view = q.get("view");
@@ -62,6 +78,18 @@ async function harness(page, initial = {}){
         const counts = view === "operating-summary" ? { new: state.history ? 0 : 1, ready: 0, "in-progress": 0, blocked: 0, parked: 0 }
           : { done: state.history ? 1 : 0, retired: 0 };
         return route.fulfill({json:{mode:"live",projection:{status:"current",observed_at:new Date().toISOString(),counts}}});
+      }
+      if (view === "execution-pi" && q.get("pi") === "unscheduled") {
+        const items = childIds.map(id => ({ id, type:"Task", status:state.complete || id !== 4 ? "done" : "in-progress",
+          target_pi:null, move:null }));
+        const open = items.filter(item => item.status !== "done").length;
+        return route.fulfill({json:{mode:"live",status:"current",projection:{
+          workflow_id:"delivery-execution-pi",pi:"unscheduled",epic_id:q.has("epic_id")?1:null,
+          after:0,total:1,next_after:null,related_pis:[],previous_review:null,
+          packages:[{ id:1,source_ref:"openproject://work_packages/1",title:"Connected Execution Check",
+            status:state.history?"done":"new",family:null,posture:state.history?"Done":state.complete?"Closeout Pending":"In Progress",
+            items,progress:{completed:items.length-open,retired:0,open,moved:0,total:items.length} }],
+        }}});
       }
       const projection = inventory();
       if (view === "register") {
@@ -346,11 +374,9 @@ async function openWorkSession(page, feature = false, retained = false, entryIsN
   await page.locator('button[title="Open DELIVERY"]').click();
   const workspace=page.getByRole("dialog",{name:"Delivery Workspace",exact:true});
   await workspace.locator('[data-delivery-workspace-section="execution-board"]').click();
-  if (history) {
-    await workspace.getByRole("button", {name:"Package status",exact:true}).click();
-    await page.getByRole("option", {name:"Done",exact:true}).click();
-    await workspace.getByRole("button", {name:/^Epic 1 Connected Execution Check/}).click();
-  }
+  const card = workspace.getByRole("button", {name:/Epic #1 .*Connected Execution Check/});
+  if (history) await expect(card).toContainText("Done", {timeout:12000});
+  await card.click();
   await workspace.getByRole("button",{name:"Open Work Board",exact:true}).click();
   if (feature) await workspace.locator("[data-execution-work-item]").filter({ hasText:"Reviewed Feature" }).click();
   const completed = workspace.locator('[data-execution-work-item]').filter({ hasText: "Work 3" });
@@ -496,7 +522,7 @@ test("a closed change group shows the same proof from either covered work item",
   expect(state.writes).toEqual([]);
 });
 
-test("The Done filter opens the work session and review proof for inspection", async ({ page }) => {
+test("A Done package opens the work session and review proof for inspection", async ({ page }) => {
   const { state, modal } = await harness(page, {
     history: true, feature: true, complete: true, sessionStatus: "closed", sessionId: null, omitSessionCoverage: true,
   });
@@ -908,4 +934,20 @@ test("reviewed runtime verification shows the original merge, verifier and appro
   expect(state.writes).toHaveLength(1);
   expect(state.writes[0].body.reviewedVerificationDigest).toBe(operatingVerification.digest);
   expect(state.writes[0].body).not.toHaveProperty("sourceIntentRef");
+});
+
+test("Done shows every closed session and labels partial review evidence without actions", async ({page}) => {
+  const {state,modal}=await harness(page,{
+    history:true, feature:true, complete:true, sessionStatus:"closed", sessionId:null, omitSessionCoverage:true,
+    multipleSessions:true,code:"initiative-work-remains",
+  });
+  await expect(modal.getByRole("heading",{name:"Saved Work Session",exact:true})).toBeVisible();
+  await expect(modal.getByText("Cleanup complete",{exact:true})).toBeVisible();
+  await expect(modal.getByText("Cleanup complete with resources retained",{exact:true})).toBeVisible();
+  await expect(modal.getByText("Partially available",{exact:true})).toBeVisible();
+  await expect(modal.getByRole("link",{name:"example/work #43 ↗",exact:true})).toBeVisible();
+  await expect(modal.getByRole("region",{name:"Session actions"})).toHaveCount(0);
+  await expect(modal.getByText("Not started",{exact:true})).toHaveCount(0);
+  expect(state.errors).toEqual([]);
+  expect(state.writes).toEqual([]);
 });

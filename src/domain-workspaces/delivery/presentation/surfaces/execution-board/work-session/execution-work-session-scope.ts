@@ -53,7 +53,9 @@ export function workSessionCoverage(projection: DeliveryWorkSessionProjection | 
   if (!projection) return null;
   const finalized = workIds(projection.closed_review?.covered_work_item_ids);
   const closeout = workIds(projection.closeout?.covered_work_item_ids);
-  if (finalized) return { label: "Final review", work: finalized };
+  if (finalized) return { label: projection.cleanup_history
+    ? projection.closed_review_unavailable ? "Available reviews" : "Final reviews"
+    : "Final review", work: finalized };
   if (projection.session_id || projection.state === "closed" || projection.cleanup_receipt) {
     const work = closeout ?? workIds(projection.covered_work_item_ids);
     return work ? { label: "Recorded session", work } : null;

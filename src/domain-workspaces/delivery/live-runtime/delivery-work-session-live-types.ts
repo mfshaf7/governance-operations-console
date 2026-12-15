@@ -154,6 +154,12 @@ export type DeliveryWorkSessionProjection = {
   agent_source?: Record<string, unknown> & { state: string };
   cleanup?: DeliveryWorkSessionCleanup;
   cleanup_receipt?: DeliveryWorkSessionCleanupReceipt;
+  cleanup_history?: {
+    session_id: string;
+    landing_unit_id: string;
+    finalized_at: string;
+    outcome: "complete" | "complete-with-retained-resources";
+  }[];
   closed_review?: {
     covered_work_item_ids: string[];
     pull_request_urls: string[];
