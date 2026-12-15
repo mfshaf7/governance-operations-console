@@ -56,7 +56,7 @@ export function useRetainedWorkSessionRead(workItemId: number | null, deliveryId
           throw new Error("Saved work session read is unavailable.");
         }
         if (!request.signal.aborted) {
-          const closed = session.state === "closed" && Boolean(session.cleanup_receipt);
+          const closed = session.state === "closed" && Boolean(session.cleanup_receipt || session.cleanup_history);
           setRead(closed ? { ...record, status: "closed", snapshot } : { ...record, status: "absent" });
         }
       } catch {
@@ -188,7 +188,7 @@ export function useDeliveryWorkSessionLiveRuntime(
     const age = Date.now() - Date.parse(retainedSnapshot?.observedAt ?? "");
     if (retainedSnapshot?.status === "current" && retainedSnapshot.mode === "live" &&
         receipt?.work_item_id === `work-item-${workItemId}` &&
-        receipt.state === "closed" && receipt.cleanup_receipt && age >= 0 && age <= 60000) {
+        receipt.state === "closed" && (receipt.cleanup_receipt || receipt.cleanup_history) && age >= 0 && age <= 60000) {
       publish(retainedSnapshot);
       return;
     }

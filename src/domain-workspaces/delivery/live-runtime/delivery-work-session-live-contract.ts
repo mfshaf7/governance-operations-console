@@ -192,9 +192,33 @@ export function assertDeliveryWorkSessionProjection(
     const receipt = record(projection.cleanup_receipt, "cleanup receipt");
     text(receipt.outcome, "cleanup receipt outcome");
   }
+  if (projection.cleanup_history !== undefined) {
+    if (projection.state !== "closed" || projection.session_id !== null || projection.landing_unit_id !== null ||
+        projection.session_revision !== null || projection.cleanup_receipt !== undefined ||
+        projection.source_authorization !== undefined || projection.source_access_scope !== undefined ||
+        projection.decision_draft !== undefined || projection.recovery_receipt !== undefined ||
+        !Array.isArray(projection.cleanup_history) || projection.cleanup_history.length < 2) {
+      invalid("Session history requires separate closed sessions without an active target.");
+    }
+    match(projection.delivery_id, /^delivery-[1-9][0-9]*$/, "history delivery");
+    const ids = new Set<string>();
+    for (const value of projection.cleanup_history) {
+      const entry = record(value, "closed session");
+      match(entry.landing_unit_id, identifierPattern, "closed work group");
+      dateTime(entry.finalized_at, "session closure date");
+      oneOf(entry.outcome, ["complete", "complete-with-retained-resources"], "session cleanup result");
+      const base = `work-session:${projection.delivery_id}:${entry.landing_unit_id}`;
+      const id = entry.session_id;
+      if (typeof id !== "string" || ids.has(id) ||
+          !(id === base || (id.startsWith(base) && /^:r[1-9][0-9]*$/.test(id.slice(base.length))))) {
+        invalid("Closed session identity is duplicated or belongs to another work group.");
+      }
+      ids.add(id);
+    }
+  }
   if (projection.closed_review !== undefined) {
     const review = record(projection.closed_review, "closed review");
-    if (projection.state !== "closed" || !projection.cleanup_receipt) invalid("Final review requires a closed work session.");
+    if (projection.state !== "closed" || !(projection.cleanup_receipt || projection.cleanup_history)) invalid("Final review requires a closed work session.");
     workItemIdList(review.covered_work_item_ids, "closed review covered work items");
     if (!(review.covered_work_item_ids as unknown[]).includes(projection.work_item_id) ||
       typeof review.verification_recorded !== "boolean" ||

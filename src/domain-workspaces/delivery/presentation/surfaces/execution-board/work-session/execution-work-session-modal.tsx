@@ -615,7 +615,7 @@ export function ExecutionWorkSessionModal({
             </TerasPanel>
           ) : null}
 
-          {projection && (projection.session_id || projection.command_receipt || projection.cleanup_receipt) ? (
+          {projection && (projection.session_id || projection.command_receipt || projection.cleanup_receipt || projection.cleanup_history) ? (
             <TerasPanel spacing="normal"
               frame="padded"
               layout="header-body"
@@ -624,14 +624,24 @@ export function ExecutionWorkSessionModal({
               <TerasPanelHeader
                 kicker="Work Session"
                 title="Session progress"
-                description={projection.closed_review_unavailable ? "This session is closed. Its final review could not be read. Refresh the session to try again."
+                description={projection.cleanup_history && projection.closed_review_unavailable
+                  ? "Some final reviews are unavailable. Only confirmed evidence is shown."
+                  : projection.closed_review_unavailable ? "This session is closed. Its final review could not be read. Refresh the session to try again."
                   : projection.state === "closed" && !closedReview && !projection.facts && !projection.pull_request
                   ? "Work is complete. Read the current session to view its saved review and checks."
                   : undefined}
               />
               <TerasMetadataList items={workSessionProgress(projection)} />
+              {projection.cleanup_history ? <TerasMetadataList shape="list" wrap
+                items={projection.cleanup_history.map((entry, index) => ({
+                  label: `Session ${index + 1} · ${new Date(entry.finalized_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`,
+                  value: entry.outcome === "complete" ? "Cleanup complete" : "Cleanup complete with resources retained",
+                }))} /> : null}
               <TerasTechnicalDetails items={[
                 ...workSessionDiagnostics(projection),
+                ...(projection.cleanup_history ?? []).map((entry, index) => ({
+                  label: `Session ${index + 1} reference`, value: entry.session_id,
+                })),
                 ...(projection.command_receipt ? [
                   { label: "Latest result code", value: projection.command_receipt.result_state },
                   { label: "Latest action executor", value: projection.command_receipt.executor_id },
@@ -832,6 +842,15 @@ function workSessionProgress(projection: DeliveryWorkSessionProjection) {
   const facts = projection.facts ?? {};
   const pullRequest = projection.pull_request?.state ?? facts.pull_request ??
     (projection.closed_review?.pull_request_urls.length ? "merged" : undefined);
+  if (projection.cleanup_history) {
+    return [
+      { label: "Closed sessions", value: String(projection.cleanup_history.length) },
+      { label: "Final reviews", value: projection.closed_review_unavailable
+        ? projection.closed_review ? "Partially available" : "Unavailable"
+        : projection.closed_review ? "Finalized" : "No review recorded" },
+      ...(projection.closed_review?.verification_recorded ? [{ label: "Verification", value: "Results recorded" }] : []),
+    ];
+  }
   const review = projection.closed_review ? "finalized" : facts.review_packet;
   const checks = projection.closed_review?.verification_recorded ? "ready" :
     facts.operating_evidence === "not-required" ? facts.evidence : facts.operating_evidence ?? facts.evidence;
@@ -853,6 +872,7 @@ function workSessionProgress(projection: DeliveryWorkSessionProjection) {
 
 function workSessionDiagnostics(projection: DeliveryWorkSessionProjection) {
   const facts = projection.facts ?? {};
+  if (projection.cleanup_history) return [{ label: "Recorded session state", value: projection.state }];
   const context = projection.lifecycle_context;
   const contextValue = context
     ? `${context.measurements.packet_count} packet, ${context.measurements.raw_fallback_count} raw fallback`

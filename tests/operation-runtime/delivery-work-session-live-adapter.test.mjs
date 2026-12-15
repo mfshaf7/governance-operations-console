@@ -664,3 +664,22 @@ test("recovery uses reviewed owner bindings and preserves exact replay input wit
   await reconstructDeliveryWorkSession(714,{commandId:"work-session-command:reconstruct",expectedSessionRevision:current.session_revision},{env,fetchImpl});
   assert.match(calls.at(-1).url,/work-session\/reconstruct$/);
 });
+
+test("history accepts distinct closed work groups and rebuilds without an action target", () => {
+  const first = {session_id:"work-session:delivery-698:work",landing_unit_id:"work",outcome:"complete",finalized_at:"2026-09-01T13:10:00Z"};
+  const second = {...first,session_id:first.session_id+":r2",outcome:"complete-with-retained-resources"};
+  const result = {...projection({session:false}),state:"closed",cleanup_history:[first,second],
+    next_action:{code:"initiative-work-remains",authority:"workspace-delivery-art",reason:"Open the work board."},
+    closed_review_unavailable:true, closed_review:{covered_work_item_ids:["work-item-714"],pull_request_urls:[], verification_recorded:false}};
+  delete result.source;
+  assert.deepEqual(assertDeliveryWorkSessionProjection(result),result);
+  for (const patch of [{session_id:first.session_id},{session_revision:first.finalized_at},{state:"cleanup-required"},
+    {landing_unit_id:"work"},{cleanup_receipt:first},{cleanup_history:[]},{cleanup_history:[first]},
+    {cleanup_history:[first,first]},{delivery_id:"delivery-699"},
+    {source_authorization:{intent_ref:"source-intent:other",session_id:second.session_id}}]) {
+    assert.throws(() => assertDeliveryWorkSessionProjection({...result,...patch}));
+  }
+  for (const patch of [{outcome:"removed"},{session_id:first.session_id+":r0"},{landing_unit_id:"other"},{finalized_at:"yesterday"}]) {
+    assert.throws(() => assertDeliveryWorkSessionProjection({...result,cleanup_history:[first,{...second,...patch}]}));
+  }
+});
