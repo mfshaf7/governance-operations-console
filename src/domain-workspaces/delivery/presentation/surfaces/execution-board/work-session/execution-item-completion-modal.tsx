@@ -246,6 +246,7 @@ export function ExecutionItemCompletionModal({ workItemId, onClose, onOpenSource
   try { piDraft(); piValid = true; } catch { /* Editable values are not native earned review. */ }
   const reviewedChildren = childEvidence && childEvidence.revision === context?.revision ? childEvidence.value : null;
   const unavailableChildren = reviewedChildren?.unavailable_child_count ?? 0;
+  const archivedChildren = reviewedChildren?.archived_child_count ?? 0;
   const feature = context?.completed_child_count !== undefined;
   const complete = context?.status === "done";
   const savedOutcome = context?.recorded_completion;
@@ -349,7 +350,8 @@ export function ExecutionItemCompletionModal({ workItemId, onClose, onOpenSource
             {childEvidenceLoading ? <TerasLoadingState label="Finding approved child evidence…" skeleton="details" /> : null}
             {childEvidenceError ? <TerasEmptyState>{childEvidenceError}</TerasEmptyState> : null}
             {unavailableChildren > 0 ? <TerasEmptyState>Evidence could not be read for {unavailableChildren} completed {unavailableChildren === 1 ? "item" : "items"}. Retry loading or use the links already available.</TerasEmptyState> : null}
-            {reviewedChildren && reviewedChildren.matched_child_count + unavailableChildren < reviewedChildren.completed_child_count ? (
+            {archivedChildren > 0 ? <TerasEmptyState>Reviews for {archivedChildren} completed {archivedChildren === 1 ? "item" : "items"} are archived. The earlier development format doesn’t support detailed review.</TerasEmptyState> : null}
+            {reviewedChildren && reviewedChildren.matched_child_count + unavailableChildren + archivedChildren < reviewedChildren.completed_child_count ? (
               <TerasEmptyState>Some completed children have no finalized pull request link. Add other recorded evidence if it supports this outcome.</TerasEmptyState>
             ) : null}
             {reviewedChildren?.links.length ? <TerasList frame="contained">

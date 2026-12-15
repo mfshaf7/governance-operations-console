@@ -233,6 +233,15 @@ export function assertDeliveryWorkSessionProjection(
   }
   if (projection.closed_review_unavailable !== undefined &&
     (projection.state !== "closed" || projection.closed_review_unavailable !== true)) invalid("Invalid closed review availability.");
+  if (projection.closed_review_archived_count !== undefined) {
+    const count = projection.closed_review_archived_count;
+    const total = Array.isArray(projection.cleanup_history) ? projection.cleanup_history.length : projection.cleanup_receipt ? 1 : 0;
+    const review = projection.closed_review as DeliveryWorkSessionProjection["closed_review"];
+    if (projection.state !== "closed" || !Number.isSafeInteger(count) || Number(count) < 1 ||
+        Number(count) + Number(Boolean(review)) + Number(Boolean(projection.closed_review_unavailable)) > total ||
+        (Number(count) < total && !review && !projection.closed_review_unavailable) ||
+        review?.verification_recorded || review?.passed_checks?.length) invalid("Invalid archived review coverage.");
+  }
   if (projection.failed_verification_checks !== undefined) {
     const checks = projection.failed_verification_checks;
     if (!Array.isArray(checks) || !checks.length || checks.length > 24) invalid("Invalid failed verification checks.");

@@ -495,6 +495,13 @@ review authority.
     repository access. If the session needs recovery, check the current session
     and original command before taking further action.
 
+**Archived** means the saved review uses an earlier development format.
+You can still inspect session history and cleanup outcomes. Refreshing
+cannot restore unsupported details. In a mixed history, available links
+remain visible and only read failures warrant a retry. The Console shows
+the broker’s counts and never infers support from age or version. Feature
+completion lists archived child reviews separately from missing links.
+
 **Refresh session** remains the canonical status read. The command
 read looks up the original owner record and receipt. Neither read repeats a
 source action, grants access, or closes work. A confirmed result can be read

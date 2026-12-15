@@ -85,6 +85,7 @@ export type CompletedChildEvidence = {
   completed_child_count: number;
   matched_child_count: number;
   unavailable_child_count?: number;
+  archived_child_count?: number;
   links: { url: string; work_items: { id: number; subject: string }[] }[];
 };
 
@@ -96,6 +97,11 @@ export function assertCompletedChildEvidence(value: unknown): CompletedChildEvid
   if (evidence.unavailable_child_count !== undefined &&
     (!Number.isSafeInteger(evidence.unavailable_child_count) || Number(evidence.unavailable_child_count) < 0 ||
       matched + Number(evidence.unavailable_child_count) > count)) throw new Error("Completed child evidence coverage is invalid.");
+  if (evidence.archived_child_count !== undefined &&
+    (!Number.isSafeInteger(evidence.archived_child_count) || Number(evidence.archived_child_count) < 1 ||
+      matched + Number(evidence.unavailable_child_count ?? 0) + Number(evidence.archived_child_count) > count)) {
+    throw new Error("Archived child evidence coverage is invalid.");
+  }
   const urls = new Set(), children = new Set();
   for (const value of evidence.links) {
     const link = completionObject(value);
