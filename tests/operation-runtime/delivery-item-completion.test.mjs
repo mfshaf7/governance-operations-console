@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { completionEvidence, assertCompletionContext } from "../../src/domain-workspaces/delivery/live-runtime/delivery-item-completion-contract.ts";
+import { completionEvidence, assertCompletionContext, assertCompletedChildEvidence } from "../../src/domain-workspaces/delivery/live-runtime/delivery-item-completion-contract.ts";
 import { readItemCompletionContext, submitItemCompletion } from "../../src/domain-workspaces/delivery/server/delivery-item-completion-client.ts";
 
 const env = { OOS_BASE_URL: "http://127.0.0.1:8080", OOS_CALLER_ID: "governance-operations-console", OOS_CALLER_SECRET: "test-only", GOVERNANCE_CONSOLE_OPERATOR_ID: "operator:test-owner" };
@@ -159,4 +159,12 @@ test("native ART can outlast the generic window and still return its actionable 
   await assert.rejects(submitItemCompletion(42, { expectedRevision: context.revision, nonSourceConfirmed: true, evidence }, options),
     error => error.code === "completion_evidence_invalid" && error.status === 422 && /code-formatted/.test(error.message));
   assert.equal(writes, 1);
+});
+
+test("archived child reviews are distinct from missing links and failed reads", () => {
+  const evidence = {completed_child_count:2,matched_child_count:0,unavailable_child_count:1,archived_child_count:1,links:[]};
+  assert.deepEqual(assertCompletedChildEvidence(evidence),evidence);
+  for (const count of [0,2,-1,0.5,"1"]) {
+    assert.throws(() => assertCompletedChildEvidence({...evidence,archived_child_count:count}));
+  }
 });

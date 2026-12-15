@@ -153,6 +153,7 @@ export function ExecutionWorkSessionModal({
   const nextAction = projection?.next_action ?? null;
   const verification = projection?.operating_verification;
   const closedReview = projection?.closed_review;
+  const archivedCount = projection?.closed_review_archived_count ?? 0;
   const setupItems = decision?.coveredWorkItemIds ?? draft?.covered_work_item_ids ?? [];
   const setupRepositories = [...new Set(setupItems.map(id => workRecords?.get(id)?.repository).filter(Boolean))];
   const configuredRepository = (projection?.configured_path?.landing_unit as { owner_repo?: unknown } | undefined)?.owner_repo;
@@ -368,6 +369,8 @@ export function ExecutionWorkSessionModal({
                 items={closedReview.passed_checks.map(name => ({ label: name, value: "Passed" }))} /> : null}
             </> : runtime.projectionStatus === "loading" || approvedGroup.status === "checking"
               ? <TerasLoadingState inline label="Checking the work covered…" />
+              : archivedCount > 0 && !projection?.closed_review_unavailable
+              ? <TerasContentTray description="The archived review can’t show which items were grouped together." />
               : <TerasContentTray description={runtime.projectionStatus === "offline" || projection?.session_id || projection?.state === "closed" || approvedGroup.status === "unavailable"
                 ? "The work covered by this session is unavailable. Refresh the session to check again."
                 : "Prepare the session to confirm which work items will be implemented together."} />}
@@ -624,7 +627,10 @@ export function ExecutionWorkSessionModal({
               <TerasPanelHeader
                 kicker="Work Session"
                 title="Session progress"
-                description={projection.cleanup_history && projection.closed_review_unavailable
+                description={archivedCount > 0
+                  ? "The earlier development format doesn’t support detailed review. Session history is still available." +
+                    (projection.closed_review_unavailable ? " Other reviews failed to load. Refresh the session to retry those reads." : "")
+                  : projection.cleanup_history && projection.closed_review_unavailable
                   ? "Some final reviews are unavailable. Only confirmed evidence is shown."
                   : projection.closed_review_unavailable ? "This session is closed. Its final review could not be read. Refresh the session to try again."
                   : projection.state === "closed" && !closedReview && !projection.facts && !projection.pull_request
@@ -847,7 +853,10 @@ function workSessionProgress(projection: DeliveryWorkSessionProjection) {
       { label: "Closed sessions", value: String(projection.cleanup_history.length) },
       { label: "Final reviews", value: projection.closed_review_unavailable
         ? projection.closed_review ? "Partially available" : "Unavailable"
+        : projection.closed_review_archived_count ? projection.closed_review ? "Partially available" : "Archived"
         : projection.closed_review ? "Finalized" : "No review recorded" },
+      ...(projection.closed_review_archived_count
+        ? [{ label: "Archived reviews", value: String(projection.closed_review_archived_count) }] : []),
       ...(projection.closed_review?.verification_recorded ? [{ label: "Verification", value: "Results recorded" }] : []),
     ];
   }
@@ -864,7 +873,8 @@ function workSessionProgress(projection: DeliveryWorkSessionProjection) {
       pullRequest === "open" ? "Open for review" : pullRequest === "draft" ? "Draft" : "No open pull request shown" }] : []),
     ...(!closed || checks ? [{ label: "Verification", value: checks === "ready" ? "Results recorded" :
       checks === "invalid" ? "Results need attention" : checks === "stale" ? "New results needed" : closed ? "Result unavailable" : "Results pending" }] : []),
-    ...(!closed || review ? [{ label: "Review record", value: review === "finalized" ? "Finalized" :
+    ...(projection.closed_review_archived_count ? [{ label: "Final review", value: "Archived" }] :
+      !closed || review ? [{ label: "Review record", value: review === "finalized" ? "Finalized" :
       review === "merge-ready" ? (pullRequest === "merged" ? "Merge review recorded" : "Ready for merge") :
       review === "draft" ? "Draft" : closed ? "Review unavailable" : "Final review pending" }] : []),
   ];

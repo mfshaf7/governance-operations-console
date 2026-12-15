@@ -673,6 +673,19 @@ test("history accepts distinct closed work groups and rebuilds without an action
     closed_review_unavailable:true, closed_review:{covered_work_item_ids:["work-item-714"],pull_request_urls:[], verification_recorded:false}};
   delete result.source;
   assert.deepEqual(assertDeliveryWorkSessionProjection(result),result);
+  const archived = {...result, closed_review_archived_count:2};
+  delete archived.closed_review; delete archived.closed_review_unavailable;
+  assert.deepEqual(assertDeliveryWorkSessionProjection(archived),archived);
+  const mixed = {...archived, closed_review_archived_count:1, closed_review:result.closed_review};
+  assert.deepEqual(assertDeliveryWorkSessionProjection(mixed),mixed);
+  for (const patch of [{closed_review_archived_count:3},{closed_review_archived_count:0},
+    {closed_review_archived_count:"1"},{closed_review_unavailable:true},{closed_review:result.closed_review},
+    {closed_review_archived_count:1},{state:"active"}]) {
+    assert.throws(() => assertDeliveryWorkSessionProjection({...archived,...patch}));
+  }
+  for (const patch of [{verification_recorded:true},{passed_checks:["Pass"]}]) {
+    assert.throws(() => assertDeliveryWorkSessionProjection({...mixed, closed_review:{...mixed.closed_review,...patch}}));
+  }
   for (const patch of [{session_id:first.session_id},{session_revision:first.finalized_at},{state:"cleanup-required"},
     {landing_unit_id:"work"},{cleanup_receipt:first},{cleanup_history:[]},{cleanup_history:[first]},
     {cleanup_history:[first,first]},{delivery_id:"delivery-699"},

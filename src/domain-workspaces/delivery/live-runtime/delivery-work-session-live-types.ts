@@ -166,6 +166,7 @@ export type DeliveryWorkSessionProjection = {
     verification_recorded: boolean;
     passed_checks?: string[];
   };
+  closed_review_archived_count?: number;
   closed_review_unavailable?: boolean;
   closeout?: DeliveryWorkSessionCloseout;
   command_receipt?: DeliveryWorkSessionCommandReceipt;

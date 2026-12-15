@@ -121,7 +121,7 @@ export function useDeliveryWorkSessionLiveRuntime(
       setSnapshot(current => keepConfirmedClosure && current?.projection?.state === "closed" &&
         current.projection.work_item_id === `work-item-${workItemId}`
         ? current.projection.closed_review ? current : {
-          ...current, projection: { ...current.projection, closed_review_unavailable: true },
+          ...current, projection: { ...current.projection, closed_review_archived_count: undefined, closed_review_unavailable: true },
         }
         : next);
     }

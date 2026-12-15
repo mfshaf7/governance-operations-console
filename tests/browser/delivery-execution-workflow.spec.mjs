@@ -53,10 +53,11 @@ async function harness(page, initial = {}){
       cleanup_history:[
         {session_id:"work-session:delivery-1:initial",landing_unit_id:"initial",outcome:"complete",finalized_at:at},
         {session_id:"work-session:delivery-1:fix",landing_unit_id:"fix",outcome:"complete-with-retained-resources",finalized_at:at},
-      ], session_revision:null, landing_unit_id:null, closed_review_unavailable:true,
-      closed_review:{ covered_work_item_ids:["work-item-3"],pull_request_urls:["https://github.com/example/work/pull/43"], verification_recorded:false },
+      ], session_revision:null, landing_unit_id:null,
+      ...(state.archived ? {closed_review_archived_count:2} : {closed_review_unavailable:true,
+      closed_review:{ covered_work_item_ids:["work-item-3"],pull_request_urls:["https://github.com/example/work/pull/43"], verification_recorded:false } }),
     } : state.feature && state.complete ? { cleanup_receipt:{ session_id:"work-session:delivery-1:workflow", outcome:"complete" },
-      ...(reviewRead ? { closed_review:{ covered_work_item_ids:["work-item-3","work-item-4"],
+      ...(state.archived ? {closed_review_archived_count:1} : reviewRead ? { closed_review:{ covered_work_item_ids:["work-item-3","work-item-4"],
         pull_request_urls:["https://github.com/example/work/pull/43"], verification_recorded:true } } : {}) } : {}),
     ...(state.pullRequest ? {pull_request:state.pullRequest} : {}),
     next_action:{authority:"operator-orchestration-service",code:state.code,...(state.requiredWork?{inputs:{work_item_id:`work-item-${state.requiredWork}`}}:{}),reason:state.reason??"Synthetic owner next action for the connected workflow check."}}};}
@@ -951,3 +952,18 @@ test("Done shows every closed session and labels partial review evidence without
   expect(state.errors).toEqual([]);
   expect(state.writes).toEqual([]);
 });
+
+for (const multipleSessions of [false, true]) {
+  test("Done labels archived review detail without suggesting a retry, multiple=" + multipleSessions, async ({page}) => {
+    const {state,modal}=await harness(page,{
+      history:true, feature:true, complete:true, sessionStatus:"closed", sessionId:null, omitSessionCoverage:true,
+      multipleSessions, archived:true, code:"initiative-work-remains",
+    });
+    await expect(modal.getByText("Archived",{exact:true})).toBeVisible();
+    await expect(modal).toContainText("Session history is still available");
+    await expect(modal).not.toContainText(/Refresh the session|No review recorded|Results recorded|unavailable/i);
+    await expect(modal.getByRole("region",{name:"Session actions"})).toHaveCount(0);
+    expect(state.errors).toEqual([]);
+    expect(state.writes).toEqual([]);
+  });
+}
