@@ -1,15 +1,23 @@
 "use client";
-import {TerasStatusItem,TerasList,TerasDialog,TerasDialogMetadata,TerasEmptyState,TerasReadoutField,TerasTechnicalDetails,TerasFieldStack,TerasContentTray} from "@/teras";
+import {TerasActionButton,TerasStatusItem,TerasList,TerasDialog,TerasDialogMetadata,TerasEmptyState,TerasReadoutField,TerasTechnicalDetails,TerasFieldStack,TerasContentTray} from "@/teras";
 import type {ModelProfileCheckProjection,ModelProfileRecord} from "../../../read-model/types/model-operations-types.ts";
 import {modelReadinessLabel,modelReadinessTone} from "../../shared/model-profile-display-model.ts";
 import {modelProfileCheckMetadata,modelProfileInspectorProjection} from "./model-profile-inspector-view-model.ts";
 export type ModelProfileInspector="latest-audit"|"policy"|"runtime";
-export function ModelProfileCheckDialog({check,onClose}:{check:ModelProfileCheckProjection|null;onClose:()=>void}) {
+export function ModelProfileCheckDialog({check,onClose,guidance,action}:{
+  check:ModelProfileCheckProjection|null;
+  onClose:()=>void;
+  guidance?:string;
+  action?:{label:string;open:()=>void};
+}) {
   const metadata = check ? modelProfileCheckMetadata(check) : null;
   return <TerasDialog contentOverflow="auto" height="content" width="standard" open={Boolean(check)} onClose={onClose}
     kicker="Permission check" title={check?.label ?? "Profile check"} description={check?.detail??""}>
     {metadata ? <TerasFieldStack spacing="normal">
       <TerasDialogMetadata ariaLabel="Check findings" items={metadata.findings} />
+      {guidance ? <TerasContentTray actionsLayout="inline" kicker="Next step" description={guidance}
+        actions={action ? <TerasActionButton size="table-compact" emphasis="primary" onClick={action.open}>{action.label}</TerasActionButton> : undefined}
+      /> : null}
       <TerasTechnicalDetails>
         <TerasDialogMetadata ariaLabel="Technical evidence" items={metadata.technical} />
       </TerasTechnicalDetails>

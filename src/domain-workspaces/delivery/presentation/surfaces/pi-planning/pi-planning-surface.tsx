@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import {
   TerasActionButton, TerasActionRow, TerasContentTray, TerasDialog, TerasEmptyState, TerasFieldGrid, TerasFieldStack, TerasMetadataList,
-  TerasInspectionSection, TerasList, TerasLoadingState, TerasModalShell, TerasNoteField, TerasPanel, TerasPanelHeader, TerasRecordCellText, TerasRecordMetaText,
+  TerasTechnicalDetails, TerasInspectionSection, TerasList, TerasLoadingState, TerasModalShell, TerasNoteField, TerasPanel, TerasPanelHeader, TerasRecordCellText, TerasRecordMetaText,
   TerasRecordTable, TerasSegmentedControl, TerasSelectField, TerasSignalItem, TerasStatusPill, TerasTextField,
 } from "@/teras";
 import { assertDeliveryChangeResult } from "../../../live-runtime/delivery-change-live-contract.ts";
@@ -61,6 +61,7 @@ export function DeliveryPIPlanningSurface(props: PIPlanningSurfaceProps) {
   const local = props.model.source_truth === "mock";
   const { source, onModelRead } = props;
   const [error, setError] = useState("");
+  const [readReference, setReadReference] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(!local);
   const activeRead = useRef<AbortController | null>(null);
   const requestedPI = useRef<string | null | undefined>(props.focusPackageId ? null : props.previousPI || undefined);
@@ -70,6 +71,7 @@ export function DeliveryPIPlanningSurface(props: PIPlanningSurfaceProps) {
     const controller = new AbortController();
     activeRead.current = controller;
     setRefreshing(true);
+    let reference: string | null = null;
     try {
       const query = new URLSearchParams({view:"planning"});
       if (requestedPI.current === null && focusNumber) query.set("focus", `delivery-${focusNumber}`);
@@ -80,6 +82,7 @@ export function DeliveryPIPlanningSurface(props: PIPlanningSurfaceProps) {
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(80_000)]),
       });
       if (controller.signal.aborted) return;
+      reference = response.headers.get("x-console-correlation-id");
       if (response.status === 401 || response.status === 403) {
         onModelRead(null);
         throw new Error("Your current session could not access PI Planning.");
@@ -92,8 +95,10 @@ export function DeliveryPIPlanningSurface(props: PIPlanningSurfaceProps) {
       if (controller.signal.aborted) return;
       onModelRead(body.projection);
       setError("");
+      setReadReference(null);
     } catch (failure) {
       if (controller.signal.aborted) return;
+      setReadReference(reference);
       setError(failure instanceof Error ? failure.message : "The planning source could not be loaded.");
       throw failure;
     } finally {
@@ -122,8 +127,14 @@ export function DeliveryPIPlanningSurface(props: PIPlanningSurfaceProps) {
   if (!local && !source) {
     return refreshing || !error ? <TerasLoadingState fill label="Loading PI Planning…" /> :
       <TerasContentTray fit="fill" role="alert" title="PI Planning couldn’t load"
-        description="Try reading the plan and its calendar again."
-        actions={<TerasActionButton emphasis="secondary" onClick={() => void refreshCurrent().catch(() => undefined)}>Retry loading</TerasActionButton>} />;
+        description={<TerasRecordMetaText tone="danger">{error}</TerasRecordMetaText>}
+        actionsLayout="inline"
+        actions={<TerasActionRow>
+          <TerasActionButton emphasis="secondary" onClick={() => void refreshCurrent().catch(() => undefined)}>Retry loading</TerasActionButton>
+          {props.onReturn ? <TerasActionButton emphasis="secondary" onClick={props.onReturn}>{props.returnLabel}</TerasActionButton> : null}
+        </TerasActionRow>}>
+        {readReference ? <TerasTechnicalDetails items={[{ label: "Request reference", value: readReference }]} /> : null}
+      </TerasContentTray>;
   }
   return <PIPlanningBoardSurface {...props} model={local ? props.model : source!}
     refresh={local ? undefined : refreshCurrent} readPI={local ? undefined : readPI}

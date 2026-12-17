@@ -54,18 +54,48 @@ result and source. Do not invent project names, accepted decisions or causal
 meaning from a hash. Exact identifiers and original summaries remain inspectable
 as technical evidence and in JSON export.
 
-Routine evidence reads are available through an explicit all-events choice;
-operator activity is the default. The interface shows how many loaded events
-are hidden by that choice. Source/outcome/search operate over loaded events and
-say so. A partial window is not a complete audit history.
+Recent activity shows up to eight events. It leaves out routine checks of
+saved records, such as retrieving a past approval. Failed, blocked and stale
+checks and checks requiring action remain eligible for the timeline.
+Visible tabs refresh every 20 seconds without
+overlap. Unchanged events reuse the last validated response in memory. Source
+status is checked again on each refresh. Expand **Technical evidence and
+original record** for one authenticated detail read. A failure there can be
+retried independently.
 
-History extends the same OOS/WGCF cursor reads in bounded pages on explicit
-request. The browser supplies only closed owner selectors and bounded opaque
-cursors, never credentials, endpoints or arbitrary paths. Failed continuation
-retains existing events and offers retry; identical events deduplicate and
-conflicting owner identities fail closed. Initial source refreshes do not erase
-an operator's loaded history. Export describes exactly its loaded coverage.
-The Console remains a projection, not a second ledger or owner authority.
+Each event shows its outcome on the right. **View all activity** opens Activity
+History. Under the event count, select **Include record lookups** to see
+when the system checks a saved
+record, such as a past approval. The box starts unchecked on each open. It
+applies to the history results and their export. Changing it starts at the
+first page, keeps the other filters and leaves recent activity unchanged. Search by name, action, ID or
+reference and narrow by source, outcome and time. Choose the last hour, 24
+hours, 7 days or 30 days, or enter a custom UTC range. **From** includes the
+entered time and **Before** excludes it. The upper bound is fixed when opening
+history or changing the time range. Reopen history for newer events.
+
+The Console merges independent source pages in chronological order, advancing
+only through consumed events. Workflow and governance services filter by time.
+The Console searches readable labels and safe references across bounded
+windows. Scroll to the end of the Event timeline or reach its final event
+by keyboard to load older events. If the first page fits without scrolling,
+History checks one more page automatically when available. If there are still
+too few matches to scroll or a page adds no matches, use **Continue search**
+below the results. A failed read stops automatic loading until you retry.
+
+A response contains up to 25 matches. The browser retains up to 200, removing
+newer matches first as older ones load. **Export JSON** includes
+the displayed matching events, selection, coverage, number removed and whether
+there are older pages. Source counts describe reads and can differ from the
+visible count.
+
+A partial result identifies affected sources. Available records can still be
+paged while coverage stays consistent. Truncated reads stop advancement. A
+failed continuation keeps the previous view and offers **Retry**. Reopen
+history if coverage has changed. Losing access clears both views and disables
+export until a fresh authorized read. Browser requests carry bounded selectors
+and opaque positions. Credentials and service addresses stay on the server.
+Each service remains authoritative for its own events.
 
 ## Recent AI activity
 
@@ -142,8 +172,8 @@ and technical evidence. Primary copy connects the operation, affected subject,
 result and available next action. Expand OOS/CGG on first explanation and state
 what a reachability probe does and does not establish. Do not infer a project
 name or causal explanation from a digest. Technical evidence is inspectable,
-not replaced by vague reassurance. Routine successful reads can be filtered;
-failed reads or events with required next actions remain operator-visible.
+not replaced by vague reassurance. Activity History can include routine checks of saved records.
+The default view keeps failures and events requiring action visible.
 
 VMEM cards and chart legends use the compact `VMEM` label and numeric
 committed/limit values. The selected detail view retains the accounting explanation.
@@ -168,3 +198,17 @@ exact match for the loaded events permits reuse. Source health, timestamps and
 continuations come from the new check. History keeps its own selection when
 browsing older pages. Closing it leaves the recent detail attached to a visible
 row. The embedded and floating agents retain independent conversations.
+
+## Checking primary Console reads
+
+- AI activity separates the latest and earlier pages by operator, selection
+  and source revision. A denied read clears the affected entries and details.
+  A temporary outage can leave a marked stale result. Check recovery using the
+  same read without resending a command.
+- Runtime readiness polling stops when the tab is hidden. A slow request is
+  cancelled after five seconds and polls do not overlap.
+- Lifecycle summaries read at most five pages of 100. Treat a truncated result
+  as a limited view. A version check may confirm that an existing selection is
+  unchanged. It does not prove that the journal contains only those 500 entries.
+- Governance Activity combines independent sources. Check source coverage before
+  interpreting an empty search or using the export as an audit record.

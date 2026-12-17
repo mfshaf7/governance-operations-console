@@ -3,7 +3,7 @@ import type { HTMLAttributes, ReactNode } from "react";
 import styles from "./teras-patterns.module.css";
 import { cx } from "./teras-utils";
 
-type TerasDetailGridVariant = "balanced" | "media";
+type TerasDetailGridVariant = "balanced" | "media" | "main-aside" | "paired";
 
 export function TerasDetailGrid({
   children,

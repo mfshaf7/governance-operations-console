@@ -58,6 +58,7 @@ export function DeliveryPackageWorkflowRouter({
       <DeliveryWorkDesignSessionModal
         onCanonicalChanged={async () => { onRefreshRegister(); await onCanonicalChanged?.(); }}
         readOnly={readOnly}
+        returnLabel={packageAction.returnLabel}
         key={packageAction.deliveryPackage.delivery_package_id}
         onApplied={(record) => {
           setPendingRefinementPackageId(
@@ -90,6 +91,7 @@ export function DeliveryPackageWorkflowRouter({
       <DeliveryRefinementWorkflowModal
         onCanonicalChanged={async () => { onRefreshRegister(); await onCanonicalChanged?.(); }}
         readOnly={readOnly}
+        returnLabel={packageAction.returnLabel}
         key={packageAction.deliveryPackage.delivery_package_id}
         onClose={onCloseRefinement}
         sourceWorkDesignPackage={sourceWorkDesignPackageForRefinement(

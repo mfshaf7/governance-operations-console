@@ -326,6 +326,7 @@ presentation/surfaces/pi-planning/pi-planning-surface.tsx
 presentation/surfaces/pi-planning/pi-planning-calendar-dialog.tsx
 presentation/surfaces/pi-planning/pi-planning-feature-dialog.tsx
 presentation/surfaces/pi-planning/pi-planning-carryover-dialog.tsx
+live-runtime/intake-register-contract.ts
 live-runtime/pi-planning-change.ts
 presentation/surfaces/catalog/catalog-values-panel.tsx
 presentation/surfaces/catalog/catalog-view-model.ts
@@ -369,9 +370,10 @@ presentation/surfaces/home/home-recent-activity-panel.tsx
 presentation/surfaces/home/home-surface.tsx
 presentation/surfaces/home/home-types.ts
 presentation/surfaces/home/home-view-model.ts
-presentation/surfaces/home/home-workspace-status-model.ts
-presentation/surfaces/home/home-workspace-status-panel.tsx
+presentation/surfaces/intake/intake-handoff-register.tsx
+presentation/surfaces/intake/intake-handoff-view-model.ts
 presentation/surfaces/intake/intake-modals.tsx
+presentation/surfaces/intake/intake-receipt-dialog.tsx
 presentation/surfaces/intake/intake-register-table.tsx
 presentation/surfaces/intake/intake-selected-source.tsx
 presentation/surfaces/intake/intake-surface.tsx
@@ -595,6 +597,7 @@ server/delivery-project-runtime-api-route.ts
 server/delivery-execution-pi-query.ts
 server/delivery-register-query.ts
 server/project-context.ts
+server/delivery-activity-query.ts
 server/delivery-intake-register-query.ts
 server/delivery-workspace-oos-client.ts
 server/refinement-catalog-api-routes.ts

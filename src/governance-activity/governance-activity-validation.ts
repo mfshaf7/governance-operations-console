@@ -81,3 +81,15 @@ export function timestamp(value: unknown, label: string): string {
 export function invalid(message: string): never {
   throw new GovernanceActivityValidationError(message);
 }
+
+export function validPosition(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,4096}$/.test(value);
+}
+
+export function parsePositions(value: unknown) {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > 100 || !value.every(validPosition)) {
+    invalid("Invalid activity positions.");
+  }
+  return value as string[];
+}

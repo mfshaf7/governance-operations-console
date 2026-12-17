@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { getDeliveryEffectivePackagePosture } from "../../src/domain-workspaces/delivery/domain/delivery-package-posture.ts";
-import { deliveryWorkspaceComponentStatuses } from "../../src/domain-workspaces/delivery/presentation/workspace/workspace-status-model.ts";
+import { deliveryWorkspaceStatusItems } from "../../src/domain-workspaces/delivery/presentation/workspace/workspace-status-model.ts";
 import { productPortfolioReadModel } from "../../src/domain-workspaces/portfolio/read-model/product-portfolio-read-model.ts";
 import { productPortfolioWorkspaceStatuses } from "../../src/domain-workspaces/portfolio/presentation/workspace/product-portfolio-workspace-view-model.ts";
 import { proposalWorkspaceStatus } from "../../src/domain-workspaces/proposal/read-model/fixtures/proposal-workspace-status.fixture.ts";
@@ -161,7 +161,7 @@ test("completed operation status models identify fixture-backed authority as loc
     retired: 0,
     total: 0,
   });
-  const deliveryStatuses = deliveryWorkspaceComponentStatuses({
+  const deliveryStatuses = deliveryWorkspaceStatusItems({
     generated_at: "2026-07-10T00:00:00.000Z",
     projection_state: {
       checked_at: "2026-07-10T00:00:00.000Z",
@@ -170,7 +170,7 @@ test("completed operation status models identify fixture-backed authority as loc
       status: "fresh",
     },
     source_truth: "mock",
-  });
+  }, { status:"loading", snapshot:null }, true, false);
 
   assert.equal(proposalWorkspaceStatus.items[0].state, "local");
   assert.equal(repositoryWorkspaceStatus.items[0].state, "local");
@@ -182,8 +182,9 @@ test("completed operation status models identify fixture-backed authority as loc
     prototypeStatus.items.find((item) => item.id === "source-projection")?.state,
     "local",
   );
-  assert.equal(deliveryStatuses[0].state, "local");
-  assert.equal(deliveryStatuses[0].facts[1].value, "not connected");
+  assert.deepEqual(deliveryStatuses.map(item => item.id), ["projection", "write-path"]);
+  assert.ok(deliveryStatuses.every(item => item.stateLabel === "Preview"));
+  assert.match(deliveryStatuses[0].detail, /local sample/);
 });
 
 function metricValues(metrics) {

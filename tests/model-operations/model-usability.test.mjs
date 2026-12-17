@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {requestProjection} from '../support/model-profile-request-fixture.mjs';
 import {modelProfileReferenceFields,emptyModelProfileRequestDraft} from '../../src/domain-workspaces/model-operations/work-model/profile-requests/model-profile-request-model.ts';
 import {projectLiveModelOperationsReadModel} from '../../src/domain-workspaces/model-operations/live-runtime/model-operations-live-projection.ts';
-import {modelProfileDashboardProjection} from '../../src/domain-workspaces/model-operations/presentation/dashboards/model-profile/model-profile-dashboard-view-model.ts';
+import {modelProfileDashboardProjection,modelProfileReferenceFacts} from '../../src/domain-workspaces/model-operations/presentation/dashboards/model-profile/model-profile-dashboard-view-model.ts';
 import {modelProfileInspectorProjection} from '../../src/domain-workspaces/model-operations/presentation/dialogs/profile-inspector/model-profile-inspector-view-model.ts';
 import {filterModelProfiles, modelSelectedProfileAction} from '../../src/domain-workspaces/model-operations/presentation/surface/model-operations-control-view-model.ts';
 import {modelProfileAvailability} from '../../src/domain-workspaces/model-operations/read-model/selectors/model-profile-selectors.ts';
@@ -18,9 +18,22 @@ test('reference reuse preserves new identity, intent and data choices; never cop
  assert.equal(draft.outputSchemaPath,original.request.profile_intent.required_output_schema_ref.path);
  assert.equal(Object.hasOwn(fields,'decision_ref'),false);assert.notEqual(draft.requestId,original.request_id);
 });
+test('Reference shows the exact policy identifiers and read time independently of the last change',()=>{
+ const profile=policyProfile();
+ profile.policy.source.observedAt='2026-12-17T00:00:00.000Z';
+ profile.latestAudit.observedAt='2026-12-10T00:00:00.000Z';
+ assert.deepEqual(modelProfileReferenceFacts(profile),[
+  {label:'Profile ID',value:'agent-console-assist-v1'},
+  {label:'Purpose code',value:'agent-console-assist'},
+  {label:'Policy source',value:'platform-model-profile-source://'+'a'.repeat(40)},
+  {label:'Source revision',value:'a'.repeat(40)},
+  {label:'Evidence read',value:'2026-12-17T00:00:00.000Z'},
+ ]);
+ assert.match(modelProfileDashboardProjection(profile).referenceDescription,/policy changes only/i);
+});
 test('bounded policy permission never becomes provider health or invocation audit in the dashboard',()=>{
  const profile=policyProfile(),view=modelProfileDashboardProjection(profile);
- assert.equal(profile.evidenceScope,'policy-summary');assert.equal(view.accessLabel,'Policy permits use');
+ assert.equal(profile.evidenceScope,'policy-summary');assert.equal(view.status.title,'Policy permits use');
  assert.equal(view.checks.length,5);assert.equal(view.evidenceLabel,'Profile change evidence');
  const policy=modelProfileInspectorProjection(profile,'policy'),audit=modelProfileInspectorProjection(profile,'latest-audit');
  assert.doesNotMatch(JSON.stringify(policy),/Platform-controlled/);assert.equal(audit.bounded,true);assert.match(JSON.stringify(audit.details),/profile-change receipt/);
@@ -36,6 +49,88 @@ test('selected profile explains a workflow block when the profile policy allows 
   const action = modelSelectedProfileAction(profile, availability);
   assert.equal(action.kicker, 'Needs attention');
   assert.equal(action.description, 'No workflow is currently permitted to use this profile.');
+  const {status} = modelProfileDashboardProjection(profile);
+  assert.equal(status.description, action.description);
+  assert.equal(status.label,'Blocked');
+  assert.equal(status.tone,'danger');
+  assert.equal(status.reviewId,'consumer-contract');
+});
+test('The profile check keeps the required action even without a workflow blocker record', () => {
+  const profile = policyProfile();
+  profile.consumers = [];
+  profile.accessPlane.activationAllowed = false;
+  profile.requiredMove = { ...profile.requiredMove, label:'Review activation', detail:'Check the activation evidence.' };
+  for (const lifecycle of ['active', 'retired', 'exception', 'suspended']) {
+    profile.policy.lifecycle = lifecycle;
+    const view = modelProfileDashboardProjection(profile);
+    const facts = view.checks.find(check=>check.id==='profile-policy').facts;
+    assert.equal(facts.find(f=>f.label==='Required action').value,profile.requiredMove.label);
+    assert.equal(facts.find(f=>f.label==='Reason').value,profile.requiredMove.detail);
+  }
+});
+test('Only a current, suspended policy offers an activation review', () => {
+  const profile = policyProfile();
+  const ready = modelProfileDashboardProjection(profile);
+  assert.equal(ready.status.label,'Active');
+  assert.equal(ready.status.tone,'ok');
+  assert.equal(ready.status.policyIntent,'amend');
+  assert.equal(ready.status.reviewId,undefined);
+  profile.policy.lifecycle = 'suspended';
+  const suspended = modelProfileDashboardProjection(profile);
+  assert.equal(suspended.status.label,'Suspended');
+  assert.equal(suspended.status.tone,'warn');
+  assert.equal(suspended.status.policyIntent,'activate');
+  assert.equal(suspended.status.reviewId,undefined);
+  assert.match(suspended.status.description,/Security/);
+  for (const freshness of ['stale','unknown']) {
+    profile.policy.source.freshness = freshness;
+    const outdated = modelProfileDashboardProjection(profile);
+    assert.equal(outdated.status.policyIntent,undefined);
+    assert.equal(outdated.status.reviewId,'profile-policy');
+    assert.equal(outdated.status.tone,'stale');
+  }
+  profile.policy.source.freshness = 'current';
+  profile.policy.lifecycle = 'exception';
+  const exception = modelProfileDashboardProjection(profile);
+  assert.equal(exception.status.label,'Exception');
+  assert.equal(exception.status.reviewId,'access-plane');
+  assert.equal(exception.status.policyIntent,'amend');
+  profile.policy.lifecycle = 'retired';
+  const retired = modelProfileDashboardProjection(profile);
+  assert.equal(retired.status.policyIntent,undefined);
+  assert.equal(retired.status.label,'Retired');
+  assert.equal(retired.status.tone,'muted');
+  assert.equal(retired.status.reviewId,undefined);
+  assert.match(retired.status.description,/read-only/);
+});
+test('Profile status points at the outstanding check even if one workflow is allowed', () => {
+  const profile = policyProfile();
+  for (const [field,id] of [['security','security-acceptance'],['runtime','runtime-controls'],['accessPlane','access-plane']]) {
+    profile[field].state = 'blocked';
+    const view = modelProfileDashboardProjection(profile);
+    assert.equal(view.status.label,'Blocked');
+    assert.equal(view.status.tone,'danger');
+    assert.equal(view.status.reviewId,id);
+    assert.equal(view.status.policyIntent,'amend');
+    profile[field].state = 'ready';
+  }
+  profile.consumers.push({...profile.consumers[0],eligibility:'blocked',blockers:[]});
+  const mixed = modelProfileDashboardProjection(profile);
+  assert.equal(mixed.status.reviewId,'consumer-contract');
+  assert.equal(mixed.status.label,'Limited');
+  assert.match(mixed.checkGuidance['consumer-contract'],/workflow maintainer/);
+});
+test('An eligible workflow does not hide another workflow’s blockers', () => {
+  const profile = policyProfile();
+  assert.equal(modelProfileDashboardProjection(profile).status.label, 'Active');
+  const blocker = {id:'blocked', label:'Access denied', detail:'Review access.', owner:'sample-project'};
+  profile.consumers.push({...profile.consumers[0], eligibility:'blocked', blockers:[blocker]});
+  const view = modelProfileDashboardProjection(profile);
+  assert.equal(view.status.label,'Limited');
+  assert.equal(view.status.tone,'warn');
+  const check=view.checks.find(check=>check.id==='consumer-contract');
+  assert.equal(check.stateLabel,'Limited');
+  assert.ok(check.facts.some(f=>f.label.includes(blocker.label)&&f.value.includes(blocker.detail)));
 });
 test('routing register separates reasoning and connection while preserving false native effort',()=>{
  const registry=modelRuntimePreviewRegistry(),row=modelRouteRegisterContent(registry,defaultModelScope,{});

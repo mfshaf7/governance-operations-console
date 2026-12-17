@@ -82,6 +82,7 @@ export function DeliveryIntakeRegisterTable({
 
   return (
     <TerasRecordTable
+      profile="register"
       ariaLabel="Delivery intake"
       columns={columns}
       fill

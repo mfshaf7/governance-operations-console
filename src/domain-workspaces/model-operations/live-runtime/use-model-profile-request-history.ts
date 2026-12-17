@@ -25,7 +25,7 @@ async function readRequests(params: URLSearchParams, signal: AbortSignal, previe
   if (!response.ok) {
     throw Object.assign(new Error("Request history could not be loaded. The profile register remains available."), { status: response.status });
   }
-  const page = assertModelProfileRequestPage(await response.json(), params.get("cursor"));
+  const page = assertModelProfileRequestPage(await response.json(), params.get("cursor"), Number(params.get("limit") ?? 25));
   return { rows: page.requests, nextCursor: page.next_cursor };
 }
 

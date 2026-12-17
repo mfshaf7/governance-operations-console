@@ -65,6 +65,9 @@ export async function readAiActivity({ cursor, config = resolveConsoleOosOperato
     cache: "no-store", signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(12000)]) : AbortSignal.timeout(12000),
     headers: { ...consoleMutationAttributionHeaders(), Accept: "application/json", "x-oos-caller-id": config.callerId, "x-oos-caller-secret": config.callerSecret, "x-oos-operator-id": config.operatorId },
   });
+  if (response.status === 401 || response.status === 403) {
+    throw Object.assign(Error("AI activity access denied."), { status: response.status });
+  }
   if (!response.ok) throw Error("AI request history is unavailable from its owner.");
   if (!response.body) throw Error("AI history returned no projection.");
   const reader = response.body.getReader(); let size = 0; const chunks: Uint8Array[] = [];

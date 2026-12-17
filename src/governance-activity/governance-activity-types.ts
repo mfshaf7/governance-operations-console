@@ -17,7 +17,9 @@ export type GovernanceActivitySource = Readonly<{
 }>;
 
 export type GovernanceActivitySnapshot = Readonly<{
-  continuations?: readonly Readonly<{ owner: "oos" | "wgcf"; cursor: string }>[];
+  nextCursor?: string | null;
+  moreRecent?: boolean;
+  evidenceDeferred?: boolean;
   error: string | null;
   events: readonly ConsoleActivityEvent[];
   mode: GovernanceActivityMode;
@@ -26,3 +28,17 @@ export type GovernanceActivitySnapshot = Readonly<{
   status: GovernanceActivityStatus;
   truncated: boolean;
 }>;
+
+export const activityOwners = {
+  oos: "operator-orchestration-service",
+  wgcf: "workspace-governance-control-fabric",
+} as const;
+
+export type ActivityQuery = {
+  source: string;
+  outcome: "all" | ConsoleActivityEvent["outcome"];
+  includeRoutine: boolean;
+  query: string;
+  start?: string;
+  end?: string;
+};

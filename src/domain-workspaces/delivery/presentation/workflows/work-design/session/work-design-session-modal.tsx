@@ -27,6 +27,7 @@ type WorkDesignModalProps = {
   onCanonicalChanged?: () => Promise<void>;
   onClose: () => void;
   workflow: DeliveryWorkDesignWorkflow;
+  returnLabel?: string;
 };
 
 export function DeliveryWorkDesignSessionModal(props: WorkDesignModalProps) {
@@ -48,7 +49,7 @@ function DeliveryWorkDesignSessionBody(props: WorkDesignModalProps) {
     try {return {tree:deliveryHistoryDesignTree(source.projection,props.workflow.deliveryPackage.delivery_package_id) ?? undefined,error:null};}
     catch {return {tree:undefined,error:"The selected package tree could not be verified."};}
   }, [props.readOnly,props.workflow.deliveryPackage.delivery_package_id,source.mode,source.projection,savedTree]);
-  if (props.readOnly && !retained.tree) return <TerasDialog open title="Design Hub" kicker="Work Design Session" description={props.workflow.deliveryPackage.display_name} contentOverflow="auto" height="content" width="standard" closeLabel="Close Design Hub" onClose={props.onClose} actions={<TerasActionButton onClick={props.onClose}>Back to Register</TerasActionButton>}>
+  if (props.readOnly && !retained.tree) return <TerasDialog open title="Design Hub" kicker="Work Design Session" description={props.workflow.deliveryPackage.display_name} contentOverflow="auto" height="content" width="standard" closeLabel="Close Design Hub" onClose={props.onClose} actions={<TerasActionButton onClick={props.onClose}>{props.returnLabel ?? "Back to Register"}</TerasActionButton>}>
     {retained.error || source.projectionError ? <TerasEmptyState>{retained.error ?? source.projectionError}</TerasEmptyState> : source.loading ? <TerasLoadingState label="Loading saved Work Design…" skeleton="details" /> : <TerasEmptyState>No saved Work Design tree is available for this item.</TerasEmptyState>}
   </TerasDialog>;
   return <WorkDesignSession {...props} retainedTree={retained.tree}/>;
@@ -57,6 +58,7 @@ function DeliveryWorkDesignSessionBody(props: WorkDesignModalProps) {
 function WorkDesignSession({
   readOnly = false,
   retainedTree,
+  returnLabel,
   onApplied,
   onCanonicalChanged,
   onClose,
@@ -76,7 +78,7 @@ function WorkDesignSession({
       height={controller.footerProps.activeStep === "hub" ? "content" : "fill"}
       width={controller.shellWidth}
       description={controller.sessionShellCopy.description}
-      footer={<><SavedWorkStatus/><WorkDesignSessionFooter {...controller.footerProps} /></>}
+      footer={<><SavedWorkStatus/><WorkDesignSessionFooter {...controller.footerProps} returnLabel={returnLabel} /></>}
       kicker={readOnly ? "Work Design Session · Read-only" : "Work Design Session"}
       bodyLayout="fill"
       modalAttributes={{

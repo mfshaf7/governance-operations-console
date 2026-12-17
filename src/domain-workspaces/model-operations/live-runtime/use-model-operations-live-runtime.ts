@@ -11,6 +11,7 @@ const recoveryStore=createBrowserOperationDraftStore();
 export function useModelOperationsLiveRuntime(enabled = true) {
   const [snapshot,setSnapshot]=useState<ModelOperationsLiveSnapshot|null>(null);
   const [current,setCurrent]=useState(false);
+  const [accessDenied,setAccessDenied]=useState(false);
   const [pending,setPending]=useState(false),[error,setError]=useState<string|null>(null);
   const [recoveryId,setRecoveryId]=useState<string|null>(null);
   const alive=useRef(true),sequence=useRef(0),recoveryRef=useRef<string|null>(null);
@@ -29,12 +30,14 @@ export function useModelOperationsLiveRuntime(enabled = true) {
     const token=++sequence.current;
     const operation=(async()=>{
       let next:ModelOperationsLiveSnapshot;
+      let denied=false;
       try{
         const response=await fetch("/api/model-operations",{cache:"no-store",signal:AbortSignal.timeout(30_000)});
         const body:unknown=await response.json().catch(()=>null);
+        denied=response.status===401||response.status===403;
         next=response.ok?assertModelOperationsLiveSnapshot(body):offlineSnapshot(body);
       }catch(cause){next=offlineSnapshot(cause);}
-      if(alive.current&&token===sequence.current){setSnapshot(next);setCurrent(next.status==="current");}
+      if(alive.current&&token===sequence.current){setSnapshot(next);setAccessDenied(denied);setCurrent(next.status==="current");}
       return next;
     })();
     reading.current=operation;
@@ -68,10 +71,10 @@ export function useModelOperationsLiveRuntime(enabled = true) {
     void operation.finally(()=>{if(submitting.current===operation)submitting.current=null;}).catch(()=>undefined);
     return operation;
   },[clearRecovery,refresh]);
-  return {error,pending,refresh,snapshot,current:enabled&&current,submitCreate,recoveryId,clearRecovery};
+  return {error,pending,refresh,snapshot,accessDenied,current:enabled&&current,submitCreate,recoveryId,clearRecovery};
 }
 function offlineSnapshot(value:unknown):ModelOperationsLiveSnapshot {
-  return {error:isModelOperationsLiveApiError(value)?value.error:value instanceof Error?value.message:"Purpose profiles are unavailable. Retry the source read.",
+  return {error:isModelOperationsLiveApiError(value)?value.error:value instanceof Error?value.message:"Couldn’t load purpose profiles.",
     mode:"live",observedAt:new Date().toISOString(),readModel:null,requests:[],source:null,status:"offline"};
 }
 function clientError(value:unknown) {

@@ -20,10 +20,10 @@ function modelProjectionSourceMetadata(
   ];
 }
 
-export function modelProfileCheckMetadata(check: ModelProfileCheckProjection) {
+export function modelProfileCheckMetadata(check: ModelProfileCheckProjection & {stateLabel?:string}) {
   const findings: TerasDialogMetadataFact[] = [
     { label: "Check", value: check.label },
-    { label: "State", value: modelReadinessLabel(check.state) },
+    { label: "State", value: check.stateLabel ?? modelReadinessLabel(check.state) },
     ...check.facts,
   ];
   return { findings, technical: modelProjectionSourceMetadata(check.source) };

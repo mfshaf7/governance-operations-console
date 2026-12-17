@@ -85,10 +85,14 @@ Live loading, denied or unavailable connections never use these examples.
 
 The register reads bounded pages from the existing custody owner using
 `view=register`, with one latest successful receipt per immutable repository ID.
-It does not reconstruct the list from all creation/link requests. **Load more
-repositories** makes further pages available without a fixed total-record cliff.
-When more pages remain, summary, search and filters explicitly cover loaded
-repositories. This list is recorded custody evidence, not a fresh GitHub check.
+Account selection uses the verified provider identity before looking up
+registration status. Search includes the resulting status and next action.
+Search and account determine the counts across all matching records. Status
+and page selection narrow only the visible rows. Each count request can scan
+four custody pages of 25. Accumulate all windows before reporting totals.
+After a restart the service verifies its private lookup against the original
+files and opens the selected records. A missing lookup requires a full rebuild.
+The evidence reflects recorded custody. Use verification for a fresh GitHub check.
 
 Request history is separate and paged on demand. Opening a repository's History
 selects its immutable provider ID; opening a Proposal request selects its exact

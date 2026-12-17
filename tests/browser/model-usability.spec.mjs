@@ -1,4 +1,5 @@
 import {test,expect} from '../support/filled-surface-layout.mjs';
+import { checkProfileDashboardSizing } from '../support/model-profile-dashboard-sizing.mjs';
 import {requestProjection,requestSummary as profileRequestSummary} from '../support/model-profile-request-fixture.mjs';
 import {execFileSync} from 'node:child_process';
 const inputs=JSON.parse(execFileSync(process.execPath,['--experimental-strip-types','--disable-warning=MODULE_TYPELESS_PACKAGE_JSON','--input-type=module','-e',`import {repositoryUiFixture} from './tests/support/repository-ui-fixture.mjs';import {modelRuntimePreviewRegistry} from './src/domain-workspaces/model-operations/read-model/fixtures/model-runtime.fixture.ts';import {projectLiveModelOperationsReadModel} from './src/domain-workspaces/model-operations/live-runtime/model-operations-live-projection.ts';const zero='sha256:'+'0'.repeat(64);process.stdout.write(JSON.stringify({capabilities:(await repositoryUiFixture()).capabilities,registry:modelRuntimePreviewRegistry(),readModel:projectLiveModelOperationsReadModel({sourceProjection:{source:{source_version:'a'.repeat(40)},digest:zero,profiles:[{profile_id:'agent-console-assist-v1',lifecycle:'active',purpose:'agent-console-assist',allowed_callers:['governance-operations-console/agent-console'],selected_environments:['dev-integration'],activation:{activation_allowed:true,reason:'Accepted policy'},security_review_ref:{uri:'review://synthetic',digest:zero}}]}})}));`],{encoding:'utf8'}));
@@ -35,12 +36,82 @@ for(const width of [1280,1700])test(`policy dashboard and compact routing are re
  await control.getByRole('button',{name:'Open Profile Dashboard',exact:true}).click();const dashboard=page.getByRole('dialog',{name:'Model Profile Dashboard',exact:true});
  await expect(dashboard.getByText('Policy permits use',{exact:true})).toBeVisible();await expect(dashboard.getByText('Profile change evidence',{exact:true})).toBeVisible();await expect(dashboard.getByText('Platform-controlled',{exact:true})).toHaveCount(0);
  const content=dashboard.getByRole('region',{name:'Workflow eligibility and profile evidence'});await expect(content).toBeVisible();expect(await dashboard.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
+ const reference=dashboard.getByRole('region',{name:'Profile reference',exact:true});
+ await expect(reference.getByRole('table',{name:'Profile reference facts'})).toBeVisible();
+ await expect(reference.getByText('platform-model-profile-source://'+'a'.repeat(40),{exact:true})).toBeVisible();
+ await expect(reference.locator('details')).toHaveCount(0);
+ const actions=reference.locator(':scope > [data-teras-action-row="true"]:last-child');
+ await expect(actions.getByRole('button')).toHaveText(['Inspect policy','Inspect activation','Inspect evidence']);
  await dashboard.screenshot({path:test.info().outputPath('dashboard.png')});
- await dashboard.getByRole('button',{name:'Models & routing',exact:true}).click();await expect(dashboard).toHaveCount(0);
+ await dashboard.getByRole('button',{name:'View routing',exact:true}).click();await expect(dashboard).toHaveCount(0);
+ await control.getByRole('button',{name:'All workflows',exact:true}).click();
  await expect(control.getByRole('columnheader',{name:'Reasoning / thinking',exact:true})).toBeVisible();await expect(control.getByRole('row').filter({has:page.getByRole('cell',{name:'System default',exact:true})})).toContainText('High');
+ await control.getByRole('row').filter({has:page.getByRole('cell',{name:'System default',exact:true})}).click();
  await control.screenshot({path:test.info().outputPath('routing-register.png')});await control.getByRole('button',{name:'Review routing',exact:true}).click();const routing=page.getByRole('dialog',{name:'Workflow routing',exact:true});
  await expect(routing.locator('[data-height="content"][data-width="standard"]')).toHaveCount(1);const box=await routing.locator('[data-width="standard"]').boundingBox();expect(box.width).toBeLessThanOrEqual(753);expect(await routing.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
  await routing.screenshot({path:test.info().outputPath('routing-dialog.png')});expect(writes).toEqual([]);
+});
+test.describe('Model Profile desktop sizing',()=>{
+test.use({viewport:{width:2560,height:1440},deviceScaleFactor:1});
+test('profile dashboard closes to the selected capability without a second return button',async({page})=>{
+ const {control,writes}=await open(page,async(route,{path,snapshot,req})=>{
+  if(path!=='/api/model-operations'||req.method()!=='GET')return false;
+  const policy=snapshot.readModel.profiles[0].policy;
+  const selected=inputs.registry.capabilities[1];
+  policy.capabilityId=selected.capability_id;
+  policy.profileId=selected.selected_profile_id;
+  await route.fulfill({json:snapshot});
+  return true;
+ });
+ await control.getByRole('radio',{name:'Models & routing',exact:true}).click();
+ await control.getByRole('button',{name:'Choose permission profile'}).click();
+ const chooser=page.getByRole('dialog',{name:'Permission profile selection',exact:true});
+ await chooser.getByRole('button',{name:'Console AI Capability'}).click();
+ await page.getByRole('option',{name:'Sample Assistant',exact:true}).click();
+ const modal=page.locator('[data-teras-modal="model-profile-dashboard"]');
+ for(const useEscape of [false,true]){
+  await chooser.getByRole('button',{name:'View current profile'}).click();
+  await expect(modal).toBeVisible();
+  await expect(modal.locator(':scope > header button')).toHaveCount(1);
+  await expect(modal.locator(':scope > footer')).toHaveCount(0);
+  await expect(modal.getByRole('button',{name:/^Back to/i})).toHaveCount(0);
+  if(useEscape){
+   await modal.getByRole('button',{name:'View routing'}).click();
+   const back=control.locator('[data-teras-modal="model-operations-control"] > footer').getByRole('button',{name:'Back to profile',exact:true});
+   await expect(back).toBeInViewport({ratio:1});
+   await back.click();
+   await expect(modal).toBeVisible();
+   await page.keyboard.press('Escape');
+  }else await modal.getByRole('button',{name:'Close modal'}).click();
+  await expect(chooser).toBeVisible();
+  await expect(chooser).toContainText('Sample Assistant');
+ }
+ expect(writes).toEqual([]);
+});
+test('workflow refresh scrolls the right column without resizing Model Profile',async({page})=>{
+ await page.clock.install();
+ let count=1;
+ const {control,writes}=await open(page,async(route,{path,snapshot})=>{
+  if(path!=='/api/model-operations'||route.request().method()!=='GET')return false;
+  const profile=snapshot.readModel.profiles[0],consumer=profile.consumers[0];
+  profile.consumers=Array.from({length:count},(_,index)=>({
+   ...consumer,callerId:'sample/workflow-'+index,callerWorkflow:'Workflow '+(index+1),
+  }));
+  profile.policy.allowedCallers=profile.consumers.map(row=>row.callerId);
+  await route.fulfill({json:snapshot});
+  return true;
+ });
+ await control.getByRole('button',{name:'Open Profile Dashboard',exact:true}).click();
+ const modal=page.locator('[data-teras-modal="model-profile-dashboard"]');
+ await expect(modal).toBeVisible();
+ await page.evaluate(()=>document.fonts.ready);
+ const before=await modal.boundingBox();
+ count=15;
+ await page.clock.fastForward(16000);
+ await expect(modal.getByText('15 listed',{exact:true})).toBeVisible();
+ expect(await checkProfileDashboardSizing(page)).toEqual(before);
+ expect(writes).toEqual([]);
+});
 });
 test('failed background profile poll fails closed and offers a working retry',async({page})=>{
  await page.clock.install();let fail=false;const {control,writes}=await open(page,async(route,{path})=>{if(path==='/api/model-operations'&&fail){await route.abort();return true;}return false;});
@@ -89,4 +160,36 @@ test('API connection continuation selects its exact source connection in model r
 test('recorded policy references fill explicitly while keeping new purpose choices',async({page})=>{
  const {control,writes}=await open(page);await control.getByRole('button',{name:'Request Profile',exact:true}).click();const form=page.getByRole('dialog',{name:'Request purpose profile',exact:true});await form.getByRole('textbox',{name:'Profile name',exact:true}).fill('New purpose kept');
  await form.getByRole('button',{name:'Console AI Capability',exact:true}).click();await page.getByRole('option',{name:'Integration maintainer — explicit references',exact:true}).click();await form.getByRole('button',{name:'Recorded policy references',exact:true}).click();await page.getByRole('option',{name:/Console test/}).click();await expect(form.getByRole('textbox',{name:'Admitted context URI',exact:true})).toHaveValue('');await form.getByRole('button',{name:'Fill policy references',exact:true}).click();await expect(form.getByRole('textbox',{name:'Admitted context URI',exact:true})).toHaveValue('https://context.local/test');await expect(form.getByRole('textbox',{name:'Profile name',exact:true})).toHaveValue('New purpose kept');await expect(form.getByRole('textbox',{name:'Request description',exact:true})).toHaveValue('');expect(writes).toEqual([]);
+});
+
+test('register recovery keeps routing rows and moves Retry to the body for a search without rows',async({page})=>{
+  await page.clock.install();
+  let failed=false;
+  const {control,writes}=await open(page,async(route,{path})=>{
+    if(path==='/api/model-operations/runtime/registry' && failed){
+      await route.fulfill({status:503,json:{error:'Unavailable'}});return true;
+    }
+    return false;
+  });
+  await control.getByRole('radio',{name:'Models & routing',exact:true}).click();
+  const rows=control.getByRole('table',{name:'AI workflow routing'});
+  const pages=control.getByRole('navigation',{name:'Workflow routing pages'});
+  const body=control.locator('[data-teras-register-body]');
+  await expect(rows).toBeVisible();
+  failed=true;
+  await page.clock.fastForward(16000);
+  await expect(rows).toBeVisible();
+  await expect(pages.getByRole('button',{name:'Retry',exact:true})).toBeVisible();
+  await expect(control.getByText('The model service did not return the current configuration.',{exact:true})).toHaveCount(1);
+  const search=control.getByLabel('Search workflows',{exact:true});
+  await search.fill('nonexistent search');
+  await expect(pages).toHaveCount(0);
+  const retry=body.getByRole('button',{name:'Retry',exact:true});
+  await expect(retry).toBeVisible();
+  failed=false;
+  await retry.click();
+  await expect(body.getByText('No workflows match these filters.',{exact:true})).toBeVisible();
+  await search.clear();
+  await expect(rows).toBeVisible();
+  expect(writes).toEqual([]);
 });

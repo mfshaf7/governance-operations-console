@@ -114,7 +114,7 @@ export function TerasRecordTable<Row>({
   const hasEvidenceColumn = columns.some((column) => column.intent === "evidence");
 
   function handleRowKeyDown(event: KeyboardEvent<HTMLTableRowElement>, row: Row) {
-    if (!onSelect || (event.key !== "Enter" && event.key !== " ")) {
+    if (event.target !== event.currentTarget || !onSelect || (event.key !== "Enter" && event.key !== " ")) {
       return;
     }
 

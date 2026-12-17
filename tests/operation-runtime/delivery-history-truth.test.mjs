@@ -125,26 +125,52 @@ test("unverified historical bindings respect Current/History and never pretend t
  assert.equal(retained.intake_sources.length,1);assert.equal(retained.evidence_coverage.intake.issue_count,38);
 });
 
-test("Intake register pages replace rows without losing sparse older sources or original receipts",async()=>{
+test("Intake uses one owner request for each selected page and sparse match",async()=>{
  const {readDeliveryIntakeRegister}=await import("../../src/domain-workspaces/delivery/server/delivery-intake-register-query.ts");
- const records=Array.from({length:105},(_,i)=>source(i%2?"proposal":"prototype",1000+i));
- const calls=[];
+ const records=Array.from({length:105},(_,i)=>source(i%2?"proposal":"prototype",1000+i)).map(row=>({
+   source_id:row.source_id,delivery_id:row.delivery_id,receipt_ref:row.receipt_ref,source_ref:row.source_ref,
+   title:row.title,source_kind:row.source_kind,owner:row.owner_repo,status:"consumed"}));
+ let calls=0, corrupt=false;
  const fetchImpl=async(url,init)=>{
-   assert.equal(init.method,"GET");const query=new URL(url).searchParams;calls.push(query);
-   const number=Number(query.get("page"));assert.equal(query.get("limit"),"20");assert.ok(Number.isInteger(number)&&number>0);
-   const start=(number-1)*20,selected=records.slice(start,start+20);
-   return canonicalSourceResponse({...page(selected),page:{number,has_more:start+20<records.length},inspected_target_refs:selected.map(row=>row.target_ref)},binding("openproject://projects/workspace-delivery-art/intake"));
+   assert.equal(init.method,"GET"); assert.equal(new URL(url).pathname,"/v1/delivery-intake/register");
+   const query=new URL(url).searchParams; calls++;
+   const offset=Number(query.get("cursor")?.split(".")[0]??0),limit=Number(query.get("limit")??25);
+   const selection={query:query.get("q")??"",owner:"all",status:"all"};
+   const matches=records.filter(row=>row.source_ref.includes(selection.query));
+   const next=offset+limit<matches.length?(offset+limit)+"."+"b".repeat(64):null;
+   return canonicalSourceResponse({schema_version:1,workflow_id:"delivery-intake-register",scope:"history",limit,offset,
+     rows:matches.slice(offset,offset+limit),selection,owners:["original-owner"],next_cursor:next,revision:"a".repeat(64),
+     counts:{consumed:matches.length,unverified:0},total:matches.length+Number(corrupt),projected_at:at},
+     binding("openproject://projects/workspace-delivery-art/intake"));
  };
- const expected=records.map(row=>row.source_id),seen=[];let cursor=null,result;
+ const read=async params=>(await readDeliveryIntakeRegister(new URLSearchParams({view:"register",...params}),undefined,{env,fetchImpl})).projection;
+ const seen=[];let cursor=null;
  do {
-   result=await readDeliveryIntakeRegister(new URLSearchParams({view:"register",...(cursor?{cursor}:{})}),undefined,{env,fetchImpl});
-   assert.ok(result.sources.length<=25);seen.push(...result.sources.map(row=>row.accepted_source_id));cursor=result.page.next_cursor;
+   const result=await read(cursor?{cursor}:{});
+   seen.push(...result.rows.map(row=>row.source_id));cursor=result.next_cursor;
  }while(cursor);
- assert.deepEqual(seen,expected);assert.equal(new Set(seen).size,105);assert.equal(result.page.total,null);
- const first=await readDeliveryIntakeRegister(new URLSearchParams({view:"register",q:"sample-1104"}),undefined,{env,fetchImpl});
- assert.equal(first.sources.length,0);assert.ok(first.page.next_cursor);
- const last=await readDeliveryIntakeRegister(new URLSearchParams({view:"register",q:"sample-1104",cursor:first.page.next_cursor}),undefined,{env,fetchImpl});
- assert.equal(last.sources.length,1);assert.equal(last.sources[0].evidence_refs[0],"receipt:original:1104");assert.equal(last.sources[0].intake_status,"consumed");
- await assert.rejects(readDeliveryIntakeRegister(new URLSearchParams({view:"register",q:"different",cursor:first.page.next_cursor}),undefined,{env,fetchImpl}),/different search|invalid/i);
+ assert.deepEqual(seen,records.map(row=>row.source_id));
+ assert.equal(calls,5);
+ const last=await read({q:"sample-1104"});
+ assert.equal(calls,6);
+ assert.equal(last.rows[0].receipt_ref,"receipt:original:1104");
+ assert.equal(last.total,1);
+ assert.equal((await read({limit:100})).rows.length,100);
+ await assert.rejects(read({cursor:"25"}));
+ corrupt=true;
+ await assert.rejects(read({}),/does not match/);
  await assert.rejects(readDeliveryIntakeRegister(new URLSearchParams({view:"register"}),undefined,{env,fetchImpl:async()=>Response.json({error:"Forbidden"},{status:403})}),error=>error.status===403);
+});
+
+test("Intake deep links distinguish Epic targets from Proposal, Prototype and packet identities", async () => {
+  const { focusedHandoff } = await import("../../src/domain-workspaces/delivery/live-runtime/intake-register-contract.ts");
+  const target = { delivery_id:"delivery-71", source_ref:"openproject://work_packages/9", source_id:"packet:9" };
+  const other = { delivery_id:"delivery-9", source_ref:"prototype://alpha", source_id:"ingress:9" };
+  for (const key of ["delivery-71","delivery-package:71","packet:9","idea-9","openproject://work_packages/9"]) {
+    assert.equal(focusedHandoff([target,other],key),target);
+  }
+  assert.equal(focusedHandoff([target,other],"prototype://alpha"),other);
+  assert.equal(focusedHandoff([target,other],"idea-71"),null);
+  assert.equal(focusedHandoff([target,other],"packet:"),null);
+  assert.equal(focusedHandoff([target,target],"idea-9"),null);
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { TerasRegisterPagination, TerasContentFrame, TerasRecordTable, TerasRegisterPanel, TerasRecordCellText, TerasDialogMetadata, TerasEmptyState, TerasActionButton, TerasActionRow, TerasContentRegion, TerasContentTray, TerasFilterBar, TerasLoadingState, TerasPanel, TerasPanelHeader, TerasDialog, TerasDraftCloseGuardDialog, TerasFieldGrid, TerasFieldStack, TerasNoteField, TerasSelectField, TerasTextField } from "@/teras";
+import { TerasRegisterPagination, registerReadRecovery, TerasContentFrame, TerasRecordTable, TerasRegisterPanel, TerasRecordCellText, TerasDialogMetadata, TerasEmptyState, TerasActionButton, TerasActionRow, TerasContentRegion, TerasContentTray, TerasFilterBar, TerasLoadingState, TerasPanel, TerasPanelHeader, TerasDialog, TerasDraftCloseGuardDialog, TerasFieldGrid, TerasFieldStack, TerasNoteField, TerasSelectField, TerasTextField } from "@/teras";
 import type { ModelOperationsOperatingProjection, ModelProfileRequestDraft, ModelProfileRequestProjection, ModelProfileReviewAction, ModelProfileReviewCommandDraft } from "../../../live-runtime/model-operations-live-types.ts";
 import { assertModelProfileReviewCommandDraft } from "../../../live-runtime/model-operations-live-contract.ts";
 import { fetchModelProfileFulfillment, fetchModelProfileRequest, ModelProfileOperatorError, submitModelProfileReviewCommand } from "../../../live-runtime/model-profile-operator-client.ts";
@@ -22,8 +22,8 @@ const reviewFilters = [{ value: "all", label: "All review states" },
 const implementationFilters = [{ value: "all", label: "All setup states" },
   ...["not-started", "implementing", "applied", "failed"].map(value => ({ value, label: modelProfileImplementationStatus(value) }))];
 
-export function ModelProfileRequestHistoryDialog({ open, onClose, initialRequestId, requests, onChanged, onOriginalRead, onOpenCurrentProfile, currentProfileIds = [], preview=false }: {
-  preview?: boolean; open: boolean; onClose: () => void; initialRequestId: string | null;
+export function ModelProfileRequestHistoryDialog({ open, onClose, initialRequestId, requests, onChanged, onOriginalRead, onOpenCurrentProfile, currentProfileIds = [], returnLabel="Back to Purpose profiles", preview=false }: {
+  preview?: boolean; returnLabel?: string; open: boolean; onClose: () => void; initialRequestId: string | null;
   requests: readonly ModelProfileRequestProjection[]; onChanged: () => Promise<unknown>; onOriginalRead?: (request:ModelProfileRequestProjection)=>void;
   onOpenCurrentProfile?: (id: string) => void; currentProfileIds?: readonly string[];
 }) {
@@ -33,7 +33,10 @@ export function ModelProfileRequestHistoryDialog({ open, onClose, initialRequest
   const [referenceOpen, setReferenceOpen] = useState(false);
   const [recordedAction, setRecordedAction] = useState(false);
   const [reference, setReference] = useState("");
-  const [selected, setSelected] = useState<ModelProfileRequestProjection | null>(null);
+  const [original, setSelected] = useState<ModelProfileRequestProjection | null>(null);
+  const denied = Boolean(historyPage.issue?.denied);
+  const selected = denied ? null : original;
+  const interruptedReview = useRef<string | null>(null);
   const [action, setAction] = useState<ModelProfileReviewAction | "">("");
   const [reason, setReason] = useState("");
   const [requirements, setRequirements] = useState<Requirement[]>([]);
@@ -48,12 +51,13 @@ export function ModelProfileRequestHistoryDialog({ open, onClose, initialRequest
   function remember(value: ModelProfileReviewCommandDraft | null) { frozenRef.current = value; setFrozen(value); }
   function resetReview() { setAction(""); setReason(""); setRequirements([]); }
   async function loadOriginal(id: string) {
+    if (denied) return;
     const sequence = ++readSequence.current; setBusy(true); setError(null); setVerified(null); setSelected(null); setRecordedAction(false);
     try {
       const current = preview ? requests.find(request=>request.request_id===id) : await fetchModelProfileRequest(id);
       if(!current)throw new Error("Choose one of the sample requests in this preview.");
       if (sequence !== readSequence.current) return;
-      setReference(id); setSelected(current);onOriginalRead?.(current);
+      interruptedReview.current = null; setReference(id); setSelected(current);onOriginalRead?.(current);
       const prior = frozenRef.current;
       if (!prior || definitiveFailure.current || current.history.some(event => event.command_id === prior.commandId) || current.revision !== prior.expectedRevision) {
         remember(null); resetReview(); definitiveFailure.current = false;
@@ -63,12 +67,24 @@ export function ModelProfileRequestHistoryDialog({ open, onClose, initialRequest
   }
   useEffect(() => {
     if (!open) { ++readSequence.current; return; }
-    remember(null); resetReview(); setSelected(null); setVerified(null); setError(null); setRevisionOpen(false); setLeaveRequested(false); setReferenceOpen(false); setEventsOpen(false); setRecordedAction(false); setRequestedSelection(null);
+    interruptedReview.current = null; remember(null); resetReview(); setSelected(null); setVerified(null); setError(null); setRevisionOpen(false); setLeaveRequested(false); setReferenceOpen(false); setEventsOpen(false); setRecordedAction(false); setRequestedSelection(null);
     const id = initialRequestId ?? (preview ? requests[0]?.request_id : "") ?? ""; setReference(id); if (id) void loadOriginal(id);
     return () => { ++readSequence.current; };
     // The selected record is explicit. Register polling must not replace it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialRequestId]);
+
+  // A list denial revokes the selected evidence too. Keep the identity of an
+  // uncertain submission for a read-only check after access is restored.
+  useEffect(() => {
+    if (!open || !denied) return;
+    ++readSequence.current;
+    if (frozenRef.current && original) interruptedReview.current = original.request_id;
+    if (!frozenRef.current) setBusy(false);
+    setSelected(null); setVerified(null); setReference(""); setRequestedSelection(null);
+    setEventsOpen(false); setReferenceOpen(false); setRevisionOpen(false); setRevisionResult(null);
+    setRecordedAction(false); setError(null);
+  }, [open, denied, original]);
 
   function reviewedCommand(revisedIntentDraft: ModelProfileRequestDraft | null = null): ModelProfileReviewCommandDraft {
     if (!selected || !action) throw new Error("Read and select the original request before reviewing an action.");
@@ -98,10 +114,11 @@ export function ModelProfileRequestHistoryDialog({ open, onClose, initialRequest
     } finally { setBusy(false); }
   }
   async function checkFulfillment() {
-    if (!selected) return; setBusy(true); setError(null); setVerified(null);
-    try { setVerified(await fetchModelProfileFulfillment(selected.request_id, selected.revision)); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Request implementation could not be verified."); }
-    finally { setBusy(false); }
+    if (!selected) return; const sequence = ++readSequence.current; setBusy(true); setError(null); setVerified(null);
+    try { const result = await fetchModelProfileFulfillment(selected.request_id, selected.revision);
+      if (sequence === readSequence.current) setVerified(result); }
+    catch (cause) { if (sequence === readSequence.current) setError(cause instanceof Error ? cause.message : "Request implementation could not be verified."); }
+    finally { if (sequence === readSequence.current) setBusy(false); }
   }
   const hasWrittenRequirements = requirements.some(row => row.summary.trim() || row.owner_repo.trim() || row.next_action.trim());
   const reviewDirty=Boolean(reason.trim() || action || hasWrittenRequirements);
@@ -120,6 +137,8 @@ export function ModelProfileRequestHistoryDialog({ open, onClose, initialRequest
   const availableActions = selected ? modelProfileReviewActions(selected) : [];
   const pageRequests = historyPage.rows;
   const historyIssue = historyPage.issue;
+  const failure = registerReadRecovery(pageRequests.length, historyPage.recovery,
+    { title: "Profile requests", denied, disabled: busy });
   const hasHistoryControls = pageRequests.length || historyPage.hasNext || historyPage.hasPrevious;
   const selectedOutsidePage = selected && !pageRequests.some(row => row.request_id === selected.request_id);
   const profileId = selected?.request.profile_intent.profile_id;
@@ -128,7 +147,7 @@ export function ModelProfileRequestHistoryDialog({ open, onClose, initialRequest
   return <>
     <TerasDialog busy={busy} busyLabel="Reading or updating profile request…" open title="Manage Requests" kicker="Model Operations" width="wide" height="fill" contentOverflow="hidden" closeDisabled={busy} onClose={close}
       description="Read the original request, record a review or check its implementation. Approval alone does not activate a profile."
-      actions={<TerasActionButton disabled={busy} onClick={close} emphasis="secondary">Back to Purpose profiles</TerasActionButton>}>
+      actions={<TerasActionButton disabled={busy} onClick={close} emphasis="secondary">{returnLabel}</TerasActionButton>}>
       <TerasContentFrame variant="single-region" fill>
       <TerasFieldGrid columns={2}>
         <TerasRegisterPanel density="compact-control" kicker="Requests" title="Profile requests"
@@ -139,19 +158,18 @@ export function ModelProfileRequestHistoryDialog({ open, onClose, initialRequest
               { label: "Filter request review", value: historyPage.review, onValueChange: historyPage.setReview, options: reviewFilters },
               { label: "Filter request implementation", value: historyPage.implementation, onValueChange: historyPage.setImplementation, options: implementationFilters },
             ]} />}
-          actions={<TerasActionButton emphasis="secondary" disabled={locked} onClick={() => setReferenceOpen(value => !value)}>{referenceOpen ? "Hide lookup" : "Find by reference"}</TerasActionButton>}
-          footer={hasHistoryControls || historyIssue ? <TerasRegisterPagination density="compact" label="Profile requests" disabled={locked}
+          actions={<TerasActionButton emphasis="secondary" disabled={locked || denied} onClick={() => setReferenceOpen(value => !value)}>{referenceOpen ? "Hide lookup" : "Find by reference"}</TerasActionButton>}
+          footer={!failure.body && hasHistoryControls ? <TerasRegisterPagination density="compact" label="Profile requests" disabled={locked}
             offset={historyPage.offset} count={pageRequests.length} page={historyPage.page}
-            pending={historyPage.pending} unavailable={Boolean(historyIssue)} hideControls={Boolean(historyIssue)}
-            recovery={historyIssue ? { label: historyIssue.firstPage ? "Refresh first page" : "Retry", message: historyIssue.message, onRetry: historyPage.retry } : undefined}
+            pending={historyPage.pending} unavailable={Boolean(historyIssue)} recovery={failure.footer}
             hasPrevious={historyPage.hasPrevious} hasNext={historyPage.hasNext}
             onPrevious={historyPage.previous} onNext={historyPage.next} nextLabel="Next" /> : undefined}>
           <TerasFieldStack fill="last">
-            {referenceOpen ? <TerasContentTray kicker="Original request" description="Use the reference from the submission result or its recorded details.">
+            {!denied && referenceOpen ? <TerasContentTray kicker="Original request" description="Use the reference from the submission result or its recorded details.">
               <TerasTextField label="Original request reference" placeholder="Paste the request reference" disabled={locked} value={reference} onValueChange={setReference} />
               <TerasActionButton emphasis="secondary" disabled={locked || !reference.trim()} onClick={() => chooseOriginal(reference.trim())}>Read original request</TerasActionButton>
             </TerasContentTray> : null}
-            {historyPage.pending ? <TerasLoadingState fill label="Loading profile requests…" />
+            {failure.body ? failure.body : historyPage.pending ? <TerasLoadingState fill label="Loading profile requests…" />
               : pageRequests.length ? <TerasRecordTable ariaLabel="Recorded profile requests" fill density="compact"
                 rows={pageRequests} rowOffset={historyPage.offset} getRowId={row => row.request_id} selectedRowId={selected?.request_id}
                 onSelect={row => chooseOriginal(row.request_id)}
@@ -161,8 +179,7 @@ export function ModelProfileRequestHistoryDialog({ open, onClose, initialRequest
                   { key: "setup", header: "Implementation", intent: "secondary", render: row => modelProfileImplementationStatus(row.fulfillment_state) },
                   { key: "inspect", header: "Action", intent: "action", render: row => <TerasActionButton size="table-compact" emphasis="secondary" disabled={locked} onClick={event => { event.stopPropagation(); chooseOriginal(row.request_id); }}>Inspect</TerasActionButton> },
                 ]} />
-              : <TerasEmptyState fill>{historyIssue ? "Could not load requests." :
-                historyPage.search.trim() || historyPage.review !== "all" || historyPage.implementation !== "all"
+              : <TerasEmptyState fill>{historyPage.search.trim() || historyPage.review !== "all" || historyPage.implementation !== "all"
                   ? "No profile requests match these filters." : "No profile requests have been recorded."}</TerasEmptyState>}
           </TerasFieldStack>
         </TerasRegisterPanel>
@@ -170,6 +187,10 @@ export function ModelProfileRequestHistoryDialog({ open, onClose, initialRequest
           <TerasFieldStack spacing="normal">
             {preview ? <TerasContentTray kicker="Design preview" description="Review decisions and implementation checks are disabled in this preview." /> : null}
         {error ? <TerasContentTray kicker={frozen?"Action result needs checking":"Request needs attention"}><p role="alert">{error} {frozen ? "Keep this action unchanged. Read or retry the original before making another decision." : ""}</p></TerasContentTray> : null}
+        {frozen && !selected && !denied && !historyPage.pending && !historyIssue && interruptedReview.current ?
+          <TerasActionButton emphasis="secondary" disabled={busy} onClick={() => {
+            if (interruptedReview.current) void loadOriginal(interruptedReview.current);
+          }}>Check original action</TerasActionButton> : null}
         {busy&&!selected?<TerasLoadingState inline label="Reading the original request…"/>:null}
         {recordedAction?<TerasContentTray kicker="Review recorded" description="The original request and event history now show the recorded action. Profile activation is a separate step."/>:null}
         {selected ? <>
@@ -200,11 +221,11 @@ export function ModelProfileRequestHistoryDialog({ open, onClose, initialRequest
           {selected.review_state === "approved" && selected.fulfillment_state === "applied"?<TerasActionRow><TerasActionButton emphasis="secondary" disabled={preview || busy || Boolean(frozen)} onClick={() => void checkFulfillment()}>Verify implementation</TerasActionButton></TerasActionRow>:null}
           {verified ? <TerasFieldStack>
             <TerasDialogMetadata ariaLabel="Verified implementation" items={modelProfileFulfillmentMetadata(verified)} />
-            {currentProfileAvailable && onOpenCurrentProfile ? <TerasActionButton emphasis="secondary" onClick={() => onOpenCurrentProfile(profileId)}>Open current profile</TerasActionButton> : null}
+            {currentProfileAvailable && onOpenCurrentProfile ? <TerasActionButton emphasis="secondary" disabled={busy || Boolean(frozen)} onClick={() => onOpenCurrentProfile(profileId)}>Open current profile</TerasActionButton> : null}
           </TerasFieldStack> : null}
           </TerasPanel>
           <ModelProfileImplementationPanel key={selected.request_id} request={selected} preview={preview} previewSecurity={historyPage.previewPolicy(selected)} onChanged={result=>{if(result)setSelected(result);void loadOriginal(selected.request_id);}}/>
-        </> : !busy && !error ? <TerasEmptyState fill>Select a request to inspect its details.</TerasEmptyState> : null}
+        </> : !busy && !error && !frozen ? <TerasEmptyState fill>{denied ? "Request details are unavailable." : "Select a request to inspect its details."}</TerasEmptyState> : null}
       </TerasFieldStack>
       </TerasContentRegion>
       </TerasFieldGrid>
@@ -216,7 +237,7 @@ export function ModelProfileRequestHistoryDialog({ open, onClose, initialRequest
       actions={<TerasActionButton emphasis="secondary" onClick={() => setEventsOpen(false)}>Back to request</TerasActionButton>}>
       <ModelProfileRequestEvents request={selected} />
     </TerasDialog> : null}
-    <ModelProfileRequestModal preview={preview} open={revisionOpen} mode="revise" draft={revisionDraft} result={revisionResult} pending={busy} error={error} retainedEnvironments={selected?.request.profile_intent.requested_environments}
+    <ModelProfileRequestModal preview={preview} open={revisionOpen && !denied} mode="revise" draft={revisionDraft} result={revisionResult} pending={busy} error={error} retainedEnvironments={selected?.request.profile_intent.requested_environments}
       onClose={() => setRevisionOpen(false)} onRecover={() => { setRevisionOpen(false); if (selected) void loadOriginal(selected.request_id); }}
       onUpdateDraft={(key, value) => setRevisionDraft(current => ({ ...current, [key]: value }))}
       onSubmit={async () => { try { const result = await execute(frozen ?? reviewedCommand(revisionDraft)); setRevisionResult(result); } catch (cause) { setRevisionOpen(false); throw cause; } }} />

@@ -26,19 +26,12 @@ const requiredProps = new Map([
 
 const stableModalSurfaceIds = new Set([
   '"delivery-workspace-modal"',
-  '"dev-integration-profile-dashboard"',
-  '"governed-product-dashboard"',
   '"lifecycle-transitions-workspace"',
   '"model-operations-control"',
-  '"model-profile-dashboard"',
-  '"orchestration-definition-dashboard"',
-  '"orchestration-run-dashboard"',
   '"orchestration-workspace-modal"',
-  '"product-dashboard"',
   '"product-portfolio-workspace"',
   '"proposal-control"',
   '"prototype-control"',
-  '"prototype-dashboard"',
   '"prototype-preview-runtime"',
   '"repository-control"',
   '"system-health-workspace"',
@@ -49,6 +42,54 @@ const hubAwareModalSurfaceIds = new Set([
   '"proposal-workflow"',
   '"work-design-session"',
 ]);
+
+// Dashboard height is an explicit choice. A status change or a new result
+// count must never swap the sizing policy while the dashboard is open.
+const dashboardLayouts = new Map([
+  ["fill", "fill"],
+  ["content", "scroll"],
+  ["primary-zone", "fill"],
+]);
+
+function literal(node, name) {
+  const attr = node.attributes.properties.find(p => ts.isJsxAttribute(p) && p.name.text === name);
+  if (!attr) return undefined;
+  if (!attr.initializer) return true;
+  const value = ts.isJsxExpression(attr.initializer) ? attr.initializer.expression : attr.initializer;
+  if (value?.kind === ts.SyntaxKind.TrueKeyword) return true;
+  return value && ts.isStringLiteralLike(value) ? value.text : undefined;
+}
+
+function elements(node) {
+  if (!ts.isJsxOpeningElement(node)) return [];
+  return node.parent.children
+    .filter(child => !ts.isJsxText(child) || child.text.trim())
+    .filter(child => !ts.isJsxExpression(child) || child.expression)
+    .map(child => ts.isJsxElement(child) ? child.openingElement : child);
+}
+
+export function dashboardLayoutError(node) {
+  const height = literal(node, "height");
+  const surface = literal(node, "surfaceId");
+  if (height !== "primary-zone" && !String(surface).endsWith("-dashboard")) return;
+  if (!dashboardLayouts.has(height) || dashboardLayouts.get(height) !== literal(node, "bodyLayout")) {
+    return 'choose a dashboard height/bodyLayout pair of fill/fill, content/scroll or primary-zone/fill';
+  }
+  if (height !== "fill" && literal(node, "width") === "viewport") {
+    return "viewport width reserves the full height and cannot fit dashboard content";
+  }
+  if (height !== "primary-zone") return;
+  const children = elements(node);
+  const grid = children[0];
+  if (children.length !== 1 || grid.tagName?.text !== "TerasDetailGrid" || literal(grid, "variant") !== "balanced") {
+    return 'primary-zone requires one direct TerasDetailGrid with variant="balanced"';
+  }
+  const regions = elements(grid);
+  if (regions.length !== 2 || regions.some(region =>
+    region.tagName?.text !== "TerasContentRegion" || literal(region, "scroll") !== true)) {
+    return "primary-zone requires two independently scrollable TerasContentRegion children";
+  }
+}
 
 const activeContractPaths = [
   "docs/product/teras-contract.md",
@@ -123,6 +164,11 @@ export const guard = {
           failures.push(
             `${relativePath}:${line}: stack sizing belongs to TerasPanelStack, not TerasPanel`,
           );
+        }
+
+        if (componentName === "TerasModalShell") {
+          const error = dashboardLayoutError(node);
+          if (error) failures.push(`${relativePath}:${line}: ${error}`);
         }
 
         if (

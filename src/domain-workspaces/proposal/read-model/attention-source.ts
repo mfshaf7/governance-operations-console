@@ -7,6 +7,7 @@ import type {
 } from "../../../console-integration/attention-contract.ts";
 import { ownerAttentionSnapshot, type ConsoleOwnerRead } from "../../../console-integration/live-attention.ts";
 import { assertProposalLiveSnapshot } from "../live-runtime/proposal-live-contract.ts";
+import { proposalWorkflowClosed } from "../domain/proposal-types.ts";
 import { projectProposalLiveRecords } from "../live-runtime/proposal-live-projection.ts";
 import type { NativeLifecycleOutcome } from "../../../console-integration/native-lifecycle-outcome.ts";
 import { proposalCollectionComplete } from "../live-runtime/proposal-collection-read.ts";
@@ -39,7 +40,8 @@ export function projectProposalOwnerAttention(read: ConsoleOwnerRead | undefined
     const repositoryRequests = new Map(projectCanonicalRepositoryGateRequests(snapshot)
       .filter(request => repositoryRequestState(request) !== "resolved").map(request => [request.proposalId, request]));
     return projectProposalLiveRecords(snapshot.records)
-      .filter(record => repositoryRequests.has(record.id) || !["done", "retired", "parked", "waiting-on-repository"].includes(record.status))
+      .filter(record => repositoryRequests.has(record.id) ||
+        (!proposalWorkflowClosed(record) && record.status !== "parked" && record.status !== "waiting-on-repository"))
       .map(record => {
         const request = repositoryRequests.get(record.id);
         const candidate = proposalAttentionCandidate(record, observedAt, false);
@@ -160,8 +162,7 @@ function projectProposalAttentionSnapshot(
   const projectedAt = latestProposalTimestamp(records);
   const candidates = records.flatMap((proposal) => {
     if (
-      proposal.status === "done" ||
-      proposal.status === "retired" ||
+      proposalWorkflowClosed(proposal) ||
       proposal.status === "parked" ||
       proposal.status === "waiting-on-repository"
     ) {

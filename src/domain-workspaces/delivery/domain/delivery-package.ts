@@ -78,6 +78,8 @@ export type DeliveryPackageSummary = {
     prepared_work_item_ids: number[];
     planning_prepared_work_item_ids?: number[];
     blocked_work_item_ids: number[];
+    blocks_current_iteration?: boolean;
+    blocker_review_date?: string;
     blocking_scope?: "package" | "all-work" | "some-work" | "none";
     actionable_blocker_ids?: number[];
     held_work_item_ids?: number[];

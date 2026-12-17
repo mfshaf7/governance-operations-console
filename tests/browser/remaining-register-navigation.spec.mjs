@@ -178,8 +178,8 @@ for(const width of [1280,1700]){
  });
 }
 
-test('Model operation history replaces native pages, keeps the original selected request and retries transient failures',async({page})=>{
- const seed=structuredClone(fixture.operations[0]);
+test('Model operation history keeps its page after inspection and retries transient failures',async({page})=>{
+ const seed=structuredClone(fixture.operations.find(item => item.request_id === 'model-operation:design-sample'));
  seed.request.expected_configuration_revision=fixture.registry.configuration.revision-1;seed.applied_configuration=fixture.registry.configuration;seed.owner_receipt={command_id:seed.owner_command_id,command_digest:fixture.registry.configuration.digest,actor:'operator:synthetic',action:seed.request.action,previous_revision:seed.request.expected_configuration_revision,revision:fixture.registry.configuration.revision,configuration_digest:fixture.registry.configuration.digest,receipt_digest:fixture.registry.configuration.digest};
  const operations=Array.from({length:201},(_,i)=>JSON.parse(JSON.stringify(seed).replaceAll(seed.request_id,'model-operation:history-'+String(i).padStart(3,'0'))));
  let denied=false;const cursors=[],originals=[];
@@ -200,7 +200,124 @@ test('Model operation history replaces native pages, keeps the original selected
  await pager.getByRole('button',{name:'Next',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 201–201 · Page 3');
  await d.getByRole('table',{name:'Recorded model operations',exact:true}).getByRole('row').filter({hasText:'Verify model'}).click();
  await expect.poll(()=>originals.at(-1)).toBe('model-operation:history-200');
- await pager.getByRole('button',{name:'Previous',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 101–200 · Page 2');await expect(d.getByRole('button',{name:'Clear selection',exact:true})).toBeVisible();await expect(pager.getByRole('status')).toHaveText('Showing 101–200 · Page 2');await expect(pager.getByRole('button',{name:'Next',exact:true})).toBeEnabled();
+ await expect(d.getByRole('region',{name:'Event details'})).toContainText('Result verified');
+ await expect(d.getByLabel('Operation details',{exact:true})).toContainText('model-operation:history-200');
+ await d.getByRole('button',{name:'Back to operations',exact:true}).click();
+ await expect(pager.getByRole('status')).toHaveText('Showing 201–201 · Page 3');
+ await pager.getByRole('button',{name:'Previous',exact:true}).click();
+ await expect(pager.getByRole('status')).toHaveText('Showing 101–200 · Page 2');
+ await expect(pager.getByRole('button',{name:'Next',exact:true})).toBeEnabled();
  denied=true;await pager.getByRole('button',{name:'Next',exact:true}).click();await expect(pager.getByRole('alert')).toContainText('Synthetic history read unavailable');denied=false;await pager.getByRole('button',{name:'Retry',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 201–201 · Page 3');
  expect(cursors).toContain(100);expect(cursors).toContain(200);expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);
+});
+
+test('Model event inspection keeps recovery and sign-in bound to the latest state', async ({ page }) => {
+  const row = structuredClone(fixture.operations.find(item => item.request_id === 'model-operation:design-sample'));
+  row.state = 'awaiting-account';
+  row.next_action = 'complete-account-sign-in';
+  row.request.action = 'account.login.start';
+  row.request.input = {backend_id:'sample-cloud'};
+  row.account_login = {
+    command_id:row.owner_command_id, request_digest:fixture.registry.configuration.digest, backend_id:'sample-cloud',
+    actor:'operator:sample', state:'waiting-for-operator', verification_url:'https://example.invalid/verify', user_code:'SAMPLE-CODE', failure:null,
+  };
+  row.history[2].state = row.state;
+  const requestReads = [];
+  const h = await open(page, 'MODEL', async (route, {path}) => {
+    if (path === '/api/model-operations') {
+      await route.fulfill({json:{mode:'live',status:'current',observedAt:new Date().toISOString(),requests:[],source:{authority:'platform-engineering'},readModel:fixture.readModel}});
+    } else if (path === '/api/model-operations/runtime/registry') {
+      await route.fulfill({json:fixture.registry});
+    } else if (path === '/api/model-operations/runtime/requests') {
+      await route.fulfill({json:{requests:[row],next_cursor:null}});
+    } else if (path.startsWith('/api/model-operations/runtime/requests/')) {
+      requestReads.push(decodeURIComponent(path.split('/').at(-1)));
+      await route.fulfill({json:row});
+    } else return false;
+    return true;
+  });
+  const setup = page.getByRole('dialog',{name:'Model Operations',exact:true});
+  const history = page.getByRole('dialog',{name:'Model operation history',exact:true});
+  const button = name => history.getByRole('button',{name,exact:true});
+  await setup.getByRole('radio',{name:'Models & routing',exact:true}).click();
+  await setup.getByRole('button',{name:'Operation history',exact:true}).click();
+  await history.getByRole('row').filter({hasText:'Connect account'}).click();
+  await expect(button('Open account sign-in')).toBeEnabled();
+  await expect(history).toContainText('SAMPLE-CODE');
+  await button('Back to operations').click();
+  await button('View current operation').click();
+  await button('Inspect event 1, Request accepted').click();
+  const details = history.getByRole('region',{name:'Event details'});
+  await expect(details).toContainText('Queued');
+  await expect(button('Cancel operation')).toBeEnabled();
+  await expect(button('Open account sign-in')).toBeEnabled();
+  const update = (state, next_action, type) => {
+    row.state = state;
+    row.next_action = next_action;
+    row.revision++;
+    row.history.push({sequence:row.revision,state,type,occurred_at:'2026-01-01T00:00:10Z'});
+  };
+  row.account_login = null;
+  update('unknown','reconcile-original-operation','account-progress-unavailable');
+  await button('Check original request').click();
+  await expect(button('Reconcile original operation')).toBeEnabled();
+  await expect(button('Open account sign-in')).toHaveCount(0);
+  await expect(history).not.toContainText('SAMPLE-CODE');
+  await expect(details).toContainText('Queued');
+  update('retryable','retry-or-cancel','owner-progress-stopped');
+  await button('Check original request').click();
+  await expect(button('Retry original request')).toBeEnabled();
+  await expect(button('Reconcile original operation')).toHaveCount(0);
+  await expect(details).toContainText('Queued');
+  update('cancelled','complete','cancelled-before-owner-dispatch');
+  await button('Check original request').click();
+  await expect(button('Retry original request')).toHaveCount(0);
+  await expect(button('Cancel operation')).toHaveCount(0);
+  await expect(details).toContainText('Queued');
+  await expect(history.getByRole('button',{name:/Inspect event/})).toHaveCount(6);
+  expect(new Set(requestReads)).toEqual(new Set([row.request_id]));
+  expect(h.writes).toEqual([]);
+  expect(h.errors).toEqual([]);
+});
+
+test('Model restoration compares only the selected revision and blocks a stale response', async ({page}) => {
+  const previous = structuredClone(fixture.registry.configuration);
+  previous.revision = 0;
+  previous.digest = previous.history[0].digest;
+  previous.configuration.default.primary.effort = 'medium';
+  const reads = [];
+  const h = await open(page, 'MODEL', async (route, {path}) => {
+    if (path === '/api/model-operations') {
+      await route.fulfill({json:{mode:'live',status:'current',observedAt:new Date().toISOString(),requests:[],source:{authority:'platform-engineering'},readModel:fixture.readModel}});
+    } else if (path === '/api/model-operations/runtime/registry') {
+      await route.fulfill({json:fixture.registry});
+    } else if (path === '/api/model-operations/runtime/requests') {
+      await route.fulfill({json:{requests:[], next_cursor:null}});
+    } else if (path.startsWith('/api/model-operations/runtime/configuration/')) {
+      reads.push(path);
+      await route.fulfill({json:previous});
+    } else return false;
+    return true;
+  });
+  const setup = page.getByRole('dialog',{name:'Model Operations',exact:true});
+  await setup.getByRole('radio',{name:'Models & routing',exact:true}).click();
+  await setup.getByRole('button',{name:'Restore settings',exact:true}).click();
+  const picker = page.getByRole('dialog',{name:'Restore previous settings',exact:true});
+  await picker.getByRole('button',{name:'Previous configuration'}).click();
+  await page.getByRole('option',{name:'Revision 0',exact:true}).click();
+  expect(reads).toEqual([]);
+  await picker.getByRole('button',{name:'Review restoration'}).click();
+  const comparison = page.getByRole('dialog',{name:'Review revision 0',exact:true});
+  const confirm = comparison.getByRole('button',{name:'Restore settings',exact:true});
+  await expect(comparison).toContainText('Medium');
+  await expect(confirm).toBeEnabled();
+  await comparison.getByRole('button',{name:'Back',exact:true}).click();
+  previous.current_revision++;
+  await picker.getByRole('button',{name:'Review restoration'}).click();
+  await expect(comparison).toContainText('Settings changed');
+  await expect(confirm).toBeDisabled();
+  await expect(comparison).not.toContainText('Medium');
+  expect(reads).toEqual(Array(2).fill('/api/model-operations/runtime/configuration/0'));
+  expect(h.writes).toEqual([]);
+  expect(h.errors).toEqual([]);
 });

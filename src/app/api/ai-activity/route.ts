@@ -11,5 +11,10 @@ export async function GET(request: Request) {
   }
   if (!consoleOosModeSelected()) return NextResponse.json({ mode: "disconnected-preview", status: "current", observedAt: new Date().toISOString(), items: [], nextCursor: null, coverage: "Disconnected preview", error: null }, { headers });
   try { return NextResponse.json(await readAiActivity({ cursor: query.get("cursor"), signal: request.signal }), { headers }); }
-  catch { return NextResponse.json({ mode: "live", status: "offline", observedAt: null, items: [], nextCursor: null, coverage: "Owner history unavailable", error: "AI activity could not be refreshed. No model request was made." }, { status: 503, headers }); }
+  catch (error) {
+    const status = error instanceof Error && "status" in error ? error.status : undefined;
+    if (status === 401 || status === 403) {
+      return NextResponse.json({ error: "AI activity access denied." }, { status, headers });
+    }
+    return NextResponse.json({ mode: "live", status: "offline", observedAt: null, items: [], nextCursor: null, coverage: "Owner history unavailable", error: "AI activity could not be refreshed. No model request was made." }, { status: 503, headers }); }
 }

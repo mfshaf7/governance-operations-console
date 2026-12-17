@@ -13,7 +13,7 @@ import {
 } from "../../read-model/index.ts";
 
 import type { DeliveryWorkspaceSurfaceId } from "./workspace-types.ts";
-import { deliveryOverviewStats } from "./workspace-count-model.ts";
+import { deliveryOverviewStats, deliverySurfaceItemCount } from "./workspace-count-model.ts";
 
 export type DeliveryWorkspaceSummaryCard = {
   id: string;
@@ -37,7 +37,7 @@ export function deliveryWorkspaceSummaryTitle(
     case "pi-planning":
       return "PI Planning";
     case "intake":
-      return "Intake State";
+      return "Intake overview";
     case "catalog":
       return "Delivery Catalog";
     case "refinement":
@@ -46,7 +46,7 @@ export function deliveryWorkspaceSummaryTitle(
       return "Work Design State";
     case "home":
     default:
-      return "Delivery State";
+      return "Delivery overview";
   }
 }
 
@@ -71,6 +71,7 @@ export function deliveryWorkspaceSummaryStats({
   planningIncrement,
   currentInventoryAvailable = true,
   activeCounts,
+  handoffCounts,
   currentIntakeReceipts,
   currentIntakeIssues,
 }: {
@@ -80,6 +81,7 @@ export function deliveryWorkspaceSummaryStats({
   planningIncrement?: string;
   currentInventoryAvailable?: boolean;
   activeCounts?: Record<string, number>;
+  handoffCounts?: { consumed: number; unverified: number };
   currentIntakeReceipts?: number | null;
   currentIntakeIssues?: number | null;
 }): DeliveryWorkspaceSummaryCard[] {
@@ -90,9 +92,10 @@ export function deliveryWorkspaceSummaryStats({
   switch (activeSurfaceId) {
     case "intake":
       if (live) return [
-        { id: "receipts", label: "Current receipts", tone: "info", value: String(currentIntakeReceipts ?? "—"), detail: "Verified handoffs for current and parked packages." },
-        { id: "unverified", label: "Needs verification", tone: currentIntakeIssues ? "warn" : "muted",
-          value: String(currentIntakeIssues ?? "—"), detail: "Handoffs on current and parked packages whose receipt could not be verified." },
+        { id: "receipts", label: "Recorded", tone: "ok", value: String(handoffCounts?.consumed ?? "—"),
+          detail: "Handoffs with a verified receipt matching this search, origin and repository filters." },
+        { id: "unverified", label: "Unverified", tone: handoffCounts?.unverified ? "warn" : "muted",
+          value: String(handoffCounts?.unverified ?? "—"), detail: "Handoffs without a verified receipt matching this search, origin and repository filters." },
       ];
       return intakeWorkspaceSummaryStats(model);
     case "work-design":
@@ -129,19 +132,19 @@ export function deliveryWorkspaceSummaryStats({
     }
     case "home":
     default:
-      return deliveryOverviewStats(model, executionCount).map(metric => {
-        if (!live) return metric;
-        if (metric.id === "intake") return {
-          ...metric, label: "Intake receipts", value: String(currentIntakeReceipts ?? "—"),
-          detail: "Verified handoffs for current and parked packages.",
-        };
-        if (metric.id === "blocked") return {
-          ...metric, value: String(activeCounts?.blocked ?? "—"),
-          detail: "Packages with Blocked recorded on the Epic. Work-item blockers appear in the attention queue.",
-        };
-        return currentInventoryAvailable ? metric : { ...metric, value: "—" };
-      });
+      return deliveryAreaCounts(model,executionCount,currentInventoryAvailable);
   }
+}
+
+// The navigation and top strip describe the same areas, independently of the
+// selected priority, full history and completed-handoff register.
+export function deliveryAreaCounts(model:DeliveryReadModel,executionCount:number,available:boolean):DeliveryWorkspaceSummaryCard[] {
+  return (["intake","work-design","refinement","pi-planning","execution-board"] as const).map((surfaceId,index)=>{
+    const count=deliverySurfaceItemCount({model,executionCount,surfaceId});
+    return {id:surfaceId,label:["Intake","Work Design","Refinement","PI Planning","Execution"][index],
+      value:available?String(count):"—",
+      tone: !available||!count||surfaceId==="intake"?"muted":surfaceId==="refinement"?"warn":"info"};
+  });
 }
 
 function liveStageSummary(metrics: DeliveryWorkspaceSummaryCard[], live: boolean, available: boolean) {

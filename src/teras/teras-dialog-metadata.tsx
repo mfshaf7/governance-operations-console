@@ -14,7 +14,9 @@ import { cx } from "./teras-utils";
 import { renderTerasWorkReferences } from "./teras-work-reference";
 
 export type TerasDialogMetadataFact = Pick<TerasMetadataItem, "value" | "detail"> & {
-  label: string;
+  label: ReactNode;
+  tone?: TerasMetadataItem["tone"];
+  title?: string;
   trailing?: ReactNode;
 };
 
@@ -64,7 +66,7 @@ export function TerasDialogMetadata(props: TerasDialogMetadataProps) {
         ariaLabel={props.ariaLabel}
         columns={columns}
         density="compact"
-        getRowId={row => row.label}
+        getRowId={row => String(row.label)}
         profile="value-matrix"
         rows={props.items}
         viewportLabel={viewportLabel}
@@ -77,8 +79,8 @@ export function TerasDialogMetadata(props: TerasDialogMetadataProps) {
       aria-label={viewportLabel} data-surface={props.surface ?? "dark"} role="region" tabIndex={0}>
       <table aria-label={props.ariaLabel}>
         <tbody>
-          {props.items.map(item => (
-            <tr key={item.label}>
+          {props.items.map((item, index) => (
+            <tr key={index} title={item.title} data-tone={item.tone}>
               <th scope="row">{item.label}</th>
               <td>{renderMetadataValue(item)}</td>
             </tr>

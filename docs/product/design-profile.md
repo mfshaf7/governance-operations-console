@@ -290,6 +290,15 @@ Prototype dashboard's overview, balanced panels and technical disclosures;
 retain Model's policy/permission semantics. Bounded Platform policy summaries
 are identified explicitly and do not assert current model health, an invocation
 audit or unreported data/output facts. Reference IDs stay inspectable.
+The dashboard uses the shared large width and primary-zone height. Profile
+overview and Permission checks set its height up to the shared limit. A
+longer workflow list scrolls with the right column and leaves the left
+column in place. Other dashboard sizing choices remain unchanged.
+The profile dashboard uses Close or Escape to return to its opener.
+Keep the header free of return buttons and omit a duplicate footer.
+A return from linked workflow routing belongs in the workspace footer.
+Keep the page switcher in the workspace header and filters in the register.
+
 Purpose-profile forms retain the existing owner contract and later explicit
 review, with one request page and owner-resolved workflow setup. The request and revision
 forms use the large dialog with a filled height and the standard Teras scroll
@@ -508,15 +517,49 @@ command progress show shared waiting feedback. Interrupted submissions retain
 original identity, freeze the reviewed decision and offer original-request recovery.
 Leaving an uncertain result is not labelled cancellation or an unsent draft.
 
+### Selectable activity timelines
+
+Use the shared contained timeline. Stack the date (DD/MM/YYYY) above the time
+(HH:mm:ss) in semibold. Keep event text in the middle and right-align
+the status pill on every row, including compact cards. Event details use the
+same date and time. Governance uses UTC and labels it. Delivery, Proposals,
+Repository Control and Model Operations use the operator's local clock.
+Reserve the header's count position for the number of events or loaded range.
+Place filters in the body. Keep selection and the visible row stable when more
+results arrive. The list owns scrolling. A bounded preview may link to full
+history. Complete event sets scroll locally. Registers keep their page controls.
+
+A paged source requests one more page when the user reaches the end by scrolling
+or keyboard. An initial short page may fill once. Provide a manual continuation
+when a sparse page or an insertion cannot create another scroll gesture. Avoid
+further reads on failure until explicit recovery. Respect the source's ordering,
+scope, revision and permission checks.
+
 ### Primary Console activity controls (batch three preview)
 
-The primary Console retains its own visual treatment. Governance Activity actions
-reuse its existing View all activity pill style, including the routine-read toggle
-and History pagination/export controls. The history launcher sits beside the panel
-heading, the event toggle sits in the Recent activity header, and pagination sits
-beside the history list it controls. Action groups wrap with explicit gaps. Shared
-Workbench utility-button chrome is not imposed on these primary Console controls.
-The existing dialog, filters, source wording and owner-history behavior remain.
+Governance Activity keeps the primary shell heading and uses the shared Teras
+actions, selectable timeline and event inspector both inline and in Activity
+History. Keep the action as the title. Start the second line with the readable
+source in the same amber as work references, then a middle dot and the subject
+in secondary text. Keep the source as plain text within the selectable row.
+The timeline drives the adjacent inspector. Keep the subject, outcome,
+summary, source, actor and any next actions visible. Group original evidence in
+the compact technical table. Activity History shows page limits and source
+problems in the timeline heading. Keep the full source breakdown in the page
+export. The dialog supplies the space above the search bar and the bar supplies
+the space below it. Only the inline view needs local height control.
+Keep the launcher beside the heading. Reaching the end of the timeline loads
+one older page. Show progress in the description and keep the selection in
+view when retained. Only sparse results need Continue search below the list.
+Keep a failed continuation above the left panel with an explicit Retry.
+Reserve the top right of Event timeline for the count alone. Right-align
+Include record lookups on its own line below the count, with quiet supporting
+type. Keep its position during searches. Recent activity and Activity
+History follow the shared rule for the timestamp and trailing outcome pill.
+The filter bar holds search, time, source, outcome and the export action.
+Show the visible count or loaded range in a header pill. Keep coverage warnings
+in the description, including for zero matches. Put the subject with the other
+event facts and display the summary in a separate Recorded details field.
 
 The selected Focus Center priority expands technical details into its remaining
 height. Exact metadata shares the selected priority's existing scrolling area,
@@ -800,11 +843,15 @@ workspace authority. No advisor is introduced by this review sample.
 This batch retains the Model workspace's two pages and shared Compact Control
 register/selection pattern. Purpose profiles remain the default page. The
 Profile Dashboard leads with purpose, policy permission, permitted workflows,
-reported blockers and the next useful action. Its existing checks and evidence
-inspectors remain reachable; source identifiers belong in Technical details.
-A bounded policy summary describes permission and activation, rather than
-provider health or invocation activity. Profile lifecycle evidence is labelled
-as profile change evidence.
+reported blockers and the next useful action. Reference explains the scope
+of its evidence and shows the evidence status and all five reference facts
+on entry. Keep its three inspection buttons together below the table.
+Within the inspectors, secondary source details may use Technical details
+when they would crowd the findings.
+
+A bounded policy summary describes permission and activation. Provider
+health and invocation activity require separate evidence. Profile lifecycle
+evidence is labelled as profile change evidence.
 
 Workflow routing separates model/connection, native reasoning or thinking,
 health and inheritance into register columns. Review Routing uses a standard,

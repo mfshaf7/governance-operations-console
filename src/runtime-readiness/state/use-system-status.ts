@@ -31,6 +31,10 @@ export function useDiagnosticRead<T>(
           cache: "no-store",
           signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(5_000)]),
         });
+        if (response.status === 401 || response.status === 403) {
+          if (!lifetime.signal.aborted) setSnapshot({path, value:null, connectionLost:true});
+          return;
+        }
         if (!response.ok) throw new Error();
         const value: T = await response.json();
         if (!lifetime.signal.aborted) {

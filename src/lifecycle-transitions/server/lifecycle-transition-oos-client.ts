@@ -44,16 +44,20 @@ export function lifecycleTransitionOosConfigured(
 export async function listLifecycleTransitionOwnerProjections({
   env = process.env,
   fetchImpl = fetch,
+  knownVersion, signal,
 }: {
+  knownVersion?: string | null; signal?: AbortSignal;
   env?: NodeJS.ProcessEnv;
   fetchImpl?: typeof fetch;
 } = {}): Promise<Readonly<{
+  unchanged?: boolean; version?: string;
   observedAt: string;
   transitions: readonly LifecycleTransitionProjection[];
   truncated: boolean;
 }>> {
   const config = resolveConsoleOosConnection(env);
   const transitions: LifecycleTransitionProjection[] = [];
+  let version: string | undefined;
   const identities = new Set<string>();
   let cursor: string | null = null;
   let observedAt = new Date(0).toISOString();
@@ -64,8 +68,18 @@ export async function listLifecycleTransitionOwnerProjections({
     const body = await lifecycleTransitionOosRequest(
       config,
       `/v1/lifecycle-transitions?${query.toString()}`,
-      fetchImpl,
+      fetchImpl, {
+        signal,
+        knownVersion: page ? null : knownVersion,
+        observe(tag) {
+          if (page && tag !== version) throw invalid("Transition journal changed between pages.");
+          version = tag;
+        },
+      },
     );
+    if (body === unchanged) {
+      return { unchanged: true, observedAt: new Date().toISOString(), transitions: [], truncated: false, version };
+    }
     const result = record(body, "Lifecycle Transition list");
     if (result.schema_version !== 1 || !Array.isArray(result.transitions)) {
       throw invalid("OOS returned an invalid Lifecycle Transition list.");
@@ -94,7 +108,7 @@ export async function listLifecycleTransitionOwnerProjections({
         transitions: transitions.sort((left, right) =>
           right.updatedAt.localeCompare(left.updatedAt),
         ),
-        truncated: false,
+        truncated: false, ...(version && { version }),
       };
     }
   }
@@ -106,7 +120,7 @@ export async function listLifecycleTransitionOwnerProjections({
     transitions: transitions.sort((left, right) =>
       right.updatedAt.localeCompare(left.updatedAt),
     ),
-    truncated: true,
+    truncated: true, ...(version && { version }),
   };
 }
 
@@ -122,24 +136,32 @@ export function admitLifecycleTransition(value: unknown) {
   return { envelope, projected: projectLifecycleTransitionOwnerProjection(projection) };
 }
 
+const unchanged = Symbol("verified unchanged journal");
+
 export async function lifecycleTransitionOosRequest(
   config: ReturnType<typeof resolveConsoleOosConnection>,
   path: string,
   fetchImpl: typeof fetch,
+  check?: { knownVersion?: string | null; signal?: AbortSignal; observe(tag?: string): void },
 ) {
+  const known = check?.knownVersion;
+  const conditional = known && /^sha256:[a-f0-9]{64}$/.test(known) ? known : null;
   let response: Response;
   try {
     response = await fetchImpl(`${config.baseUrl}${path}`, {
       cache: "no-store",
       headers: {
         ...consoleSourceProjectionHeaders(),
+        ...(conditional && { "X-Transition-Version": conditional }),
         ...consoleMutationAttributionHeaders(),
         "Content-Type": "application/json",
         "x-oos-caller-id": config.callerId,
         "x-oos-caller-secret": config.callerSecret,
       },
       method: "GET",
-      signal: AbortSignal.timeout(requestTimeoutMs),
+      signal: check?.signal
+        ? AbortSignal.any([check.signal, AbortSignal.timeout(requestTimeoutMs)])
+        : AbortSignal.timeout(requestTimeoutMs),
     });
   } catch (error) {
     throw new LifecycleTransitionOosError(
@@ -149,6 +171,12 @@ export async function lifecycleTransitionOosRequest(
     );
   }
 
+  if (check && response.ok) {
+    const tag = response.headers?.get("X-Transition-Version") ?? undefined;
+    if (tag && !/^sha256:[a-f0-9]{64}$/.test(tag)) throw invalid("Invalid journal revision.");
+    check.observe(tag);
+    if (response.status === 204 && conditional && tag === conditional) return unchanged;
+  }
   const body = await response.json().catch(() => null);
   if (!response.ok) {
     const failure = isRecord(body) ? body : {};

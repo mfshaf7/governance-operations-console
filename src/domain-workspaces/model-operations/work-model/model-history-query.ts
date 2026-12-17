@@ -1,5 +1,8 @@
 export function modelHistoryQuery(query: URLSearchParams, filters: readonly string[]): URLSearchParams {
-  const keys = ["cursor", "q", ...filters];
+  const keys = ["cursor", "q", "limit", ...filters];
+  if (query.has("limit") && !["25", "50", "100"].includes(query.get("limit")!)) {
+    throw new Error("Choose 25, 50 or 100 records.");
+  }
   if ([...query.keys()].some(key => !keys.includes(key) || query.getAll(key).length !== 1)) {
     throw new Error("The history query has unsupported or repeated options.");
   }

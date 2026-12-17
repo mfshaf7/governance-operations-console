@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import {
-  TerasActionButton,
+  formatTimelineTimestamp, TerasActionButton, TerasActionRow, TerasLoadingIndicator, useTimelineContinuation,
   TerasContentFrame,
   TerasContentRegion,
   TerasContentTray,
@@ -62,6 +62,10 @@ export function ProposalHistoryStep({
   const [eventId, setEventId] = useState<string | null>(null);
   const eventPanelId = useId();
   const event = timelineRows.find(entry => entry.id === eventId);
+  const {timeline, fallback, resume, canScroll} = useTimelineContinuation({
+    count: timelineRows.length, cursor: sourceHistory?.next_cursor,
+    load: historyPending || historyError ? undefined : onLoadHistory,
+  });
   const count = `${timelineRows.length} ${timelineRows.length === 1 ? "entry" : "entries"} shown`;
 
   return (
@@ -88,25 +92,25 @@ export function ProposalHistoryStep({
           />
           <TerasPanel spacing="normal" frame="padded" treatment="state" tone="info" layout="header-body" overflow="hidden">
             <TerasPanelHeader
-              description="Select an entry to read its notes and evidence."
+              description={<span aria-live="polite">{historyPending ? <><TerasLoadingIndicator /> Loading more events…</> :
+                canScroll ? "Scroll down for more events." : "Select an entry to read its notes and evidence."}</span>}
               kicker="Recorded events"
-              statusLabel={`${count}${sourceHistory?.next_cursor ? " · more available" : ""}`}
+              statusLabel={<span role="status">{count}</span>}
               statusTone="info"
               title="Timeline"
             />
-            <TerasContentRegion fill scroll gap="normal">
+            <TerasContentRegion fill>
               {timelineRows.length ? (
-                <TerasTimeline ariaLabel="Proposal history entries">
+                <TerasTimeline ariaLabel="Proposal history entries" frame="contained" {...timeline}>
                   {timelineRows.map(row => (
                     <TerasTimelineItem
                       detail={entrySummary(row.detail)}
-                      displayTimestamp={new Date(row.timestamp).toLocaleString()}
                       key={row.id}
                       label={row.label}
                       status={row.status}
                       selection={{
                         controls: eventPanelId,
-                        label: `${row.label}, ${new Date(row.timestamp).toLocaleString()}`,
+                        label: `${row.label}, ${formatTimelineTimestamp(row.timestamp)}`,
                         onSelect: () => setEventId(row.id),
                         selected: row.id === eventId,
                       }}
@@ -115,15 +119,16 @@ export function ProposalHistoryStep({
                     />
                   ))}
                 </TerasTimeline>
-              ) : !historyError && !historyPending ? (
+              ) : !historyError && !historyPending && !sourceHistory?.next_cursor ? (
                 <TerasEmptyState>No history entries are recorded for this proposal.</TerasEmptyState>
               ) : null}
-              {historyError ? <TerasContentTray kicker="History could not be loaded" description={historyError} /> : null}
-              {sourceHistory?.next_cursor ? (
-                <TerasActionButton busy={historyPending} disabled={historyPending} emphasis="secondary" onClick={onLoadHistory}>
-                  {historyError ? "Retry history" : "Load more history"}
-                </TerasActionButton>
-              ) : null}
+              {historyError ? <TerasContentTray role="alert" kicker="History could not be loaded" description={historyError}>
+                {sourceHistory?.next_cursor && onLoadHistory ? <TerasActionRow>
+                  <TerasActionButton busy={historyPending} emphasis="secondary" onClick={onLoadHistory}>Retry</TerasActionButton>
+                </TerasActionRow> : null}
+              </TerasContentTray> : fallback ? <TerasActionRow spacing="compact">
+                <TerasActionButton size="table-compact" emphasis="secondary" onClick={resume}>Continue history</TerasActionButton>
+              </TerasActionRow> : null}
             </TerasContentRegion>
           </TerasPanel>
         </TerasZone>
@@ -148,7 +153,7 @@ export function ProposalHistoryStep({
             {event ? (
               <TerasFieldStack key={event.id} fill={event.detail ? "middle" : undefined} overflow="auto" spacing="loose">
                 <TerasDialogMetadata ariaLabel="Event facts" items={[
-                  { label: "Recorded", value: new Date(event.timestamp).toLocaleString() },
+                  { label: "Recorded", value: formatTimelineTimestamp(event.timestamp) },
                   { label: "Outcome", value: event.status },
                   ...event.facts,
                 ]} />

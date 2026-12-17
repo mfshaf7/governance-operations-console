@@ -96,6 +96,8 @@ export function proposalHubProjection(
   } else if (proposalWorkflowClosed(proposal)) {
     progressDescription =
       "This Proposal workflow is closed. Recorded steps remain available for read-only inspection; missing historical details do not require new work.";
+  } else if (proposal.status === "waiting-on-repository" && proposal.repoGate.confirmationPending) {
+    progressDescription = "Return to Handoff after confirmation to review the destination and send the proposal.";
   } else if (routeSelectionDraft?.appliedAt && proposalHandoffRepositoryGateLocked(routeSelectionDraft, repositoryGateResolution)) {
     const sourceMissing = routeSelectionDraft.routeTarget === "Prototype" && routeSelectionDraft.repoMode === "not-required";
     const message = sourceMissing

@@ -33,12 +33,13 @@ export function projectProposalLiveRecords(
     if(summaryOnly)proposal.evidence=proposal.evidence.filter(item=>item.id.endsWith("-source"));
     if (!projection.delivery_ref) return proposal;
     const current = projection.projection_state === "current";
-    const retired = deliveryLink?.sourceState === "current" && deliveryLink.status === "retired" && projection.status !== "implemented";
+    const needsSource = deliveryLink?.sourceState === "unavailable" && projection.status !== "implemented";
+    const retired = deliveryLink?.status === "retired" && projection.status !== "implemented";
     return {...proposal, deliveryLink: deliveryLink ?? {recordRef: projection.delivery_ref, status: null,
       observedAt: projection.updated_at, sourceState: "unavailable" as const},
       routeTarget: projection.route ? proposal.routeTarget : "Delivery" as const,
-      status: current ? retired ? "retired" as const : "done" as const : proposal.status,
-      tone: current ? retired ? "muted" as const : "ok" as const : proposal.tone};
+      status: current ? needsSource ? "waiting-on-source" as const : retired ? "retired" as const : "done" as const : proposal.status,
+      tone: current ? needsSource ? "warn" as const : retired ? "muted" as const : "ok" as const : proposal.tone};
   });
 }
 
@@ -97,6 +98,7 @@ export function projectProposalLiveRecord(
     recordVersion: projection.record_version,
     repoGate: custody
       ? {
+          ...(projection.repository_resolution_history_pending === true ? { confirmationPending: true } : {}),
           detail: custody.rationale,
           mode: custody.repository_mode,
           owner: custody.owner,
@@ -303,7 +305,7 @@ function proposalSurfaceStatus(
   if (projection.status === "rejected" || projection.status === "implemented") {
     return "done";
   }
-  return projection.route?.source_custody.repository_gate_state === "pending"
+  return projection.route?.source_custody.repository_gate_state === "pending" || projection.repository_resolution_history_pending
     ? "waiting-on-repository"
     : "ready-to-route";
 }

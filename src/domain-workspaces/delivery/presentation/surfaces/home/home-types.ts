@@ -4,7 +4,6 @@ import type {
   DeliveryAuditEvent,
   DeliveryTone,
 } from "../../../read-model/index.ts";
-import type { OperationSurfaceStatusModel } from "@/domain-workspaces/operation-projections";
 
 import type { DeliveryWorkspaceSurfaceId } from "../../workspace/workspace-types.ts";
 
@@ -14,8 +13,6 @@ export type DeliveryHomeActionSurfaceId = Exclude<
 >;
 
 export type DeliveryHomeTarget = DeliveryAttentionTarget;
-
-export type DeliveryHomeWorkspaceStatus = OperationSurfaceStatusModel;
 
 export type DeliveryHomeAttentionItem = DeliveryAttentionItem;
 
@@ -39,5 +36,4 @@ export type DeliveryHomeRecentActivity = {
 export type DeliveryHomeViewModel = {
   attentionQueue: DeliveryHomeAttentionItem[];
   recentActivity: DeliveryHomeRecentActivity[];
-  workspaceStatus: DeliveryHomeWorkspaceStatus;
 };

@@ -76,7 +76,7 @@ export function RefinementHistoryView({
             title={historyProjection.eventTitle}
             description={historyProjection.eventDescription}
           />
-          {liveHistory?<DeliveryOwnerHistoryContent projection={archive.projection} error={archive.error} loading={archive.loading} onPage={archive.setPage} sections={["refinement"]}/>:<TerasTimeline>
+          {liveHistory?<DeliveryOwnerHistoryContent recovery={archive} projection={archive.projection} error={archive.error} loading={archive.loading} onPage={archive.setPage} sections={["refinement"]}/>:<TerasTimeline>
             {timelineRows.map((line) => (
               <TerasTimelineItem
                 detail={line.detail}

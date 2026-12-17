@@ -149,11 +149,12 @@ test("browser activity runtime cannot read owner credentials and exports bounded
   );
   assert.match(panelSource, /projectionStatus:\s*currentPage\.status/);
   assert.match(panelSource, /sources:\s*currentPage\.sources/);
-  assert.match(panelSource, /schemaVersion:\s*2/);
+  assert.match(panelSource, /schemaVersion:\s*3/);
 });
 
 function oosPage() {
   return {
+    positions: ["workflow_position"],
     artifact_type: "workflow-activity-page",
     events: [{
       action: { id: "transition.recorded", label: "Transition recorded" },
@@ -206,7 +207,7 @@ function wgcfPage() {
   return {
     authority_boundary: authorityBoundary(),
     filters: { category: null, outcome: null, subject: null },
-    page: { has_more: false, limit: 100, next_cursor: null, returned: 1 },
+    page: { positions: ["governance_position"], has_more: false, limit: 100, next_cursor: null, returned: 1 },
     projection_state: "complete",
     records: [{
       action: "readiness-evaluated",
@@ -272,17 +273,142 @@ function sendJson(response, value) {
   response.end(JSON.stringify(value));
 }
 
-test("initial composition reads one bounded owner page and exposes exact continuation without dropping older access",async()=>{
- const requests=[];
- const fetchImpl=async url=>{
-  requests.push(new URL(url).pathname+new URL(url).search);
-  const body=new URL(url).pathname.includes("workflow-activity")?oosPage():wgcfPage();
-  if(body.page){body.page.has_more=true;body.page.next_cursor="older_wgcf_cursor"}
-  return new Response(JSON.stringify(body));
- };
- const result=await composeGovernanceActivity({env:liveEnv("http://127.0.0.1:9999"),fetchImpl});
- assert.equal(requests.length,2);assert.deepEqual(result.continuations,[{owner:"wgcf",cursor:"older_wgcf_cursor"}]);assert.equal(result.truncated,true);
- const olderRequests=[];
- const older=await composeGovernanceActivity({env:liveEnv("http://127.0.0.1:9999"),continuation:{owner:"wgcf",cursor:"older_wgcf_cursor"},fetchImpl:async url=>{olderRequests.push(url);return new Response(JSON.stringify(wgcfPage()))}});
- assert.equal(olderRequests.length,1);assert.equal(new URL(olderRequests[0]).searchParams.get("cursor"),"older_wgcf_cursor");assert.equal(older.events[0].source.authority,"workspace-governance-control-fabric");assert.deepEqual(older.continuations,[]);
+import { activitySelection } from "../../src/governance-activity/governance-activity-query.ts";
+function exampleStreams({ workflow = 52, governance = 3, tied = false } = {}) {
+  const calls = [];
+  const fetchImpl = async url => {
+    const u = new URL(url);
+    calls.push(u);
+    const workflowSource=u.pathname.includes("workflow-activity");
+    const page=workflowSource?oosPage():wgcfPage();
+    const rows=workflowSource?page.events:page.records;
+    const size=Number(u.searchParams.get("limit"));
+    const total=workflowSource?workflow:governance;
+    const start=Number(u.searchParams.get("cursor")||0);
+    const batch=Array.from({length:Math.min(size,total-start)},(_,i)=>{
+      const index=start+i;
+      const occurred_at=new Date(Date.UTC(2026,11,17,12,0,-(tied?0:workflowSource?index:index*300+1))).toISOString();
+      return workflowSource ? {...rows[0],event_id:"workflow:"+index,occurred_at,summary:index===451?"Needle":"Event"}:
+        {...rows[0],history_id:"wgh_"+index,occurred_at};
+    });
+    const positions=batch.map((_,i)=>String(start+i+1));
+    const next=start+batch.length<total?positions.at(-1):null;
+    if(workflowSource) Object.assign(page,{events:batch,positions,next_cursor:next});
+    else {
+      page.records=batch;
+      Object.assign(page.page,{limit:size,positions,next_cursor:next,has_more:Boolean(next),returned:batch.length});
+    }
+    return Response.json(page);
+  };
+  return {calls,read:args=>composeGovernanceActivity({env:liveEnv("http://127.0.0.1:9999"),fetchImpl,
+    selection:activitySelection(new URLSearchParams(args))})};
+}
+
+test("head requests eight per owner; skewed and tied streams advance only consumed positions",async()=>{
+  for (const tied of [false,true]) {
+    const {calls,read}=exampleStreams({tied});
+    const head=await read({});
+    assert.equal(head.events.length,8);assert.equal(calls.length,2);
+    assert.ok(calls.every(u=>u.searchParams.get("limit")==="8"&&u.searchParams.get("window")==="true"));
+    const all=[];let cursor;
+    do {
+      const page=await read({view:"history",...(cursor?{cursor}:{})});
+      assert.ok(page.events.length<=25);
+      all.push(...page.events);
+      cursor=page.nextCursor;
+      assert.ok(all.length<=55);
+    } while(cursor);
+    assert.equal(new Set(all.map(e=>e.eventId)).size,55);
+    assert.equal(all.length,55);
+    assert.deepEqual(head.events,all.slice(0,8));
+    for(let i=1;i<all.length;i++)assert.ok(Date.parse(all[i-1].occurredAt)>=Date.parse(all[i].occurredAt));
+  }
+});
+
+test("sparse search advances past empty windows, rejects changed filters and skips unselected owner",async()=>{
+  const {calls,read}=exampleStreams({workflow:500});
+  const args={view:"history",source:"operator-orchestration-service",q:"Needle",start:"2026-12-16T00:00:00.000Z"};
+  const first=await read(args);
+  assert.equal(first.events.length,0);assert.ok(first.nextCursor);
+  assert.ok(calls.every(u=>u.pathname.includes("workflow-activity")&&u.searchParams.get("start")===args.start));
+  await assert.rejects(read({...args,cursor:first.nextCursor, q:"changed"}),/Invalid activity/);
+  const next=await read({...args,cursor:first.nextCursor});
+  assert.deepEqual(next.events.map(e=>e.eventId),["workflow:451"]);
+  assert.equal(next.nextCursor,null);
+  for (const bad of ["view=history&start=2026-02-30T00:00:00.000Z","source=all","view=history&source=x","view=history&q=a&q=b","cursor=bogus","view=history&outcome=constructor"]) {
+    assert.throws(()=>activitySelection(new URLSearchParams(bad)),/Invalid activity/);
+  }
+});
+
+test("an authorization failure takes precedence over partial data", async()=>{
+  await assert.rejects(composeGovernanceActivity({env:liveEnv("http://127.0.0.1:9999"),
+    fetchImpl:async url=>url.includes("workflow-activity")?Response.json(oosPage()):Response.json({},{status:403})
+  }),e=>e.status===403);
+});
+
+test("technical evidence reads only the chosen owner and rejects mismatched records", async () => {
+  const { readActivityDetail } = await import("../../src/governance-activity/governance-activity-detail.ts");
+  const calls = [];
+  const options = { env: liveEnv("http://127.0.0.1:9999"), fetchImpl: async url => {
+    calls.push(new URL(url));
+    if (url.includes("workflow-activity")) return Response.json(oosPage());
+    const { records, authority_boundary } = wgcfPage();
+    return Response.json({ schema_version: 1, projection_state: "complete", authority_boundary, record: records[0] });
+  }};
+  const wgcf = new URLSearchParams({ view:"detail", source:"workspace-governance-control-fabric", id:"wgcf:wgh_test" });
+  const workflow = new URLSearchParams({ view:"detail", source:"operator-orchestration-service", id:"workflow-event:1" });
+  assert.equal((await readActivityDetail(wgcf, options)).receiptRef, "wgcf://receipts/readiness-1");
+  assert.equal((await readActivityDetail(workflow, options)).id, "workflow-event:1");
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].pathname, "/v1/governance-history/wgh_test");
+  assert.equal(calls[1].searchParams.get("event_id"), "workflow-event:1");
+  wgcf.set("id", "wgcf:../secret");
+  await assert.rejects(readActivityDetail(wgcf, options), e => e.status === 400);
+  workflow.set("id", "other");
+  await assert.rejects(readActivityDetail(workflow, options), /Unmatched/);
+});
+
+test("history can continue available events while missing coverage stays explicit", async () => {
+  const env = { OOS_BASE_URL:"http://127.0.0.1:9999", OOS_CALLER_SECRET:"example" };
+  const read = cursor => composeGovernanceActivity({env, selection:activitySelection(new URLSearchParams({
+    view:"history", ...(cursor ? {cursor} : {}),
+  })), fetchImpl:async url => {
+    const page = oosPage(), more = new URL(url).searchParams.has("cursor");
+    page.events = Array.from({length:more?1:25}, (_,i) => ({...page.events[0],event_id:"event:"+ (more?25:i)}));
+    page.positions=page.events.map((_,i)=>String(more?26:i+1));
+    page.next_cursor=more?null:"25";
+    return Response.json(page);
+  }});
+  const first = await read();
+  assert.equal(first.status, "partial");
+  assert.ok(first.nextCursor);
+  const last = await read(first.nextCursor);
+  assert.equal(last.events.length, 1);
+  assert.equal(last.status, "partial");
+  assert.equal(last.nextCursor,null);
+});
+
+test("history narrows both streams on source words and keeps exact matching in the Console", async () => {
+  const seen = [];
+  async function read(q) {
+    seen.length=0;
+    return composeGovernanceActivity({env:liveEnv("http://127.0.0.1:9999"),
+      selection:activitySelection(new URLSearchParams({view:"history",q})),
+      fetchImpl:async (url,init)=>{
+        assert.ok(!new URL(url).searchParams.has("q"));
+        seen.push(init.headers["x-activity-contains"]);
+        // Returning every row simulates a service without the additive hint.
+        return Response.json(url.includes("workflow-activity")?oosPage():wgcfPage());
+      }});
+  }
+  const receipt=await read("wgcf://receipts/readiness-1");
+  assert.deepEqual(receipt.events.map(e=>e.eventId),["wgcf:wgh_test"]);
+  assert.deepEqual(seen,["receipts","receipts"]);
+  assert.equal((await read("readiness nonmatching")).events.length,0);
+  for (const q of ["Recorded","Evidence access","Saved record access","Governance receipt","Delivery planning evidence","SHA256","例子"]) {
+    await read(q);
+    assert.deepEqual(seen,[undefined,undefined]);
+  }
+  await read("validation-readiness-f8ab23");
+  assert.deepEqual(seen,["f8ab23","f8ab23"]);
 });

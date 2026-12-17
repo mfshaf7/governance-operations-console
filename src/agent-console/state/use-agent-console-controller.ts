@@ -1185,7 +1185,10 @@ export function useAgentConsoleController({
       onDraftPromptChange: memory.setDraftPrompt, status: memory.status, hasEarlier: memory.hasEarlier,
       onShowEarlier: showEarlierConversation, onNew: resetConversation,
       saveError: memory.saveError, conflict: memory.conflict, onRetrySave: () => { void memory.retry(); },
-      onUseServer: () => { void memory.useServerCopy(); }, onKeepLocal: () => { void memory.keepBrowserEdits(); },
+      onUseServer: () => { void memory.useServerCopy(draft => {
+        setPendingOpenCommand(null);
+        setAgentPrompt(draft);
+      }); }, onKeepLocal: () => { void memory.keepBrowserEdits(); },
       onUseCurrentContext: memory.useCurrentContextOnly },
     projectContext: { available: availableProjects, selected: projectSelection?.choice ?? null,
       enabled: contextMode === "focused" && !focusedDraft, choose: (key: string) => {

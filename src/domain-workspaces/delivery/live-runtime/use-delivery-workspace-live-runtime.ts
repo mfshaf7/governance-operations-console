@@ -3,9 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DeliveryReadModel } from "../read-model/delivery-read-model.ts";
 
+export type DeliveryOverviewReadFailure = {
+  kind: "denied" | "unavailable";
+  reference: string | null;
+};
+
 export function useDeliveryWorkspaceLiveRuntime(enabled: boolean, required: boolean) {
   const [model, setModel] = useState<DeliveryReadModel | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<DeliveryOverviewReadFailure | null>(null);
   const active = useRef<AbortController | null>(null);
   const pending = useRef<Promise<void> | null>(null);
   const lastRead = useRef(0);
@@ -16,15 +21,18 @@ export function useDeliveryWorkspaceLiveRuntime(enabled: boolean, required: bool
     if (pending.current) return pending.current;
     setError(null);
     const operation = (async () => {
+      let reference: string | null = null;
       try {
         const response = await fetch("/api/delivery/workspace?view=operating", {
           cache: "no-store",
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(80_000)]),
         });
         if (controller.signal.aborted) return;
+        reference = response.headers.get("x-console-correlation-id");
         if (response.status === 401 || response.status === 403) {
           setModel(null);
-          throw new Error("Delivery owner denied access.");
+          setError({ kind: "denied", reference });
+          return;
         }
         const value = await response.json();
         const next: DeliveryReadModel | undefined = value?.projection;
@@ -49,7 +57,7 @@ export function useDeliveryWorkspaceLiveRuntime(enabled: boolean, required: bool
             detail: "Showing the last verified Delivery work. Open a record to check its current details.",
           },
         } : null);
-        setError("The current Delivery workspace could not be verified.");
+        setError({ kind: "unavailable", reference });
       } finally {
         if (active.current === controller) pending.current = null;
       }

@@ -25,3 +25,74 @@ test('initial purpose-profile loading does not announce a blocked or unavailable
  await page.route('**/api/**',async route=>{const req=route.request(),path=new URL(req.url()).pathname;if(!['GET','HEAD','OPTIONS'].includes(req.method()))throw Error('Read-only loading scenario');if(path==='/api/console/capabilities')return route.fulfill({json:fixture.capabilities});if(path==='/api/model-operations'){await gate;return route.fulfill({json:liveSnapshot()});}return route.continue();});
  try{const control=await open(page);await expect(control.getByText('Loading purpose profile summary…',{exact:true})).toBeVisible();await expect(control.getByRole('heading',{name:'Request path is unavailable',exact:true})).toHaveCount(0);await expect(control.getByText('Live Authority',{exact:true})).toHaveCount(0);release();await expect(control.locator('tbody tr')).toHaveCount(1);}finally{release();}
 });
+
+test('register recovery removes selected request details on access loss and never replays the review', async ({page}) => {
+  const request = requestProjection({requestId:'model-profile-request:page-001',revision:3,reviewState:'under-review'});
+  request.request.profile_intent.display_name='Protected request';
+  request.next_action='record-review-decision';
+  let status=503, originals=0, release, startDenial;
+  const delayDenial = new Promise(resolve=>{startDenial=resolve;});
+  const delayed = new Promise(resolve=>{release=resolve;});
+  const reads=[], writes=[];
+  await page.route('**/api/**', async route => {
+    const req=route.request(), url=new URL(req.url()), path=url.pathname;
+    if(req.method()!=='GET'){writes.push(path);return route.abort();}
+    if(path==='/api/console/capabilities')return route.fulfill({json:fixture.capabilities});
+    if(path==='/api/model-operations')return route.fulfill({json:liveSnapshot()});
+    if(path==='/api/model-operations/requests'){
+      reads.push(url.search);
+      if(status===401)await delayDenial;
+      if(status!==200)return route.fulfill({status,json:{error:'Unavailable'}});
+      return route.fulfill({json:{schema_version:1,requests:[profileRequestSummary(request)],next_cursor:null}});
+    }
+    if(path.startsWith('/api/model-operations/requests/')&&!path.endsWith('/lifecycle')){
+      originals++;
+      if(originals===2){startDenial();await delayed;}
+      return route.fulfill({json:request});
+    }
+    return route.continue();
+  });
+  const control=await open(page);
+  await control.getByRole('button',{name:'Manage Requests',exact:true}).click();
+  const history=page.getByRole('dialog',{name:'Manage Requests',exact:true});
+  const body=history.locator('[data-teras-register-body]'), pages=history.getByRole('navigation',{name:'Profile requests pages'});
+  const inspect=body.getByRole('button',{name:'Inspect',exact:true});
+  const heading=history.getByRole('heading',{name:'Protected request',exact:true});
+  await expect(body.getByRole('alert')).toContainText('Request history could not be loaded');
+  await expect(pages).toHaveCount(0);
+  status=200;
+  await body.getByRole('button',{name:'Retry',exact:true}).click();
+  await inspect.click();
+  await expect(heading).toBeVisible();
+  status=403;
+  await history.getByLabel('Search profile requests',{exact:true}).fill('Protected');
+  const check=body.getByRole('button',{name:'Check access again',exact:true});
+  await expect(check).toBeVisible();
+  await expect(pages).toHaveCount(0);
+  await expect(heading).toHaveCount(0);
+  await expect(inspect).toHaveCount(0);
+  status=200;
+  await check.press('Enter');
+  await expect(inspect).toBeVisible();
+  await expect(heading).toHaveCount(0);
+  expect(reads).toEqual(['','','?q=Protected','?q=Protected']);
+  expect(originals).toBe(1);
+  const search=history.getByLabel('Search profile requests',{exact:true});
+  await history.getByRole("button",{name:"Find by reference",exact:true}).click();
+  await history.getByLabel("Original request reference",{exact:true}).fill(request.request_id);
+  const pending=page.waitForResponse(r=>new URL(r.url()).pathname.startsWith('/api/model-operations/requests/'));
+  status=401;
+  await search.fill('Protected request');
+  await history.getByRole('button',{name:'Read original request',exact:true}).click();
+  await expect.poll(()=>originals).toBe(2);
+  await expect(check).toBeEnabled();
+  release();
+  await (await pending).finished();
+  await expect(heading).toHaveCount(0);
+  status=200;
+  await check.click();
+  await expect(inspect).toBeVisible();
+  await expect(heading).toHaveCount(0);
+  expect(originals).toBe(2);
+  expect(writes).toEqual([]);
+});

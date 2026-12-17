@@ -5,7 +5,34 @@ import { TerasActionButton, TerasActionRow } from "./teras-action";
 import {useRegisterPageSize,registerPageSizes} from "../console-integration/registers/use-register-page-size.ts";
 import {TerasSelectControl} from "./teras-select-control";
 import styles from "./teras-patterns.module.css";
+import { TerasReadFailure } from "./teras-empty-state";
 import { TerasRecordMetaText } from "./teras-record-table";
+
+type RegisterRecovery = { label: string; message: string; onRetry: () => void };
+
+function retryRegister(button: HTMLButtonElement, retry: () => void) {
+  // The action disappears while loading. Keep keyboard focus in this register.
+  const panel = button.closest("[data-register-density]");
+  panel?.querySelector<HTMLElement>("[data-teras-register-body]")?.focus({ preventScroll: true });
+  retry();
+}
+
+// Only visible, authorized rows justify a footer during a read failure.
+export function registerReadRecovery(count: number, failure: RegisterRecovery | undefined,
+  { title, denied = false, disabled = false, pending = false }: {
+    title: string; denied?: boolean; disabled?: boolean; pending?: boolean;
+  }) {
+  if (!failure || (count > 0 && !denied)) return { body: null, footer: failure };
+  return {
+    body: <TerasReadFailure label={denied ? "Access denied" : title}
+      detail={denied ? "Check your sign-in or permissions." : failure.message}
+      action={<TerasActionButton emphasis="secondary" disabled={disabled} busy={pending}
+        onClick={event => retryRegister(event.currentTarget, failure.onRetry)}>
+        {denied ? "Check access again" : failure.label}
+      </TerasActionButton>} />,
+    footer: undefined,
+  };
+}
 
 // Navigation belongs to the register footer, outside its scrolling body.
 // A missing total stays unknown; it is never inferred from a visible page.
@@ -16,7 +43,7 @@ export function TerasRegisterPagination({ label, offset, count, total, page, pen
   onPrevious: () => void; onNext: () => void; onReset?: () => void; nextLabel?: string;
   density?: "normal" | "compact";
   hideControls?: boolean;
-  recovery?: { label: string; message: string; onRetry: () => void };
+  recovery?: RegisterRecovery;
 }) {
   const {pageSize,setPageSize}=useRegisterPageSize(preferenceKey);
   const navigationEmphasis = density === "compact" ? "primary" : "secondary";
@@ -35,7 +62,7 @@ export function TerasRegisterPagination({ label, offset, count, total, page, pen
       </>}>
       {recovery && !pending ? (
         <TerasActionRow>
-          <TerasActionButton emphasis="secondary" disabled={disabled} onClick={recovery.onRetry}>{recovery.label}</TerasActionButton>
+          <TerasActionButton emphasis="secondary" disabled={disabled} onClick={event => retryRegister(event.currentTarget, recovery.onRetry)}>{recovery.label}</TerasActionButton>
           <div role="alert"><TerasRecordMetaText tone="danger">{recovery.message}</TerasRecordMetaText></div>
         </TerasActionRow>
       ) : (

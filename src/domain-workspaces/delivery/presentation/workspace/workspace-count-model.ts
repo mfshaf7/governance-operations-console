@@ -37,6 +37,10 @@ export function deliverySurfaceItemCount({
     case "execution-board":
       return executionCount;
     case "intake":
+      if (model.source_truth !== "mock" && model.history_scope !== "history") {
+        const total = model.handoff_total;
+        return typeof total === "number" && Number.isSafeInteger(total) && total >= 0 ? total : "—";
+      }
       if(model.history_scope==="history"&&model.evidence_coverage?.intake.state==="unavailable")return "—";
       if(model.history_scope==="history"&&model.evidence_coverage?.intake.complete===false)return "—";
       return model.history_scope === "history" ? model.intake_sources.length : getOpenIntakeSourceCount(model);

@@ -1,7 +1,8 @@
 "use client";
 import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import type {ProposalLiveRecord,ProposalLiveSnapshot} from "./proposal-live-types.ts";
-import {readProposalCollection} from "./proposal-collection-read.ts";
+import { conditionalRegisterRead } from "../../../console-integration/registers/conditional-register-read.ts";
+import {proposalCollectionComplete, readProposalCollection} from "./proposal-collection-read.ts";
 import {assertProposalOosProjection,assertProposalOosHistory} from "./proposal-live-contract.ts";
 
 export function useProposalCollectionRead() {
@@ -11,6 +12,7 @@ export function useProposalCollectionRead() {
   const sourceRef=useRef(source),inspectionSequence=useRef(0);sourceRef.current=source;
   const alive=useRef(false),flight=useRef<Promise<ProposalLiveSnapshot>|null>(null),lifetime=useRef<AbortController|null>(null);
   const generation=useRef(0);
+  const check=useRef(conditionalRegisterRead<ProposalLiveSnapshot>());
   const inspect=useCallback(async(id:string, force = false)=>{
     const token=++inspectionSequence.current,ticket=generation.current;
     const valid=()=>alive.current&&ticket===generation.current&&token===inspectionSequence.current;
@@ -32,7 +34,7 @@ export function useProposalCollectionRead() {
         return selected;
       }
     }catch(error){if(valid()){
-      if([401,403].includes(Number((error as {status?:number}).status))){setDetails({});setSnapshot(null);}
+      if([401,403].includes(Number((error as {status?:number}).status))){inspectionSequence.current++;generation.current++;check.current=conditionalRegisterRead();setDetails({});setSnapshot(null);setReading(false);}
       setInspection({id,state:"unavailable",error:error instanceof Error?error.message:"Original Proposal source unavailable."});
     }}
     return null;
@@ -43,7 +45,11 @@ export function useProposalCollectionRead() {
     setReading(true);
     const operation=(async()=>{
       try {
-        const next=await readProposalCollection(fetch,{overview:true,signal:lifetime.current?.signal});
+        const signal = lifetime.current!.signal;
+        const verified = await check.current(fetch, signal, transport =>
+          readProposalCollection(transport, { overview: true, signal }), proposalCollectionComplete, afterMutation);
+        const next = verified.mode === "live" && proposalCollectionComplete(verified)
+          ? { ...verified, observedAt: new Date().toISOString() } : verified;
         if(current())setSnapshot(next);return next;
       } catch (error) {
         const next:ProposalLiveSnapshot={mode:"live",status:"offline",records:[],observedAt:new Date().toISOString(),error:"Proposal requests could not be confirmed. Refresh to retry."};
@@ -62,9 +68,9 @@ export function useProposalCollectionRead() {
     try{return await operation;}finally{if(flight.current===operation)flight.current=null;}
   },[]);
   useEffect(()=>{
-    alive.current=true;generation.current++;lifetime.current=new AbortController();void refresh();
+    alive.current=true;generation.current++;check.current=conditionalRegisterRead();lifetime.current=new AbortController();if(!document.hidden)void refresh();
     const refreshVisible=()=>{
-      if(document.visibilityState==="visible" && Date.now()-Date.parse(sourceRef.current?.observedAt??"")>60_000)void refresh();
+      if(document.visibilityState==="visible" && (!sourceRef.current || Date.now()-Date.parse(sourceRef.current.observedAt)>60_000))void refresh();
     };
     const timer=setInterval(()=>{
       if(document.visibilityState==="visible")void refresh();

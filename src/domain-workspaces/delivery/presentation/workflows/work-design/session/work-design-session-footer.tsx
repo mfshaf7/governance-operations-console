@@ -16,6 +16,7 @@ type WorkDesignSessionFooterProps = {
   applyPending?: boolean;
   applyNeedsCheck?: boolean;
   readOnly?: boolean;
+  returnLabel?: string;
   activeStep: WorkDesignStep;
   applyReceiptRecorded: boolean;
   applyReady: boolean;
@@ -36,6 +37,7 @@ export function WorkDesignSessionFooter({
   applyPending = false,
   applyNeedsCheck = false,
   readOnly = false,
+  returnLabel,
   activeStep,
   applyReceiptRecorded,
   applyReady,
@@ -101,7 +103,7 @@ export function WorkDesignSessionFooter({
         onClick={() => handleFooterAction(footerProjection.returnAction.kind)}
         emphasis={footerProjection.returnAction.emphasis}
       >
-        {footerProjection.returnAction.label}
+        {activeStep === "hub" ? returnLabel ?? footerProjection.returnAction.label : footerProjection.returnAction.label}
       </TerasActionButton>
       {footerProjection.primaryAction ? (
         <TerasActionButton

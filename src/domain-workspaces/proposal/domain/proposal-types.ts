@@ -35,6 +35,7 @@ export type ProposalWorkspaceScenario = {
   projectionState: "current" | "error" | "offline" | "stale" | "syncing";
   recordVersion: string;
   repoGate: {
+    confirmationPending?: boolean;
     detail: string;
     mode: "existing" | "new" | "not-required";
     owner: string | null;
@@ -56,8 +57,9 @@ export type ProposalDeliveryLink = {
   sourceState: "current" | "unavailable";
 };
 
-export function proposalWorkflowClosed(proposal: Pick<ProposalWorkspaceScenario, "status">) {
-  return proposal.status === "done" || proposal.status === "retired";
+export function proposalWorkflowClosed(proposal: Pick<ProposalWorkspaceScenario, "status" | "deliveryLink" | "projectionState">) {
+  return proposal.status === "done" || proposal.status === "retired" ||
+    (proposal.status === "waiting-on-source" && proposal.projectionState === "current" && Boolean(proposal.deliveryLink));
 }
 
 export type ProposalWorkspaceScenarioEvidence = OperationEvidenceSignal;

@@ -8,7 +8,7 @@ import {
   TerasFilterBar,
   TerasRecordControlLayout,
   TerasRegisterPanel,
-  TerasRegisterPagination,
+  TerasRegisterPagination, registerReadRecovery,
   TerasSelectedPanel,
   TerasTechnicalDetails,
   useRegisterPage,
@@ -43,11 +43,11 @@ export function RepositoryControlSurface({
     ? { ...queryPage, page: queryPage.pageNumber, rows: controller.records.filtered, hasNext: Boolean(queryPage.nextCursor) }
     : local;
   const { error, loading, retained, retry } = controller.sourceAvailability;
-  const recovery = error ? {
+  const recovery = registerReadRecovery(page.rows.length, error ? {
     label: queryPage.retryLabel,
-    message: retained ? `Showing the last verified repositories. ${error}` : error,
+    message: retained && page.rows.length ? `Showing the last verified repositories. ${error}` : error,
     onRetry: () => void retry(),
-  } : undefined;
+  } : undefined, { title: "Repository register", denied: queryPage.accessDenied, pending: loading });
   const overview =
     <RepositoryControlOverviewPanel
       canOpenRepositoryRequest={controller.overview.canOpenRepositoryRequest}
@@ -81,9 +81,9 @@ export function RepositoryControlSurface({
             }}
             density="compact-control"
             description="Search repositories and review their workspace setup."
-            footer={<TerasRegisterPagination density="compact" label="Repository"
+            footer={recovery.body ? null : <TerasRegisterPagination density="compact" label="Repository"
               offset={page.offset} count={page.rows.length} page={page.page}
-              pending={loading} unavailable={Boolean(error)} recovery={recovery}
+              pending={loading} unavailable={Boolean(error)} recovery={recovery.footer}
               hasPrevious={page.hasPrevious} hasNext={page.hasNext}
               onPrevious={page.previous} onNext={page.next} nextLabel="Next" />}
             filterBar={<RepositoryFilters controller={controller} />}
@@ -92,7 +92,7 @@ export function RepositoryControlSurface({
             statusTone="info"
             title="Repository register"
           >
-            {loading ? <TerasLoadingState fill label="Loading matching repositories…" /> : page.rows.length ? (
+            {loading ? <TerasLoadingState fill label="Loading matching repositories…" /> : recovery.body ? recovery.body : page.rows.length ? (
               <RepositoryWorkspaceRegisterTable
                 onInspectRepository={controller.register.inspect}
                 onSelectRepository={controller.register.select}
@@ -103,7 +103,7 @@ export function RepositoryControlSurface({
               />
             ) : (
               <TerasEmptyState fill>
-                {error ? "Couldn’t load repositories." : page.hasNext
+                {page.hasNext
                   ? "More results may be available. Select Next to continue searching."
                   : "No repositories match this search and filters."}
               </TerasEmptyState>

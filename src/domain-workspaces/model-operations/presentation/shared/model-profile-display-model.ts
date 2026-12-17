@@ -162,9 +162,10 @@ function words(value:string){return value.replace(/[-_]+/g," ").replace(/\b\w/g,
 export function modelProfileTitle(profile: { policy: Pick<ModelProfileRecord["policy"], "profileId" | "displayName"> }) {
   return profile.policy.displayName ?? words(profile.policy.profileId.replace(/-v\d+$/, ""));
 }
-export function modelProfilePurpose(profile: ModelProfileRecord) {
+export function modelProfilePurpose(profile: {policy: Pick<ModelProfileRecord["policy"],"purpose">}) {
   const value = profile.policy.purpose;
   const known: Record<string,string> = {
+    "workspace-intake-assist":"Helps classify workspace intake requests.",
     "agent-console-assist":"Assists conversations in the Agent Console.",
     "governed-runtime-assist":"Provides AI assistance to permitted workflow tasks.",
     "delivery-work-design":"Helps draft and review delivery plans.",

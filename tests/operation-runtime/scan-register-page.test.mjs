@@ -23,3 +23,32 @@ test('changed selectors or continuation anchors fail closed rather than silently
 test('later owner refusal is not converted into an empty successful search',async()=>{
  let calls=0;await assert.rejects(()=>scanRegisterPage({selection:'q',cursor:null,readPage:async()=>{if(++calls>1)throw Error('owner refused');return{records:records.slice(0,25),next_cursor:'next'};},identity,matches:()=>false}),/owner refused/);
 });
+
+test("counts cover four native pages without a cut at the display limit",async()=>{
+  const rows=Array.from({length:1000},(_,i)=>({id:String(i),match:i%3!==1}));
+  for(const matches of [()=>true,row=>row.match,()=>false]){
+    let cursor=null,requests=0,reads=0;
+    const seen=[],next=reader(rows);
+    do {
+      const before=reads;
+      const page=await scanRegisterPage({selection:{view:"summary"},summary:true,cursor,identity,matches,
+        readPage:async token=>{reads++;return next(token)}});
+      assert.ok(reads-before<=4);
+      assert.ok(page.records.length<=100);
+      seen.push(...page.records.map(identity));
+      cursor=page.next_cursor;
+      requests++;
+    }while(cursor&&requests<=10);
+    assert.equal(cursor,null);
+    assert.equal(requests,10);
+    assert.equal(reads,40);
+    assert.deepEqual(seen,rows.filter(matches).map(identity));
+  }
+});
+
+test("a denied count page invalidates earlier matches in the same request",async()=>{
+  let calls=0;
+  await assert.rejects(scanRegisterPage({selection:{view:"summary"},summary:true,cursor:null,identity,matches:()=>true,
+    readPage:async token=>{if(++calls===3)throw Error("Access denied");return reader()(token)}}),/Access denied/);
+  assert.equal(calls,3);
+});

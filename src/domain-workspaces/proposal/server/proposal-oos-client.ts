@@ -700,6 +700,8 @@ function proposalSourceExpectation(
   };
 }
 
+export class ProposalUnchanged extends Error {}
+
 async function proposalOosRequest(
   config: ProposalOosConfig,
   path: string,
@@ -726,6 +728,7 @@ async function proposalOosRequest(
       signal,
     });
   } catch (error) {
+    if (error instanceof ProposalUnchanged) throw error;
     throw new ProposalOosError(
       error instanceof Error ? error.message : "OOS request failed.",
       "proposal_oos_unavailable",

@@ -23,10 +23,23 @@ acceptance and Platform commissioning. Source alone is not activation.
 The overview uses the same compact summary/actions, register and selected-item
 layout as other controls. Connections, models and workflows fill one summary row.
 **Models & connections**, **Choose permission profile** and **Review routing**
-open focused controls. **History** opens the operation and configuration history
-from the Model setup header. Inspection
-remains available when edits are blocked. Disconnected preview is explicitly
+open focused controls. In Model setup, **History** opens the searchable operation register.
+Select an operation to see its timeline, newest first. Selecting an event changes
+the event details only. Sign-in, retry, cancellation and reconciliation depend on
+the current state of the original request. **Back to operations** keeps the filters
+and page. While a request is pending, **View current operation** resumes inspection.
+Use **Versions** in Saved settings to compare configurations before restoring.
+Inspection remains available
+when edits are blocked. Disconnected preview is explicitly
 sample-only and cannot submit changes, connect accounts or create receipts.
+
+### Return from a profile
+
+Close the profile dashboard with **Close** or Escape to return to the profile
+register, the verified request, or the same capability in profile selection.
+If the linked profile is missing, use **Back to profile selection** in the
+workspace footer. **View routing** opens the linked workflows. Use **Back to
+profile** in the workspace footer to return, even after choosing **All workflows**.
 
 ### Search and page registers
 
@@ -133,8 +146,8 @@ owns durable connection state and receipts. Source alone does not activate them.
    command. Reload recovery retains only a request reference and reads the
    authenticated owner again. Paginated history is available independently.
 8. Cancellation reports only the owner's confirmed outcome. To restore saved
-   settings, review a retained configuration revision and confirm restoration;
-   Platform creates a new revision.
+   settings, use **Model setup → Restore settings**, select a previous revision,
+   and choose **Review restoration**. Confirming creates a new revision.
 
 The closed same-origin adapter routes are:
 
@@ -352,8 +365,12 @@ Purpose profiles shows what each Console AI Capability is allowed to do.
 Select an availability count to filter the profile register. Use **Inspect**
 to see permitted workflows, permission checks and retained evidence.
 Provider health and successful invocations are checked separately.
-Use **Models & routing** from the Profile Dashboard to inspect or choose model
-settings. Routing defaults and overrides retain their existing enforcement.
+In **Reference**, check the profile ID, purpose code, policy source and
+revision. **Evidence read** is when the Console read the policy source.
+Use **Inspect evidence** for the recorded event. A policy summary covers
+profile changes only. Use **View routing** in Profile overview to open
+**Models & routing** and inspect or choose model settings. Routing defaults
+and overrides retain their existing enforcement.
 
 To request a purpose profile, choose the registered workflow and describe its
 purpose and usage. The system prepares its registered callers, admitted context
@@ -472,11 +489,21 @@ coverage remains a separate design checkpoint.
 
 ## Purpose-profile lifecycle maintenance
 
-**Change profile policy** in the selected profile dashboard is the staged normal
-path for the native six intents. It shows owner-computed impact before submission
-and asks for meaningful policy limits, data sensitivity and a reason. The browser
-cannot author an arbitrary target, choose a checkout, supply a source digest or
-execute commands. Create/amend suspend policy; request wording is metadata.
+Open **Purpose profiles** and select **Open Profile Dashboard**.
+Use **View routing** in Overview to inspect model routing. In **Profile status**,
+choose **Change profile policy** to edit allowed inputs and operating limits.
+Applying an amendment suspends the profile until activation is approved.
+For a suspended profile, the same button selects **Activate profile**.
+When access is blocked, follow the highlighted action in **Profile status**.
+Inspect any failed permission check for
+its requirements. Workflow and service restrictions need their respective
+maintainers. For a Security decision, use **Manage Requests** to find the
+original activation or exception request.
+
+Choose the change, confirm data sensitivity and give a reason. Use **Check
+impact** to verify affected workflows before **Submit for review**. This
+opens a request for review. The browser cannot execute commands, choose
+a checkout or supply an arbitrary target or source digest.
 
 History records approve/reject with its reason as a real OOS decision artifact.
 Separate explicit Security acceptance appears only for activation/exception and
@@ -564,6 +591,7 @@ before submitting. A connection with registered models cannot be unregistered.
 
 Use **History** to inspect a command's result. If a request's result
 is uncertain, check the original reference before retrying. To restore prior
-settings, choose the retained revision and review its routing, registration
+settings, open **Restore settings** in Model setup. Choose a retained revision
+and review its routing, registration
 and permission differences before submitting. Restoration records a new
 revision. Historical configuration evidence stays available.

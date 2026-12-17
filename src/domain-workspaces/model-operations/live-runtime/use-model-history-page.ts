@@ -7,7 +7,7 @@ import { useRegisterPageSize } from "../../../console-integration/registers/use-
 type Position = { cursor: string | null; offset: number };
 type HistoryPage<Row> = { rows: Row[]; nextCursor: string | null };
 type Result<Row> = HistoryPage<Row> & { selection: string; scope: string; offset: number };
-type Failure = { scope: string; message: string; firstPage: boolean };
+type Failure = { scope: string; message: string; firstPage: boolean; denied: boolean };
 const firstPage: Position = { cursor: null, offset: 0 };
 const emptyRows: never[] = [];
 
@@ -46,6 +46,7 @@ export function useModelHistoryPage<Row>({ enabled, label, query, preview, read,
       const page = await readRegisterWindow({ cursor, pageSize, scope: selection, signal, identity,
         readPage: nativeCursor => {
           const params = new URLSearchParams(query);
+          if (!preview) params.set("limit", String(pageSize));
           if (nativeCursor) params.set("cursor", nativeCursor);
           return read(params, signal, preview);
         },
@@ -57,8 +58,9 @@ export function useModelHistoryPage<Row>({ enabled, label, query, preview, read,
     } catch (error) {
       if (active.current !== controller || controller.signal.aborted) return;
       const status = (error as { status?: number }).status;
-      if (status === 401 || status === 403) setResult(null);
-      setFailure({ scope, message: error instanceof Error ? error.message : "History could not be read.",
+      const denied = status === 401 || status === 403;
+      if (denied) setResult(null);
+      setFailure({ scope, denied, message: error instanceof Error ? error.message : "History could not be read.",
         firstPage: error instanceof RegisterWindowPositionError });
     } finally {
       if (active.current === controller) {
@@ -84,6 +86,10 @@ export function useModelHistoryPage<Row>({ enabled, label, query, preview, read,
   const visible = enabled && result?.selection === selection && (result.scope === scope || issue) ? result : null;
   const nextCursor = !issue && visible?.scope === scope ? visible.nextCursor : null;
   const hasPrevious = trail.length > 1;
+  function retry() {
+    if (issue?.firstPage && hasPrevious) setNavigation({ selection, trail: [firstPage] });
+    else void refresh();
+  }
 
   return {
     rows: visible?.rows ?? emptyRows,
@@ -91,6 +97,11 @@ export function useModelHistoryPage<Row>({ enabled, label, query, preview, read,
     page: trail.length,
     pending,
     issue,
+    recovery: issue ? {
+      label: issue.firstPage ? "Refresh first page" : "Retry",
+      message: visible?.rows.length ? "Showing the last verified page. " + issue.message : issue.message,
+      onRetry: retry,
+    } : undefined,
     refresh,
     hasPrevious,
     hasNext: Boolean(nextCursor),
@@ -100,9 +111,6 @@ export function useModelHistoryPage<Row>({ enabled, label, query, preview, read,
     previous: () => {
       if (!pending && !issue && hasPrevious) setNavigation({ selection, trail: trail.slice(0, -1) });
     },
-    retry: () => {
-      if (issue?.firstPage && hasPrevious) setNavigation({ selection, trail: [firstPage] });
-      else void refresh();
-    },
+    retry,
   };
 }

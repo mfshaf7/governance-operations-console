@@ -12,6 +12,8 @@ export function useRepositoryCustodyPages(initial: RepositoryCustodySelection, a
   const [status, setStatus] = useState<"loading" | "current" | "offline">(automatic ? "loading" : "current");
   const [error, setError] = useState<string | null>(null), [retryable, setRetryable] = useState(false);
   const [cursor, setCursor] = useState<string | null>(null), [loadingMore, setLoadingMore] = useState(false);
+  const [denied, setDenied] = useState(false);
+  const restartRequired = useRef(false);
   const [continuationError, setContinuationError] = useState<string | null>(null);
   const scope = useRef(initial), active = useRef<AbortController | null>(null), mounted = useRef(true);
   const nextCursor = useRef<string | null>(null), firstSignature = useRef<string | null>(null);
@@ -20,6 +22,7 @@ export function useRepositoryCustodyPages(initial: RepositoryCustodySelection, a
     const changed = selection && JSON.stringify(selection) !== JSON.stringify(scope.current);
     if (active.current && !changed) return;
     if (changed) {
+      setDenied(false); restartRequired.current = false;
       active.current?.abort(); scope.current = selection!;
       setLoadingMore(false);
       setRecords([]); setStatus("loading"); nextCursor.current = null; setCursor(null);
@@ -27,6 +30,7 @@ export function useRepositoryCustodyPages(initial: RepositoryCustodySelection, a
     }
     const continuation = more ? nextCursor.current : null;
     if (more && !continuation) return;
+    if (!more && restartRequired.current) setRecords([]);
     const controller = new AbortController(); active.current = controller;
     if (more) setLoadingMore(true);
     else if (firstSignature.current === null) setStatus("loading");
@@ -43,12 +47,22 @@ export function useRepositoryCustodyPages(initial: RepositoryCustodySelection, a
       }
       if (!more) firstSignature.current = signature;
       setRecords(previous => mergeRepositoryRequests(previous, page.records));
+      setDenied(false); restartRequired.current = false;
       setStatus("current"); setError(null); setRetryable(false);
       return page.records;
     } catch (failure) {
       if (controller.signal.aborted || !mounted.current) return;
       const message = failure instanceof Error ? failure.message : "Repository records could not be loaded.";
-      if (more) setContinuationError(message);
+      const code = failure instanceof RepositoryCustodyReadError ? failure.status : undefined;
+      if (code === 401 || code === 403) {
+        setDenied(true); setRecords([]); setCursor(null); nextCursor.current = null;
+        firstSignature.current = null; cursors.current.clear();
+        setStatus("offline"); setRetryable(true); setError("Check your access before reading repository records again.");
+      } else if (more && scope.current.providerRepositoryId && (code === 400 || code === 409)) {
+        firstSignature.current = null; cursors.current.clear(); nextCursor.current = null;
+        setCursor(null); restartRequired.current = true;
+        setContinuationError("The repository history changed. Refresh to read it from the beginning.");
+      } else if (more) setContinuationError(message);
       else { setStatus("offline"); setError(message); setRetryable(failure instanceof RepositoryCustodyReadError && failure.retryable); }
     } finally {
       if (active.current === controller) active.current = null;
@@ -64,5 +78,5 @@ export function useRepositoryCustodyPages(initial: RepositoryCustodySelection, a
     const timer = automatic ? window.setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 15_000) : null;
     return () => { mounted.current = false; active.current?.abort(); active.current = null; if (timer) window.clearInterval(timer); };
   }, [automatic, refresh]);
-  return {records, status, error, retryable, cursor, loadingMore, continuationError, loadMore, refresh, load, selection: scope.current};
+  return {records, status, error, retryable, denied, restartRequired: restartRequired.current, cursor, loadingMore, continuationError, loadMore, refresh, load, selection: scope.current};
 }

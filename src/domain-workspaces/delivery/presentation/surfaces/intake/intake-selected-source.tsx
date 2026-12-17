@@ -1,9 +1,9 @@
 import type { DeliveryIntakeSource } from "../../../read-model/index.ts";
 
-import { TerasActionButton, TerasSelectedPanel, TerasTechnicalDetails } from "@/teras";
+import { TerasActionButton, TerasSelectedPanel, TerasDialogMetadata, TerasTechnicalDetails } from "@/teras";
 
 import {
-  intakeActionLabel,
+  intakeActionLabel, intakeLocalReferences,
   intakeActionTitle,
   intakeSelectedSourceActionEmphasis,
   intakeSelectedSourceFacts,
@@ -31,7 +31,6 @@ export function DeliveryIntakeSelectedSource({
       kicker="Selected Source"
       title={selectedProjection.title}
       description={selectedProjection.description}
-      facts={intakeSelectedSourceFacts(source)}
       action={
         source
           ? {
@@ -51,14 +50,12 @@ export function DeliveryIntakeSelectedSource({
           : null
       }
     >
-      {source ? <TerasTechnicalDetails items={[
-        {label:"Source record",value:source.source_ref},
-        {label:"Accepted source",value:source.accepted_source_id},
-        ...(source.delivery_package_id ? [{label:"Delivery reference",value:source.delivery_package_id}] : []),
-        ...[...new Set(source.evidence_refs)].map((value,index)=>({label:`Evidence ${index+1}`,value})),
-        ...(source.work_design_session_ref ? [{label:"Design session",value:source.work_design_session_ref}] : []),
-        ...(source.consumed_at ? [{label:"Transferred at",value:source.consumed_at}] : []),
-      ]}/> : null}
+      {source ? <>
+        <TerasDialogMetadata ariaLabel="Selected source" items={intakeSelectedSourceFacts(source)} />
+        <TerasTechnicalDetails>
+          <TerasDialogMetadata ariaLabel="Source references" items={intakeLocalReferences(source)} />
+        </TerasTechnicalDetails>
+      </> : null}
     </TerasSelectedPanel>
   );
 }

@@ -181,7 +181,7 @@ export const guard = {
       "Export JSON",
       "useConsoleActivityController",
     ]);
-    assertIncludes(failures, "src/console-shell/activity/use-console-activity-controller.ts", ["downloadConsoleBlob", "readOlderActivityPage"]);
+    assertIncludes(failures, "src/console-shell/activity/use-console-activity-controller.ts", ["downloadConsoleBlob", "readActivityHistory", "appendHistory", "historyWindow"]);
     assertOmits(failures, shellActivityPanel, [
       "fetch(",
       "URL.createObjectURL",

@@ -964,43 +964,25 @@ Refinement metadata, gates and routes come from its current owner packet,
 labelled separately from original runs and operator decisions. See
 [Delivery history inspection](../delivery-history-inspection.md).
 
-To inspect an earlier delivery, open Delivery, choose History, then select the
-package in Intake, Work Design, Refinement or Execution and open its history.
-The history view reads the exact native Intake application, Work Design
-application, Refinement runs and closeout outcomes. It shows original IDs,
-actors, times, custody, receipt coordinates and linked evidence. An unavailable
-owner section is shown independently; it does not become an empty or successful
-stage. Refresh retries only the owner read and cannot replay an application.
+In Delivery, open Intake to find any recorded or unverified handoff. Search by
+Epic number, title or source. Choose a workspace to narrow the results.
+Recorded and Unverified count the matching handoffs across pages. The selected
+card and status menu control the same list. A missing proof stays unverified.
+Choose Inspect for a single two-panel receipt. Expand Technical details for
+original references. A pending handoff stays in Proposal or Prototype. A
+historical receipt cannot start work or submit the handoff again.
 
-Native Proposal and Prototype application already creates or links its Delivery
-shell and retains the consumption receipt. Intake History exposes that original
-result. A handoff awaiting application stays at its origin workflow; the Console
-does not add a second Consume step. Historical source custody remains the
-original receipt custody even if the package's current owner later changes.
-Unproven historical timestamps remain explicitly unprojected.
+Home shows verified Intake activity for current and parked work. It declares
+partial coverage and identifies undated receipts separately. Open a receipt
+from Home or use Execution to inspect the package timeline. Work Design,
+Refinement and Execution retain their own History controls and read-only
+access to completed work. A source section may be unavailable independently.
 
-Home activity states its bounded coverage: original native Intake receipts.
-Work Design, Refinement and closeout history is read on demand for the selected
-package, rather than repeatedly scanning every workflow for every package.
-Counts, filtered registers and selection follow the same Current/History scope.
-Catalog remains the independent live metadata register, with its existing owner
-and command authorization. History or inventory does not grant work-start,
-source-authoring, acceptance or mutation permission.
-
-The source contract is OOS GET `/v1/delivery-intake/sources` (paginated, at most
-20 candidate targets per page) and GET
-`/v1/delivery-initiatives/{delivery_id}/history` (at most 200 records per owner
-section, with total and truncation disclosed). Native Intake read failure leaves
-canonical package truth visible with explicit unavailable evidence. Foreign
-source bindings, conflicting identities and pagination failures cannot produce
-consumed rows or successful receipts. The composed revision includes Intake
-proof so evidence changes refresh even when ART inventory is unchanged.
-
-Unverified Intake evidence uses the existing bounded scrolling Teras list so a
-long historical list cannot crowd the source register. Issues follow the record
-scope and text search; an unverified source does not match a selected owner or
-consumption-state filter. The overall coverage message remains explicit.
-
+The register uses GET `/v1/delivery-intake/register`. A receipt uses the exact
+target on GET `/v1/delivery-intake/sources`. History uses GET
+`/v1/delivery-initiatives/{delivery_id}/history`. Keep the exact receipt, the
+activity page and the register separate. See the
+[register read guide](../register-read-model.md).
 
 ## Delivery UI Maintenance Preview — November 2026
 
@@ -1037,3 +1019,41 @@ private source or drafts. No request runs on opening the surface. Fixture-backed
 browser tests qualify presentation and failure handling only; successful native
 owner commands and retained live History require their original access evidence.
 This source remains unpublished in the combined preview batch.
+
+### Delivery Home
+
+Open **Delivery → Home** to review actions that need attention. The Home cards
+count and filter actions in the queue. An Epic can have more than one action
+when different work in the Epic needs Refinement, PI Planning or Execution
+attention. The four cards show all actions, blocking work, actions due
+and work ready to continue. Search and area selection narrow these counts
+together. Use **All actions** to remove a
+category filter, or **Clear filters** after an empty search result.
+
+The workspace header reports separate checks for package counts, the work
+overview and changes to individual records. Open a status pill to see which
+check ran and its current result. Overview and sidebar counts use the same
+area totals. A missing handoff total is unknown. The Intake register has
+separate Recorded and Unverified counts for the selected search and filters.
+
+Recent activity shows up to eight events. Use **See full history** to review
+changes across Delivery. Scroll to the end for the next 20 events. History keeps
+up to 200 events in view and reports their range. Reopen to start again from
+the latest events. Retry a failed read or refresh the first page if the source
+revision changes. Access loss clears retained events.
+Choose All activity or My activity, an area and a search term. Select an
+event to check its source, outcome and evidence before opening the related
+item. A partial coverage notice means some events could not be verified.
+In Intake, **Inspect** opens the exact handoff summary. Expand Original
+evidence under Receipt. Pending handoffs stay in Proposals or Prototype Studio.
+
+The review site uses sample responses. The paired service implementation
+reads verified activity from scoped Delivery root journals. It can report
+partial coverage and does not guarantee every child event. The overview
+uses a handoff count only when available. Intake reads its own origin totals.
+Check the deployed routes and the active operator binding before release.
+
+When Home opens a package, use **Back to Home** where offered or select **Home**
+to return to the queue. Execution uses the package's recorded planning increment
+for the initial view when the calendar contains that PI. Choose a different PI
+in the board to inspect work recorded there.

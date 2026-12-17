@@ -37,7 +37,7 @@ export function TerasModalShell({
   description?: ReactNode;
   footer?: ReactNode;
   headerActions?: ReactNode;
-  height: "content" | "fill";
+  height: "content" | "fill" | "primary-zone";
   kicker: string;
   modalAttributes?: TerasModalShellAttributes;
   onClose: () => void;

@@ -130,6 +130,8 @@ Source graduation does not grant:
 
 ## Product Source
 
+See the [read strategies and walkthrough checks](docs/product/register-read-model.md) for workload selection, preview measurements and their limits.
+
 The application is a Next.js 15 console with product source under `src/`,
 architecture guards under `scripts/guards/`, semantic and system-simulation
 tests under `tests/`, and product records under [`docs/product`](docs/product/).

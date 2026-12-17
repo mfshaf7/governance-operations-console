@@ -24,7 +24,8 @@ export function proposalOverviewContext(body: string) {
   const context = body.replace(/\s+/g, " ").trim();
   if (context.length <= 240) return context;
 
-  const excerpt = context.slice(0, 240).replace(/\s+\S*$/, "");
+  const end = /[\uD800-\uDBFF]/.test(context[239]) ? 239 : 240;
+  const excerpt = context.slice(0, end).replace(/\s+\S*$/, "");
   return `${excerpt}… Full context is available in Proposal Hub.`;
 }
 
@@ -50,6 +51,7 @@ export function proposalStatusPillLabel(proposal: ProposalWorkspaceScenario) {
     case "captured":
       return "Captured";
     case "done":
+      if (proposal.sourceStatus === "implemented") return "Done";
       return proposal.deliveryLink?.sourceState === "unavailable" ? "Handed off"
         : proposal.deliveryLink?.status && proposal.deliveryLink.status !== "done" ? "In Delivery" : "Done";
     case "retired":
@@ -61,7 +63,7 @@ export function proposalStatusPillLabel(proposal: ProposalWorkspaceScenario) {
     case "ready-to-route":
       return "Review";
     case "waiting-on-repository":
-      return "Repo Needed";
+      return proposal.repoGate.confirmationPending ? "Confirm repo" : "Repo Needed";
     case "waiting-on-source":
       return "Needs Source";
   }
@@ -93,7 +95,7 @@ export function proposalScenarioStatusLabel(
 export function proposalRepoGateLabel(proposal: ProposalWorkspaceScenario) {
   switch (proposal.repoGate.state) {
     case "blocked":
-      return "Repo Needed";
+      return proposal.repoGate.confirmationPending ? "Confirmation pending" : "Repo Needed";
     case "clear":
       return "Repo Clear";
     case "not-required":
@@ -225,6 +227,7 @@ export function proposalFilterRegisterRows({
           proposal.routeTarget,
           proposal.status,
           proposalScenarioStatusLabel(proposal.status),
+          proposalStatusPillLabel(proposal),
           proposal.title,
         ]
           .join(" ")

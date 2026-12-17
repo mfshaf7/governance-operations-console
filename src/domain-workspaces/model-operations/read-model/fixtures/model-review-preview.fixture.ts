@@ -28,10 +28,48 @@ export function modelProfileRequestsPreview():ModelProfileRequestProjection[] {
 }
 export function modelOperationsPreview():ModelRuntimeOperation[] {
   const id='model-operation:design-sample';
-  return [{schema_version:1,workflow_id:'model-operations',request_id:id,revision:1,
+  const registration: ModelRuntimeOperation = {schema_version:1,workflow_id:'model-operations',request_id:id,revision:3,
     request:{schema_version:1,request_id:id,idempotency_key:id,expected_configuration_revision:1,action:'model.register',input:{backend_id:'sample-cloud',model:'Sample reasoning model'}},
     state:'completed',owner_command_id:'sample:model-command',attempt:1,owner_receipt:null,applied_configuration:null,account_login:null,failure:null,
-    history:[{sequence:1,type:'sample-only',state:'completed',occurred_at:'2026-01-01T00:00:00Z'}],next_action:'complete'}];
+    history:[
+      {sequence:1,type:'operator-intent-accepted',state:'queued',occurred_at:'2026-01-01T00:00:00Z'},
+      {sequence:2,type:'owner-dispatch-started',state:'running',occurred_at:'2026-01-01T00:00:01Z'},
+      {sequence:3,type:'owner-readback-verified',state:'completed',occurred_at:'2026-01-01T00:00:05Z'},
+    ],next_action:'complete'};
+  const routingId = "model-operation:sample-routing";
+  const routing: ModelRuntimeOperation = {
+    ...registration, request_id: routingId, owner_command_id: "sample:routing-command",
+    request: {
+      schema_version: 1, request_id: routingId, idempotency_key: routingId, expected_configuration_revision: 0,
+      action: "routing.save",
+      input: {
+        default: {
+          primary: { model_id: "sha256:" + "a".repeat(64), effort: "high" },
+          fallbacks: [{ model_id: "sha256:" + "b".repeat(64), effort: false }], on_exhausted: "fail-closed",
+        },
+        overrides: { "sample-assistant-v1/response": null },
+      },
+    },
+    history: [
+      { sequence: 1, type: "operator-intent-accepted", state: "queued", occurred_at: "2026-01-01T00:10:00Z" },
+      { sequence: 2, type: "owner-dispatch-started", state: "running", occurred_at: "2026-01-01T00:10:01Z" },
+      { sequence: 3, type: "owner-readback-verified", state: "completed", occurred_at: "2026-01-01T00:10:03Z" },
+    ],
+  };
+  const rejectedId = "model-operation:sample-rejected";
+  const rejected: ModelRuntimeOperation = {
+    ...registration, request_id: rejectedId, owner_command_id: "sample:rejected-command",
+    request: { ...registration.request, request_id: rejectedId, idempotency_key: rejectedId,
+      input: { backend_id: "sample-local", model: "Sample unavailable model" } },
+    state: "rejected", next_action: "refresh-and-create-corrected-request",
+    failure: { code: "sample-model-unavailable", retryable: false },
+    history: [
+      { sequence: 1, type: "operator-intent-accepted", state: "queued", occurred_at: "2025-12-31T23:55:00Z" },
+      { sequence: 2, type: "owner-dispatch-started", state: "running", occurred_at: "2025-12-31T23:55:01Z" },
+      { sequence: 3, type: "owner-progress-stopped", state: "rejected", occurred_at: "2025-12-31T23:55:02Z" },
+    ],
+  };
+  return [routing, registration, rejected];
 }
 
 export function modelProfileOptionsPreview(){

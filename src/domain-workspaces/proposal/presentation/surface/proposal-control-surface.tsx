@@ -13,7 +13,8 @@ import {
   TerasRecordControlLayout,
   TerasRecordMetaText,
   TerasRegisterPanel,
-  TerasRegisterPagination,
+  TerasRegisterPagination, registerReadRecovery,
+  useRegisterPage,
   TerasSelectedPanel,
 } from "@/teras";
 import type { ConfirmedProposalHandoff } from "../../live-runtime/proposal-live-types.ts";
@@ -55,16 +56,21 @@ export function ProposalControlSurface({
   const selectedProposalMove = selectedProposalHubProjection?.currentMove;
   const viewingHistory = selectedProposal ? proposalWorkflowClosed(selectedProposal) : false;
 
+  const preview = controller.capture.previewMode;
+  const localPage = useRegisterPage(preview ? controller.proposals.filtered : [],
+    JSON.stringify([controller.filters.search, controller.filters.status, controller.filters.ingress]), "Proposal");
+  const rows = preview ? localPage.rows : controller.proposals.filtered;
+  const offset = preview ? localPage.offset : controller.source.pageOffset;
   const sourceFailure = controller.source.pageError ?? controller.source.error;
   const recovery = controller.source.pageError ? controller.source.pageRecovery : null;
   const retryRead = recovery === "next"
     ? controller.source.onNext
-    : recovery === "previous" ? controller.source.onPrevious : controller.source.onRefresh;
-  const pageRecovery = controller.source.pageError ? {
+    : recovery === "previous" ? controller.source.onPrevious : () => controller.source.onRefresh(recovery === "refresh");
+  const failure = registerReadRecovery(rows.length, sourceFailure ? {
     label: recovery === "refresh" ? "Refresh first page" : "Retry",
-    message: controller.source.pageError,
+    message: sourceFailure,
     onRetry: () => void retryRead(),
-  } : undefined;
+  } : undefined, { title: "Proposal register", denied: controller.source.accessDenied, pending: controller.source.pagePending });
 
   return (
     <>
@@ -90,17 +96,23 @@ export function ProposalControlSurface({
               "data-proposal-register": "standard",
             }}
             density="compact-control"
-            footer={controller.source.page ? <div data-proposal-pagination="true"><TerasRegisterPagination density="compact" label="Proposal" offset={controller.source.pageOffset} count={controller.proposals.filtered.length} page={controller.source.pageNumber}
-              pending={controller.source.pagePending} unavailable={Boolean(pageRecovery)} recovery={pageRecovery} hasPrevious={controller.source.hasPrevious} hasNext={Boolean(controller.source.page.next_cursor)} onPrevious={()=>void controller.source.onPrevious()} onNext={()=>void controller.source.onNext()} nextLabel="Next"/></div>
-              : sourceFailure && !controller.source.loading ? (
-                <TerasActionRow layout="split">
-                  <TerasActionRow>
-                    <TerasActionButton emphasis="secondary" onClick={() => void retryRead()}>{pageRecovery?.label ?? "Retry"}</TerasActionButton>
-                    <div role="alert"><TerasRecordMetaText tone="danger">{sourceFailure}</TerasRecordMetaText></div>
-                  </TerasActionRow>
-                </TerasActionRow>
-              ) : undefined}
-            description={controller.source.page ? `Search covers all proposals. ${controller.source.page.source_total} proposals in the backlog; this page shows ${controller.proposals.filtered.length}.` : "Review ideas, decide a direction and follow their handoff."}
+            footer={!failure.body && (preview || controller.source.page || failure.footer) ? (
+              <div data-proposal-pagination="true">
+                <TerasRegisterPagination
+                  density="compact" label="Proposal" nextLabel="Next"
+                  offset={offset} count={rows.length}
+                  page={preview ? localPage.page : controller.source.pageNumber}
+                  pending={controller.source.pagePending} unavailable={Boolean(failure.footer)} recovery={failure.footer}
+                  hasPrevious={preview ? localPage.hasPrevious : controller.source.hasPrevious}
+                  hasNext={preview ? localPage.hasNext : Boolean(controller.source.page?.next_cursor)}
+                  onPrevious={preview ? localPage.previous : controller.source.onPrevious}
+                  onNext={preview ? localPage.next : controller.source.onNext}
+                />
+              </div>
+            ) : undefined}
+            description={preview ? `Search all ${controller.proposals.all.length} proposals in this preview.`
+              : controller.source.page ? `Search covers all proposals. ${controller.source.page.source_total} ${controller.source.page.source_total === 1 ? "proposal" : "proposals"} in the backlog; this page shows ${rows.length}.`
+              : "Review ideas, decide a direction and follow their handoff."}
             filterBar={
               <TerasFilterBar
                 data-proposal-filter-bar="true"
@@ -127,22 +139,22 @@ export function ProposalControlSurface({
               />
             }
             kicker="Proposal Register"
-            statusLabel={controller.source.loading ? "Loading" : sourceFailure && !controller.proposals.filtered.length ? "Unavailable" : `${controller.proposals.filtered.length} shown`}
+            statusLabel={controller.source.loading ? "Loading" : sourceFailure && !rows.length ? "Unavailable" : `${rows.length} shown`}
             statusTone="info"
             title="Proposal register"
           >
 
-            {controller.source.loading ? <TerasLoadingState fill label="Loading proposals…" /> : controller.proposals.filtered.length > 0 ? (
+            {controller.source.loading ? <TerasLoadingState fill label="Loading proposals…" /> : failure.body ? failure.body : rows.length > 0 ? (
               <ProposalWorkspaceRegisterTable
                 onInspectProposal={controller.register.inspect}
                 onSelectProposal={controller.register.select}
-                proposals={controller.proposals.filtered}
-                rowOffset={controller.source.pageOffset}
+                proposals={rows}
+                rowOffset={offset}
                 selectedProposalId={selectedProposal?.id ?? ""}
               />
             ) : (
               <TerasEmptyState fill>
-                {sourceFailure ? "Couldn’t load proposals." : controller.source.page?.next_cursor
+                {controller.source.page?.next_cursor
                   ? "More results may be available. Select Next to continue searching."
                   : "No proposal records match the current search and filters."}
               </TerasEmptyState>

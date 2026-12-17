@@ -5,7 +5,7 @@ import {ownerAttentionSnapshot,ownerActionCandidate} from "../../src/console-int
 import {projectCommandCenterAttention} from "../../src/command-center/read-model/command-center-attention.ts";
 import {projectWorkspacePulseFromAttention} from "../../src/command-center/read-model/workspace-pulse.ts";
 import {activityPresentation,isRoutineActivityRead} from "../../src/console-shell/activity/console-activity-view-model.ts";
-import {readOlderActivityPage} from "../../src/console-shell/activity/activity-history-page.ts";
+import {readActivityHistory,activityRange,appendHistory} from "../../src/console-shell/activity/activity-history-page.ts";
 
 const now=Date.parse("2026-10-01T00:00:00Z");
 const registration={id:"proposal",label:"Proposal",disposition:"admitted",reason:"Owner actions"};
@@ -21,26 +21,45 @@ const event=(id="event:1")=>({action:{id:"wgcf.ledger.artifact-registry-read",la
 const snapshot=(events,continuations=[])=>({events,continuations,error:null,mode:"live",status:"current",sources:[],observedAt:"2026-10-01T00:00:00Z",truncated:continuations.length>0});
 test("activity explains known evidence type without inventing a project and retains original facts",()=>{
  const original=event(),before=structuredClone(original),display=activityPresentation(original);
- assert.match(display.subject,/^Delivery planning evidence · sha256:a{12}…$/);assert.match(display.action,/Evidence registry read/);assert.doesNotMatch(display.title,/[a-f0-9]{64}/);assert.match(display.summary,/does not provide a project name/);assert.deepEqual(original,before);assert.equal(display.category,"Evidence access");
+ assert.match(display.subject,/^Delivery planning evidence · sha256:a{12}…$/);assert.match(display.action,/Saved record access/);assert.doesNotMatch(display.title,/[a-f0-9]{64}/);assert.match(display.summary,/does not provide a project name/);assert.deepEqual(original,before);assert.equal(display.category,"Evidence access");
  assert.equal(isRoutineActivityRead(original),true);
  for(const outcome of ["failed","blocked","stale"])assert.equal(isRoutineActivityRead({...original,outcome}),false);
  assert.equal(isRoutineActivityRead({...original,nextActions:[{action:"repair",ownerRef:"owner",reviewAt:null}]}),false);
  const named={...original,subject:{...original.subject,label:"Actual owner project name"}};assert.equal(activityPresentation(named).subject,"Actual owner project name");
 });
-test("older history uses exact cursors and replaces the window rather than losing bounds",async()=>{
- const previous=snapshot([event("head")],[{owner:"wgcf",cursor:"original_cursor"}]);let requested;
- const next=await readOlderActivityPage(previous,async(url,options)=>{requested={url,options};return new Response(JSON.stringify(snapshot([event("older")],[{owner:"wgcf",cursor:"next_cursor"}])))});
- assert.equal(requested.url,"/api/governance-activity?owner=wgcf&cursor=original_cursor");assert.equal(requested.options.cache,"no-store");assert.deepEqual(next.events.map(e=>e.eventId),["older"]);assert.equal(previous.events[0].eventId,"head");assert.equal(next.continuations[0].cursor,"next_cursor");
+test("history binds selection and continuation, never overwrites retained evidence on failure",async()=>{
+ const selection={query:"search",source:"all",outcome:"all",includeRoutine:true};
+ let url;
+ const read=async (status,data)=>readActivityHistory(selection,"after",undefined,async path=>{
+   url=path; return Response.json(data,{status});
+ });
+ const head=snapshot([event("head")]);
+ const more=await read(200,{...snapshot([event("older")]),nextCursor:"next"});
+ assert.equal(new URL(url,"http://localhost").searchParams.get("cursor"),"after");
+ assert.equal(new URL(url,"http://localhost").searchParams.get("q"),"search");
+ assert.deepEqual(appendHistory(head,more).events.map(e=>e.eventId),["head","older"]);
+ await assert.rejects(read(503,{}),/unavailable/);
+ await assert.rejects(read(403,{}),error=>error.constructor.name==="ActivityAccessError");
+ await assert.rejects(read(200,{...more,nextCursor:"after"}),/did not advance/);
+ assert.throws(()=>appendHistory(head,snapshot([{...event("head"),summary:"changed"}])),/Conflicting/);
+ assert.deepEqual(head.events.map(e=>e.eventId),["head"]);
+ const large=Array.from({length:200},(_,i)=>event(String(i)));
+ const retained=appendHistory(snapshot(large),more);
+ assert.equal(retained.events.length,200); assert.equal(retained.events[0].eventId,"1");
+ const overlap=appendHistory(snapshot(large),snapshot([large.at(-1),event("older")]));
+ assert.equal(overlap.added,1);
+ assert.deepEqual(overlap.events,retained.events);
+ assert.equal(appendHistory(head,snapshot([event("head")])).added,0);
 });
-test("failed, stalled and conflicting history pages cannot replace retained events",async()=>{
- const previous=snapshot([event("head")],[{owner:"wgcf",cursor:"same_cursor"}]);
- await assert.rejects(readOlderActivityPage(previous,async()=>new Response("{}",{status:503})),/unavailable/);
- await assert.rejects(readOlderActivityPage(previous,async()=>new Response(JSON.stringify(snapshot([],[{owner:"wgcf",cursor:"same_cursor"}])))),/did not advance/);
- const two=snapshot([],[{owner:"wgcf",cursor:"w"},{owner:"oos",cursor:"o"}]);
- await assert.rejects(readOlderActivityPage(two,async url=>new Response(JSON.stringify(snapshot([{...event("conflict"),summary:url}])))),/Conflicting/);
- assert.deepEqual(previous.events.map(e=>e.eventId),["head"]);
+test("time presets anchor at selection and custom UTC ranges exclude the end",()=>{
+ const t=Date.parse("2026-12-17T00:00:00Z");
+ for(const hours of [1,24,168,720]){
+   const range=activityRange(String(hours),"","",t);
+   assert.equal(Date.parse(range.end)-Date.parse(range.start),hours*3600000);
+ }
+ assert.ok(activityRange("custom","2026-12-17T08:00","2026-12-17T07:00",t).error);
+ assert.equal(activityRange("custom","2026-12-17T08:00","2026-12-17T08:05",t).start,"2026-12-17T08:00:00.000Z");
 });
-
 
 test("fresh owner reads preserve stale item truth, disable its route and qualify aggregate coverage",()=>{
  const capturedAt=new Date(now).toISOString();

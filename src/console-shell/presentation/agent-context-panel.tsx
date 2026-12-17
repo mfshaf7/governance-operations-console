@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ScanSearch, ShieldCheck } from "lucide-react";
 
-import { TerasContentTray, TerasDialog, TerasMetadataList, TerasTechnicalDetails } from "@/teras";
+import { TerasContentTray, TerasDialog, TerasFactTable, TerasTechnicalDetails } from "@/teras";
 
 import {
   evaluateAgentContextPolicy,
@@ -213,7 +213,7 @@ export function AgentContextPanel({
               title={candidate.title}
               description={candidate.summary}
             />
-            <TerasMetadataList wrap items={[
+            <TerasFactTable ariaLabel="Context details" items={[
               { label: "Scope", value: modeLabel(mode) },
               { label: "Next message", value: projection.label, detail: projection.detail },
               { label: "Source status", value: candidate.freshness },

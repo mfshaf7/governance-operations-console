@@ -40,8 +40,10 @@ Models & routing retains the shared summary/actions overview, workflow register
 and selected-route orientation. Models & connections opens the existing backend
 and model controls, including Add / manage API connections. Choose permission
 profile selects an existing profile for an AI capability. Review routing opens
-the primary model, native effort and ordered fallbacks. History opens original
-requests and configuration restoration. Focused editors retain draft guards and revision checks. Submitted
+the primary model, native effort and ordered fallbacks. History opens the searchable operation register.
+Selecting a request opens its timeline and event details. Recovery controls use the
+current operation state regardless of which event is selected. Restore settings
+opens a separate revision comparison from Model setup. Focused editors retain draft guards and revision checks. Submitted
 operations reveal their progress and account challenge without requiring the
 operator to find a hidden panel. Explicit disconnected preview permits only
 labelled read-only samples, without owner requests or receipts; configured-owner
@@ -218,52 +220,46 @@ reachable without compressing panels.
 
 ## Model Profile Dashboard
 
-The dashboard is a stable read surface, not a workflow hub. It uses the shared
-large two-zone dashboard layout without page-level scrolling.
+The dashboard uses the shared large, balanced two-zone layout with
+[primary-zone height](../teras-contract.md#dashboard-height). The left
+column fits Profile overview and Permission checks up to the shared height
+limit. At that limit it scrolls independently. The right column matches
+its height. Changes to status, workflow count or reference length on the
+right must not resize the dashboard. Keep the last inspection action
+reachable by keyboard and retain the scroll position on return.
+The blue Profile overview leads the left zone. It identifies the selected
+profile, purpose and scope and offers View routing when available.
+The five permission checks below it cover
+the profile, workflows, access, runtime or activation conditions, and Security.
+Inspect opens the reported facts and evidence. A failed check explains the next
+step, including which restrictions must be handled by the workflow or service
+maintainer.
 
-The top selected-profile panel contains only:
+Profile status leads the right zone. Its rail, text and badge communicate the
+current condition. Use green for active, amber for suspended, red for blocked
+and muted styling for retired. A profile with partial workflow access shows
+Limited in the dashboard. This leaves the register's availability calculation
+unchanged. Keep the recorded required action in the profile permission check
+and individual blocker details in the workflow check. The workflow list and
+Reference follow Profile status. Policy permission and provider health have
+separate sources. A sample suspension does not establish current status.
 
-- profile ID
-- purpose
-- lifecycle
-- source version
-- freshness
+Reference explains what the record covers and shows the evidence status.
+Show Profile ID, Purpose code, Policy source, Source revision and Evidence
+read directly in the shared fact table. Keep Inspect policy, Inspect activation
+and Inspect evidence together with equal emphasis in the final action row.
+Detailed records use Inspect runtime in place of Inspect activation. Keep
+the findings visible in each inspector. Only secondary source details that
+would crowd those findings belong in a disclosure.
 
-The left zone contains five grouped readiness checks:
-
-1. Profile Policy
-2. Consumer Contract
-3. Access Plane
-4. Runtime Controls
-5. Security Acceptance
-
-Each row uses one of:
-
-- Ready
-- Blocked
-- Suspended
-- Stale
-- Unknown
-
-Rows open focused detail dialogs when the underlying evidence needs more
-space. Long policy, schema, custody, or audit content does not get pasted into
-the dashboard.
-
-The right zone contains:
-
-- Current Required Move as a stateful rail panel
-- Registered Consumers as a bounded caller-specific list
-- inspectors for Policy, Runtime, and Latest Audit
-
-For the current `intake-classifier-v1` truth, Current Required Move is
-`Maintain suspension` until upstream selection, consumer activation, identity,
-audit, egress, runtime, and security gates are proven.
-
-`Latest Audit` is not called History. The backend does not currently provide an
-ordered profile-history API.
-
-The dashboard does not contain workflow steps, an advisor, profile editing,
-model selection, activation controls, or local provider inventory.
+Profile status is the only dashboard entry to Change profile policy. It opens
+the existing request form with activation selected for a current suspended
+profile and policy editing for an active one. If a separate restriction applies,
+prioritize its resolution path. Retired profiles are read-only. A stale
+or unknown policy must be refreshed before starting a change. Neither opening
+a form nor submitting a request grants permission. Security decisions stay on
+the original request in Manage Requests. Workflow registration, model selection
+and provider configuration retain their existing controls.
 
 ## Local Exception Runtime
 
@@ -320,8 +316,7 @@ authority wait only when the admitted definition requires automatic
 continuation, timeout, escalation, or correlated execution after the decision.
 
 The primary `Request Profile` entry starts only `create`. Existing-profile
-changes are future contextual dashboard actions; they must not turn the primary
-button into a broad action menu.
+changes start from the selected profile dashboard.
 
 A profile request captures:
 

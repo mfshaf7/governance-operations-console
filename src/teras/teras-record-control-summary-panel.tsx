@@ -29,7 +29,7 @@ export type TerasRecordControlSummaryPanelProps = {
   metrics: TerasRecordControlSummaryMetric[];
   statusButtonAttribute?: string;
   title: ReactNode;
-  surfaceStatus: TerasSurfaceStatusModel;
+  surfaceStatus?: TerasSurfaceStatusModel;
 } & Omit<HTMLAttributes<HTMLElement>, "children" | "title">;
 
 function recordControlStatusSignalToneClass(tone: TerasTone) {
@@ -101,7 +101,7 @@ export function TerasRecordControlSummaryPanel({
 }: TerasRecordControlSummaryPanelProps) {
   const [activeStatusId, setActiveStatusId] = useState<string | null>(null);
   const activeStatus =
-    surfaceStatus.items.find((status) => status.id === activeStatusId) ??
+    surfaceStatus?.items.find((status) => status.id === activeStatusId) ??
     null;
 
   return (
@@ -110,11 +110,11 @@ export function TerasRecordControlSummaryPanel({
         {...props}
         className={cx(styles.terasRecordControlSummaryPanel, className)}
         data-teras-record-control-summary-panel="true"
-        tone={surfaceStatus.tone}
+        tone={surfaceStatus?.tone ?? "info"}
         treatment="rail"
       >
         <TerasPanelHeader
-          actions={
+          actions={surfaceStatus ? (
             <div
               aria-label={surfaceStatus.ariaLabel}
               className={styles.terasRecordControlStatusPillRow}
@@ -135,7 +135,7 @@ export function TerasRecordControlSummaryPanel({
                 />
               ))}
             </div>
-          }
+          ) : undefined}
           actionsLayout="inline"
           description={description}
           kicker={kicker}
@@ -156,11 +156,11 @@ export function TerasRecordControlSummaryPanel({
         </div>
       </TerasPanel>
 
-      <TerasStatusDetailDialog
+      {surfaceStatus ? <TerasStatusDetailDialog
         activeStatus={activeStatus}
         model={surfaceStatus}
         onClose={() => setActiveStatusId(null)}
-      />
+      /> : null}
     </>
   );
 }

@@ -22,6 +22,7 @@ export function TerasRecordControlActionPanel({
   action,
   actionRowSpacing = "tight",
   boundary,
+  boundaryActions,
   boundaryKicker,
   boundaryTitle,
   className,
@@ -36,6 +37,7 @@ export function TerasRecordControlActionPanel({
   action: ReactNode;
   actionRowSpacing?: TerasRecordControlActionRowSpacing;
   boundary: ReactNode;
+  boundaryActions?: ReactNode;
   boundaryKicker: ReactNode;
   boundaryTitle?: ReactNode;
   className?: string;
@@ -71,8 +73,11 @@ export function TerasRecordControlActionPanel({
         className={styles.terasRecordControlActionTray}
         kicker={boundaryKicker}
         title={boundaryTitle}
+        actions={boundaryActions}
+        actionsLayout="inline"
+        description={boundaryActions ? boundary : undefined}
       >
-        {boundary}
+        {boundaryActions ? null : boundary}
       </TerasContentTray>
 
       {receipt ? (

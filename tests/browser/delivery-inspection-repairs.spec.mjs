@@ -1032,6 +1032,24 @@ test("Execution tree-change uses saved dates and keeps review controls reachable
   expect(h.writes).toEqual([]); expect(h.errors).toEqual([]);
 });
 
+function intakeRegisterPage(records, query) {
+  const selection={query:(query.get("q")??"").trim().toLowerCase(),owner:query.get("owner")??"all",status:query.get("status")??"all"};
+  const limit=Number(query.get("limit")??25), offset=Number(query.get("cursor")?.split(".")[0]??0);
+  const matches=records.filter(r=>(selection.owner==="all"||r.owner===selection.owner)&&
+    (!selection.query||r.title.toLowerCase().includes(selection.query)||r.delivery_package_id===selection.query));
+  const rows=matches.filter(r=>selection.status==="all"||selection.status===r.intake_status);
+  const consumed=matches.filter(r=>r.intake_status==="consumed").length;
+  return {mode:"live",status:"current",projection:{
+    schema_version:1,workflow_id:"delivery-intake-register",scope:"history",revision:"a".repeat(64),
+    counts:{consumed,unverified:matches.length-consumed},selection,limit,offset,total:rows.length,
+    owners:[...new Set(records.map(r=>r.owner).filter(Boolean))],projected_at:new Date().toISOString(),
+    rows:rows.slice(offset,offset+limit).map(r=>({delivery_id:r.delivery_package_id,title:r.title,
+      source_kind:r.source_kind,owner:r.owner,status:r.intake_status,receipt_ref:r.evidence_refs[0]??null,
+      source_ref:r.source_ref,source_id:r.accepted_source_id})),
+    next_cursor:offset+limit<rows.length?(offset+limit)+"."+"b".repeat(64):null,
+  }};
+}
+
 for(const width of [1280,1700])test(`Intake history replaces pages and keeps older sources searchable at ${width}`,async({page})=>{
  await page.setViewportSize({width,height:900});const h=await deliveryHarness(page,{live:true});
  h.model.evidence_coverage={intake:{state:"unavailable",issue_count:0,detail:"Not loaded"},activity:{state:"unavailable",detail:"Not loaded"}};await h.refresh();
@@ -1040,20 +1058,18 @@ for(const width of [1280,1700])test(`Intake history replaces pages and keeps old
  await page.route("**/api/delivery/intake?**",async route=>{
    const q=new URL(route.request().url()).searchParams;
    if(q.get("view")!=="register")return route.fallback();
-   const selection={query:(q.get("q")??"").trim().toLowerCase(),owner:q.get("owner")??"all",status:q.get("status")??"all"};
-   const offset=Number(q.get("cursor")??0),rows=records.filter(row=>(selection.owner==="all"||row.owner===selection.owner)&&(selection.status==="all"||row.intake_status===selection.status)&&(!selection.query||row.title.toLowerCase().includes(selection.query)));
-   return route.fulfill({json:{mode:"live",status:"current",sources:rows.slice(offset,offset+25),issues:[],page:{selection,total:null,next_cursor:offset+25<rows.length?String(offset+25):null}}});
+   return route.fulfill({json:intakeRegisterPage(records,q)});
  });
  await h.section("intake");
  const footer=h.workspace.getByRole("navigation",{name:"Delivery Intake register pages",exact:true});
- await expect(h.workspace.locator('[aria-label="Delivery workspace summary"] [data-teras-summary-value]')).toHaveText(["—","—"]);
+ await expect(h.workspace.locator('[aria-label="Delivery workspace summary"] [data-teras-summary-value]')).toHaveText(["61","0"]);
  await expect(h.workspace.getByRole("button",{name:"Filter Intake status",exact:true})).toBeVisible();
  await expect(footer.getByRole("status")).toContainText("Showing 1–25");
  expect(await footer.getByRole("status").locator("p").evaluate(el=>parseFloat(getComputedStyle(el).fontSize))).toBeLessThanOrEqual(12);
  expect(await footer.locator("..").evaluate(el=>getComputedStyle(el).borderTopWidth)).toBe("0px");
- await expect(h.workspace.locator("table")).toContainText("Receipt recorded");
- await expect(h.workspace.locator("table")).not.toContainText("receipt:retained-");
- await expect(h.workspace.locator("table")).not.toContainText("record://proposal/");
+ await expect(h.workspace.getByRole("table",{name:"Delivery intake",exact:true})).toContainText("Receipt recorded");
+ await expect(h.workspace.getByRole("table",{name:"Delivery intake",exact:true})).not.toContainText("receipt:retained-");
+ await expect(h.workspace.getByRole("table",{name:"Delivery intake",exact:true})).not.toContainText("record://proposal/");
  await footer.getByRole("button",{name:"Next",exact:true}).click();
  await expect(footer.getByRole("status")).toContainText("Showing 26–50");
  await expect(h.workspace.getByRole("row").filter({hasText:"Retained source 25"})).toContainText("26");
@@ -1102,10 +1118,10 @@ for(const width of [1280,1700])test(`Execution column search keeps crowded activ
 for(const width of[1280,1700])test(`Delivery package and Intake history selectors fill source windows without changing columns at ${width}`,async({page})=>{
  await page.setViewportSize({width,height:width===1280?800:1000});const h=await deliveryHarness(page,{live:true});const seed=structuredClone(h.model.packages[0]);
  h.model.packages=Array.from({length:131},(_,i)=>({...seed,delivery_package_id:'delivery-'+(8000+i),display_name:'Sized delivery package '+i,legacy_epic_id:8000+i,source_ref:'openproject://work_packages/'+(8000+i),workflow_phase:'work_design',backend_status:'in progress'}));
- await h.refresh();await h.section('work-design');const pager=h.workspace.getByRole('navigation',{name:'Work Design packages pages',exact:true});await expect(pager.getByRole('status')).toContainText('Showing 1–25');const columns=await h.workspace.getByRole('columnheader').allTextContents();await pager.getByRole('button',{name:'Work Design packages rows per page',exact:true}).click();await page.getByRole('option',{name:'100',exact:true}).click();await expect(pager.getByRole('status')).toContainText('Showing 1–100');await expect(h.workspace.locator('[data-delivery-surface-register] tbody tr')).toHaveCount(100);await pager.getByRole('button',{name:'Next page',exact:true}).click();await expect(pager.getByRole('status')).toContainText('Showing 101–131');await expect(h.workspace.getByRole('columnheader')).toHaveText(columns);
+ await h.refresh();await h.section('work-design');const pager=h.workspace.getByRole('navigation',{name:'Work Design packages pages',exact:true});await expect(pager.getByRole('status')).toContainText('Showing 1–25');const columns=await h.workspace.getByRole('columnheader').allTextContents();await pager.getByRole('button',{name:'Work Design packages rows per page',exact:true}).click();await page.getByRole('option',{name:'100',exact:true}).click();await expect(pager.getByRole('status')).toContainText('Showing 1–100');await expect(h.workspace.locator('[data-delivery-surface-register] tbody tr')).toHaveCount(100);await pager.getByRole('button',{name:'Next',exact:true}).click();await expect(pager.getByRole('status')).toContainText('Showing 101–131');await expect(h.workspace.getByRole('columnheader')).toHaveText(columns);
  const source=structuredClone(h.model.intake_sources[0]),sources=Array.from({length:131},(_,i)=>({...source,accepted_source_id:'sized-source:'+i,delivery_package_id:'delivery-'+(8000+i),title:'Sized Intake source '+i,intake_status:'consumed',evidence_refs:['receipt:sized-'+i]}));
- await page.route('**/api/delivery/intake?**',r=>{const q=new URL(r.request().url()).searchParams,offset=Number(q.get('cursor')??0),selection={query:q.get('q')??'',owner:q.get('owner')??'all',status:q.get('status')??'all'};return r.fulfill({json:{mode:'live',status:'current',sources:sources.slice(offset,offset+25),issues:[],page:{selection,next_cursor:offset+25<sources.length?String(offset+25):null,total:null}}});});
- await h.section('intake');await h.workspace.getByRole('radio',{name:'History',exact:true}).click();const intake=h.workspace.getByRole('navigation',{name:'Delivery Intake register pages',exact:true});await expect(intake.getByRole('status')).toContainText('Showing 1–25');await intake.getByRole('button',{name:'Delivery Intake register rows per page',exact:true}).click();await page.getByRole('option',{name:'100',exact:true}).click();await expect(intake.getByRole('status')).toContainText('Showing 1–100');await intake.getByRole('button',{name:'Next page',exact:true}).click();await expect(intake.getByRole('status')).toContainText('Showing 101–131');expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);await h.workspace.screenshot({path:test.info().outputPath('page-size-delivery.png')});
+ await page.route('**/api/delivery/intake?**',r=>r.fulfill({json:intakeRegisterPage(sources,new URL(r.request().url()).searchParams)}));
+ await h.section('intake');const intake=h.workspace.getByRole('navigation',{name:'Delivery Intake register pages',exact:true});await expect(intake.getByRole('status')).toContainText('Showing 1–25');await intake.getByRole('button',{name:'Delivery Intake register rows per page',exact:true}).click();await page.getByRole('option',{name:'100',exact:true}).click();await expect(intake.getByRole('status')).toContainText('Showing 1–100');await intake.getByRole('button',{name:'Next',exact:true}).click();await expect(intake.getByRole('status')).toContainText('Showing 101–131');expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);await h.workspace.screenshot({path:test.info().outputPath('page-size-delivery.png')});
 });
 
 test("package 812 uses the Work Board to inspect child work and keeps the package blocker visible",async({page},info)=>{
@@ -1129,4 +1145,135 @@ test("package 812 uses the Work Board to inspect child work and keeps the packag
  await expect(h.workspace.getByRole("button",{name:"Board level",exact:true})).toHaveText("Epic Board");
  await expect(page.getByRole("dialog",{name:"Open Work Item",exact:true})).toHaveCount(0);
  expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);
+});
+
+test("Intake filters and receipt inspection share one register and clear protected evidence on denial",async({page})=>{
+  const h=await deliveryHarness(page,{live:true});
+  const base={source_kind:"proposal",owner:"workspace-a",intake_status:"consumed",accepted_source_id:"packet:sample",
+    source_ref:"record://proposal/example",delivery_package_id:"delivery-307",title:"Budget review",evidence_refs:["receipt:sample"]};
+  const linked={...base,delivery_package_id:"delivery-325",title:"Archive a project",intake_status:"unverified",
+    accepted_source_id:null,source_ref:null,evidence_refs:[]};
+  let denied=false, mismatch=true, exact=0, whole=0, registerReads=0;
+  await page.route("**/api/delivery/history/**",route=>{whole++;return route.abort();});
+  await page.route("**/api/delivery/intake?**",route=>{
+    const query=new URL(route.request().url()).searchParams;
+    if(denied)return route.fulfill({status:403,json:{error:"Denied"}});
+    if(query.get("view")==="register"){
+      registerReads++;
+      return route.fulfill({json:intakeRegisterPage([base,linked],query)});
+    }
+    if(!query.has("delivery_id"))return route.fallback();
+    exact++;
+    expect(query.get("delivery_id")).toBe("delivery-307");
+    const target="openproject://work_packages/307";
+    const receipt={state:"consumed",source_kind:"proposal",source_id:base.accepted_source_id,source_ref:base.source_ref,
+      delivery_id:base.delivery_package_id,receipt_ref:mismatch?"receipt:other":"receipt:sample",title:base.title,
+      target_ref:target,packet_ref:base.accepted_source_id,source_version:"not-projected",owner_repo:base.owner,
+      custody:{classification:"non-source-work",repository_gate_state:"not-required",owner:base.owner,rationale:"Project planning"},
+      actor:null,recorded_at:null,receipt_digest:null,evidence_refs:[]};
+    return route.fulfill({json:{mode:"live",projection:{page:{number:1,has_more:false},inspected_target_refs:[target],
+      sources:[receipt],issues:[],observed_at:new Date().toISOString(),source_revision:"sha256:"+"a".repeat(64)}}});
+  });
+  await h.section("intake");
+  const w=h.workspace, table=w.getByRole("table",{name:"Delivery intake",exact:true});
+  await expect(table).toContainText("Archive a project");
+  await w.getByRole("button",{name:/Unverified\s*1/i}).click();
+  await expect(table).not.toContainText("Budget review");
+  const dropdown=w.getByRole("button",{name:"Filter Intake status",exact:true});
+  await expect(dropdown).toContainText("Unverified");
+  await dropdown.click();await page.getByRole("option",{name:"Recorded",exact:true}).click();
+  await expect(w.getByRole("button",{name:/Recorded\s*1/i})).toHaveAttribute("aria-pressed","true");
+  await expect(table).toContainText("Budget review");
+  await table.getByRole("button",{name:"Inspect",exact:true}).click();
+  const dialog=page.getByRole("dialog",{name:"Handoff summary",exact:true});
+  await expect(dialog).toContainText("The handoff changed");
+  await expect(dialog).not.toContainText("receipt:other");
+  mismatch=false;
+  await dialog.getByRole("button",{name:"Refresh register"}).click();
+  await table.getByRole("button",{name:"Inspect",exact:true}).click();
+  await expect(dialog).toContainText("Received by Delivery");
+  await expect(dialog).toContainText("Original date unavailable");
+  for (const name of ["Handoff details","Receipt details"]) {
+    await expect(dialog.getByRole("table",{name,exact:true}).getByRole("rowheader").first()).toBeVisible();
+  }
+  await dialog.getByText("Original evidence",{exact:true}).click();
+  await expect(dialog.getByRole("table",{name:"Original evidence"})).toContainText("receipt:sample");
+  expect(exact).toBe(2);
+  expect(whole).toBe(0);
+  expect(registerReads).toBe(4);
+  denied=true;
+  await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+  await expect(w.getByRole("alert")).toContainText("Access denied");
+  await expect(dialog).toHaveCount(0);
+  await expect(w).not.toContainText("Budget review");
+  denied=false;await w.getByRole("button",{name:"Check access again",exact:true}).click();
+  await expect(table).toContainText("Budget review");
+  expect(h.writes).toEqual([]);
+  expect(h.errors).toEqual([]);
+});
+
+test("Intake centers a blocked register, keeps recovery beside retained rows and retries the same read",async({page})=>{
+  const h=await deliveryHarness(page,{live:true});
+  const rows=Array.from({length:45},(_,i)=>({
+    source_kind:"proposal",owner:"workspace-a",intake_status:"consumed",accepted_source_id:"packet:"+i,
+    source_ref:"record://proposal/"+i,delivery_package_id:"delivery-"+(300+i),title:"Saved handoff "+i,
+    evidence_refs:["receipt:"+i],
+  }));
+  const seen=[];
+  let failure=503;
+  await page.route("**/api/delivery/intake?**",route=>{
+    const q=new URL(route.request().url()).searchParams;
+    if(q.get("view")!=="register")return route.fallback();
+    seen.push(q.toString());
+    if(failure)return route.fulfill({status:failure,headers:{"x-console-correlation-id":"request:sample"},json:{error:"private upstream detail"}});
+    return route.fulfill({json:intakeRegisterPage(rows,q)});
+  });
+  await h.section("intake");
+  const w=h.workspace, table=w.getByRole("table",{name:"Delivery intake",exact:true});
+  const footer=w.getByRole("navigation",{name:"Delivery Intake register pages",exact:true});
+  const retry=footer.getByRole("button",{name:"Retry",exact:true});
+  const alert=footer.getByRole("alert");
+  const body=w.locator('[data-delivery-surface-register="intake"] [data-teras-register-body]');
+  const blocked=body.getByRole("alert");
+  await expect(blocked).toContainText("Couldn’t load handoffs.");
+  await expect(footer).toHaveCount(0);
+  await expect(blocked.locator("strong")).toHaveText("Intake unavailable");
+  await expect(w.getByText(/Couldn’t load handoffs\./)).toHaveCount(1);
+  const explanation=blocked.locator("[data-read-failure-detail]");
+  await expect(explanation).toHaveText("Couldn’t load handoffs. Retry keeps your search and filters.");
+  const errorColor=await explanation.evaluate(el=>getComputedStyle(el).color);
+  await expect(w).not.toContainText("No handoffs match");
+  await expect(w).not.toContainText("private upstream detail");
+  await w.getByRole("button",{name:"Open Projection status details"}).click();
+  const status=page.getByRole("dialog",{name:"Handoff register"});
+  await status.getByText("Technical details",{exact:true}).click();
+  await expect(status).toContainText("request:sample");
+  await page.keyboard.press("Escape");
+  failure=0;
+  await blocked.getByRole("button",{name:"Retry",exact:true}).press("Enter");
+  await expect(table).toContainText("Saved handoff 0");
+  await expect(body).toBeFocused();
+  failure=503;
+  await footer.getByRole("button",{name:"Next",exact:true}).click();
+  await expect(alert).toContainText("Showing page 1");
+  await expect(alert.locator(":scope > *").first()).toHaveCSS("color",errorColor);
+  await expect(table).toContainText("Saved handoff 0");
+  await expect(table.getByRole("button",{name:"Inspect"}).first()).toBeDisabled();
+  const [left,red,right]=await Promise.all([retry,alert,footer.getByRole("button",{name:"Next",exact:true})].map(x=>x.boundingBox()));
+  expect(left.x+left.width).toBeLessThanOrEqual(red.x);
+  expect(red.x+red.width).toBeLessThan(right.x);
+  failure=0;
+  await retry.click();
+  await expect(table).toContainText("Saved handoff 25");
+  expect(seen.at(-1)).toEqual(seen.at(-2));
+  failure=409;
+  await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+  const restart=footer.getByRole("button",{name:"Refresh first page"});
+  await expect(restart).toBeVisible();
+  await expect(table).toContainText("Saved handoff 25");
+  failure=0;
+  await restart.click();
+  await expect(table).toContainText("Saved handoff 0");
+  expect(new URLSearchParams(seen.at(-1)).has("cursor")).toBe(false);
+  expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);
 });

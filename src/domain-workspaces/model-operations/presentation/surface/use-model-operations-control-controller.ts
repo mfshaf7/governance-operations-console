@@ -147,11 +147,13 @@ export function useModelOperationsControlController(enabled = true) {
       loading: !liveRuntime.snapshot,
       revalidating: !fixtureIsolation.fixtureAllowed && liveRuntime.snapshot?.status === "current" && !liveRuntime.current,
       unavailable: liveRuntime.snapshot?.status === "offline",
+      accessDenied: liveRuntime.accessDenied,
+      readError: liveRuntime.snapshot?.error,
       refresh: liveRuntime.refresh,
       description: fixtureIsolation.fixtureAllowed
         ? "Disconnected design preview; these sample profiles are not current Platform state."
         : liveRuntime.snapshot?.status === "offline"
-          ? liveRuntime.snapshot.error ?? "Current Purpose profile evidence is unavailable."
+          ? "Search profiles by name, purpose or the workflow that uses them."
           : !liveRuntime.current && liveRuntime.snapshot
             ? "Showing the last loaded profiles while checking current source state."
             : "Search profiles by name, purpose or the workflow that uses them.",

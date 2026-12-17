@@ -272,6 +272,10 @@ Modal profile rules:
   or the content must split into tabs and focused inspection dialogs.
 - A stable dashboard may be launched from the register or hub, but it must not
   appear as an active workflow progress step.
+- The dashboard role describes the operator's task. Choose stable height,
+  content height or primary-zone height independently using the
+  [Teras dashboard height rules](teras-contract.md#dashboard-height).
+  Retain each existing choice until that dashboard is reviewed.
 - A workflow may depend on evidence from a dashboard, but that evidence should
   be represented as a requirement, receipt, or link, not by embedding the
   dashboard in the workflow.
@@ -317,6 +321,10 @@ neutral primitive or variant into Teras before continuing broad implementation.
 Duplicating an existing primitive with local styling is not acceptable.
 
 ## Source Of Truth Rule
+
+For each surface walkthrough, apply the [read checklist](register-read-model.md#walkthrough-checklist)
+to the main view, related dialogs, counts, searches and history. Record first
+use and repeat costs separately and identify the evidence that proves coverage.
 
 Domain modules own domain behavior. Shell modules compose domains.
 
@@ -1059,9 +1067,9 @@ Accepted profile registry:
 - Product Portfolio: completed `fullscreen-workspace`; Products is the landing
   surface, Product Dashboard is stable detail, and Publication and Curation are
   separate peer controls over active Workspace products.
-- Model Operations: `compact-control` plus a stable Model Profile Dashboard;
-  completed current-shape reference surface. Profile requests remain
-  unavailable until their backend and orchestration contracts are implemented.
+- Model Operations: `compact-control` plus a Model Profile Dashboard sized
+  by its Profile overview and Permission checks column. Profile requests
+  use the [Model Operations contract](domain-contracts/model-operations.md).
 - Orchestration: `fullscreen-workspace` architecture with Home, Definitions,
   and Runs as peer surfaces; completed current-shape reference surface. The
   visual and source architecture is locked in
@@ -1655,6 +1663,10 @@ remaining space and should own their internal scrolling.
 
 Modal size and shell behavior follow the surface purpose.
 
+Use the shared [dashboard sizing choices](teras-contract.md#dashboard-height)
+for dashboard shells. A growing secondary list can scroll while the primary
+column sets the height. Workspaces and active sessions keep stable height.
+
 Rules:
 
 - use `TerasDialog` for passive inspection, reference, information, guard, and
@@ -1966,6 +1978,11 @@ signal items, or detail cards instead of a flat pile of unrelated facts.
 Panel title/description copy should identify the surface purpose or gate. It
 should not be filler, marketing prose, or a restatement of the button text.
 
+Keep the panel's main facts visible on entry. Apply the
+[Teras metadata rules](teras-contract.md) before introducing a disclosure.
+Use one only for secondary details that would crowd the main content.
+In a reference panel, the reference data itself must remain visible.
+
 ## Action Placement Rule
 
 The operator's current required move must be visible in content, not only in
@@ -1989,8 +2006,10 @@ Footer actions are valid, but they must not be the only place where a workflow
 gate or decision is explained. The content panel must show what is being
 reviewed, why it is ready or blocked, and what the action will record.
 
-Panel action rows use natural-width shared buttons, sit after the content, keep
-normal panel bottom padding, and align primary actions to the right.
+Place panel actions in one final row below all content, including optional
+technical details. Use natural-width shared buttons, keep normal bottom
+padding and align primary actions to the right. Actions specific to a field
+or tray stay with the item they operate on.
 
 Buttons must be action-specific. Avoid generic labels when the action route,
 decision, or result is known.

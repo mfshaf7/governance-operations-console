@@ -47,7 +47,7 @@ export function proposalWorkflowSourceUnavailable(
   proposal: ProposalWorkspaceScenario,
 ) {
   return (
-    proposal.status === "waiting-on-source" ||
+    (proposal.status === "waiting-on-source" && !proposalWorkflowClosed(proposal)) ||
     proposal.projectionState === "error" ||
     proposal.projectionState === "offline" ||
     proposal.projectionState === "stale"
