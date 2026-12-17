@@ -360,12 +360,12 @@ test('source error offers retry without substituting preview records',async({pag
  await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'})).toHaveCount(0);
 
  h.recoverRegister();
- await page.getByRole('button',{name:'Retry',exact:true}).click();
+ await failedLoad.getByRole('button',{name:'Retry',exact:true}).click();
  await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'})).toBeVisible();
  await page.getByRole('searchbox',{name:'Search proposals',exact:true}).fill('no-match');
  await expect(noMatches).toBeVisible();
  await expect(failedLoad).toHaveCount(0);
- await expect(page.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
+ await expect(page.locator('[data-proposal-register]').getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
  expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);
 });
 

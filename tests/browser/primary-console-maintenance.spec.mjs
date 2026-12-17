@@ -329,7 +329,7 @@ test("activity scroll follows keyboard focus and preserves position across the 2
   await list.evaluate(el=>{el.scrollTop=el.scrollHeight});
   await expect(buttons).toHaveCount(size);
  }
- const anchor=list.getByText(/Item 195 /);
+ const anchor=list.getByText(/Item 195$/);
  await buttons.nth(195).click();
  const y=await anchor.evaluate(node=>{
    const list=node.closest("ol");

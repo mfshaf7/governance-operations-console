@@ -892,33 +892,45 @@ test("long selected-package prose remains bounded with the complete original ava
 });
 
 test("Home activity uses the shared timeline and keeps original event evidence behind disclosure", async ({ page }) => {
+  const event = {
+    id: "event-17", area: "Intake", time: "2026-12-01T03:00:00Z",
+    title: "Delivery received the handoff", subject: "Epic 39", outcome: "Recorded",
+    actor: "Reviewer", mine: false, evidence: "receipt:handoff-39",
+    target: { surfaceId: "intake" },
+  };
+  const reads = [];
+  await page.route("**/api/delivery/activity?*", route => {
+    const request = route.request();
+    expect(request.method()).toBe("GET");
+    const query = new URL(request.url()).searchParams;
+    const view = query.get("view");
+    reads.push(view);
+    const events = query.get("q") ? [] : [event];
+    return route.fulfill({ json: { revision: "a".repeat(64), events, more: false, partial: false } });
+  });
   const h = await deliveryHarness(page, { live: true });
-  const event = h.model.audit_events.at(-1);
-  event.title = "Owner marked the projection stale";
-  event.detail = "Original owner context. ".repeat(30) + "End of retained event detail.";
-  await h.refresh();
-  const timeline = h.workspace.getByRole("list", { name: "Recent Delivery activity", exact: true });
+  const timeline = h.workspace.getByRole("list", { name: "Delivery activity", exact: true });
   await expect(timeline).toHaveAttribute("data-teras-timeline", "true");
   await expect(timeline).toHaveAttribute("data-frame", "contained");
   const row = timeline.getByRole("listitem").filter({ hasText: event.title });
-  for (const [width, height] of [[1700, 1000], [1280, 720]]) {
-    await page.setViewportSize({ width, height });
-    await expect(row).toContainText(event.title);
-    await expect(row.locator("time")).toHaveAttribute("datetime", event.occurred_at);
-    expect(await row.innerText()).not.toContain(event.event_id);
-    await row.getByText("Technical details", { exact: true }).click();
-    await expect(row.locator("details[open]")).toContainText(event.detail);
-    await expect(row.locator("details[open]")).toContainText(event.event_id);
-    await expect(row.locator("details[open]")).toContainText(event.delivery_package_id);
-    const last = row.getByText(event.event_id, { exact: true });
-    await reachable(page, last);
-    const geometry = await timeline.evaluate(e => ({ client: e.clientWidth, scroll: e.scrollWidth }));
-    expect(geometry.scroll - geometry.client).toBeLessThanOrEqual(1);
-    await row.getByText("Technical details", { exact: true }).click();
-  }
-  h.model.audit_events = []; await h.refresh();
-  await expect(h.workspace.getByRole("list", { name: "Recent Delivery activity", exact: true })).toHaveCount(0);
-  await expect(h.workspace.getByText("No recent Delivery audit events are projected.", { exact: true })).toBeVisible();
+  await expect(row.locator("time")).toHaveAttribute("datetime", event.time);
+  expect(await row.innerText()).not.toContain(event.id);
+  expect(await row.innerText()).not.toContain(event.evidence);
+  expect(await timeline.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  await row.getByRole("button").click();
+  const history = page.getByRole("dialog", { name: "Delivery activity history", exact: true });
+  const details = history.getByRole("region", { name: "Event details" });
+  await expect(details).toContainText(event.title);
+  await expect(details).toContainText(event.subject);
+  await details.getByText("Original evidence", { exact: true }).click();
+  await expect(details.locator("details[open]")).toContainText(event.id);
+  await expect(details.locator("details[open]")).toContainText(event.evidence);
+  await reachable(page, details.getByText(event.id, { exact: true }));
+  await history.getByRole("searchbox", { name: "Search activity" }).fill("no matches");
+  await expect(history.getByText("No recorded activity matches this view.", { exact: true })).toBeVisible();
+  await expect(details).not.toContainText(event.id);
+  expect(reads).toContain("recent");
+  expect(reads).toContain("history");
   expect(h.writes).toEqual([]); expect(h.errors).toEqual([]);
 });
 
