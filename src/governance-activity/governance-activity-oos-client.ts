@@ -13,6 +13,7 @@ import {
   GovernanceActivityValidationError,
   integer,
   invalid,
+  parsePositions, validPosition,
   nullableText,
   nullableTimestamp,
   oneOf,
@@ -21,8 +22,6 @@ import {
   timestamp,
 } from "./governance-activity-validation.ts";
 
-const pageLimit = 5;
-const pageSize = 100;
 const requestTimeoutMs = 8_000;
 
 export type OosGovernanceActivityProjection = Readonly<{
@@ -32,6 +31,7 @@ export type OosGovernanceActivityProjection = Readonly<{
   status: "current" | "partial";
   truncated: boolean;
   nextCursor: string | null;
+  positions: readonly string[];
 }>;
 
 export function governanceActivityOosConfigured(
@@ -43,83 +43,38 @@ export function governanceActivityOosConfigured(
 export async function listOosGovernanceActivity({
   env = process.env,
   fetchImpl = fetch,
-  cursor: initialCursor = null,
-  maxPages = pageLimit,
+  literal, cursor, limit = 100, start, end, window = false, summary = false, outcome, eventId, signal,
 }: {
   env?: NodeJS.ProcessEnv;
   fetchImpl?: typeof fetch;
+  literal?: string;
   cursor?: string | null;
-  maxPages?: number;
+  start?: string; end?: string; window?: boolean; focused?: boolean; summary?: boolean; outcome?: string; eventId?: string; limit?: number; signal?: AbortSignal;
 } = {}): Promise<OosGovernanceActivityProjection> {
   const config = resolveConsoleOosConnection(env);
-  const events = new Map<string, ConsoleActivityEvent>();
-  const sources = new Map<string, GovernanceActivitySource>();
-  let cursor: string | null = initialCursor;
-  let observedAt = new Date(0).toISOString();
-  let status: "current" | "partial" = "current";
-
-  for (let page = 0; page < Math.min(pageLimit, maxPages); page += 1) {
-    const query = new URLSearchParams({ limit: String(pageSize) });
-    if (cursor) query.set("cursor", cursor);
-    const payload = await oosRequest(
-      config,
-      `/v1/workflow-activity?${query.toString()}`,
-      fetchImpl,
-    );
-    const projection = parseOosPage(payload);
-    if (projection.observedAt > observedAt) observedAt = projection.observedAt;
-    if (projection.status === "partial") status = "partial";
-
-    for (const event of projection.events) {
-      const existing = events.get(event.eventId);
-      if (existing && JSON.stringify(existing) !== JSON.stringify(event)) {
-        invalid(`OOS activity event ${event.eventId} has conflicting projections.`);
-      }
-      events.set(event.eventId, event);
-    }
-    for (const source of projection.sources) {
-      const existing = sources.get(source.sourceId);
-      if (
-        existing &&
-        (existing.authority !== source.authority ||
-          existing.owner !== source.owner ||
-          existing.state !== source.state ||
-          existing.errorCode !== source.errorCode)
-      ) {
-        invalid(`OOS activity source ${source.sourceId} changed within one read.`);
-      }
-      sources.set(source.sourceId, {
-        ...source,
-        eventCount: Math.max(existing?.eventCount ?? 0, source.eventCount),
-        observedAt:
-          existing && existing.observedAt > source.observedAt
-            ? existing.observedAt
-            : source.observedAt,
-        truncated: Boolean(existing?.truncated || source.truncated),
-      });
-    }
-
-    cursor = projection.nextCursor;
-    if (!cursor) {
-      return {
-        events: sortEvents([...events.values()]),
-        observedAt,
-        sources: sortSources([...sources.values()]),
-        status,
-        truncated: [...sources.values()].some((source) => source.truncated),
-        nextCursor: null,
-      };
-    }
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (summary) query.set("summary", "true");
+  if (outcome && outcome !== "all") query.set("outcome", outcome);
+  if (eventId) {
+    query.set("event_id", eventId);
+    // Both current workflow sources prefix their IDs. Narrow only known prefixes.
+    const prefix = eventId.split(":")[0];
+    if (["lifecycle-transition", "durable-orchestration"].includes(prefix)) query.set("source_id", prefix);
   }
-
-  return {
-    events: sortEvents([...events.values()]),
-    observedAt,
-    sources: sortSources([...sources.values()]),
-    status: "partial",
-    truncated: true,
-    nextCursor: cursor,
-  };
+  if (window) query.set("window", "true");
+  if (cursor) query.set("cursor", cursor);
+  if (start) query.set("start", start);
+  if (end) query.set("end", end);
+  const payload = await oosRequest(config, `/v1/workflow-activity?${query}`, fetchImpl, signal, literal);
+  const page = parseOosPage(payload);
+  if (page.events.length > limit || (window && (!page.positions ||
+      page.positions.length !== page.events.length || new Set(page.positions).size !== page.events.length))) {
+    invalid("Invalid activity window.");
+  }
+  if (page.nextCursor && (page.nextCursor === cursor || !validPosition(page.nextCursor))) {
+    invalid("Activity position did not advance.");
+  }
+  return { ...page, positions: page.positions ?? [], truncated: page.sources.some(row => row.truncated) };
 }
 
 function parseOosPage(value: unknown) {
@@ -131,6 +86,7 @@ function parseOosPage(value: unknown) {
     "filters",
     "events",
     "next_cursor",
+    "positions",
     "sources",
   ]);
   if (page.schema_version !== 1 || page.artifact_type !== "workflow-activity-page") {
@@ -140,9 +96,10 @@ function parseOosPage(value: unknown) {
     "source_id",
     "category",
     "outcome",
-    "subject_ref",
+    "subject_ref", "event_id", "start", "end",
   ]);
   return {
+    positions: parsePositions(page.positions),
     events: array(page.events, "OOS workflow activity events").map(parseOosEvent),
     nextCursor: nullableText(page.next_cursor, "OOS workflow activity cursor"),
     observedAt: timestamp(page.observed_at, "OOS workflow activity observed_at"),
@@ -269,6 +226,8 @@ async function oosRequest(
   config: ReturnType<typeof resolveConsoleOosConnection>,
   path: string,
   fetchImpl: typeof fetch,
+  signal?: AbortSignal,
+  literal?: string,
 ) {
   let response: Response;
   try {
@@ -277,11 +236,12 @@ async function oosRequest(
       headers: {
         ...consoleMutationAttributionHeaders(),
         Accept: "application/json",
+        ...(literal ? { "x-activity-contains": literal } : {}),
         "x-oos-caller-id": config.callerId,
         "x-oos-caller-secret": config.callerSecret,
       },
       method: "GET",
-      signal: AbortSignal.timeout(requestTimeoutMs),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)]) : AbortSignal.timeout(requestTimeoutMs),
     });
   } catch (error) {
     throw new GovernanceActivityValidationError(
@@ -304,14 +264,4 @@ async function oosRequest(
 
 function humanize(value: string) {
   return value.replaceAll("-", " ").replace(/\b\w/g, (character) => character.toUpperCase());
-}
-
-function sortEvents(events: ConsoleActivityEvent[]) {
-  return events.sort((left, right) =>
-    right.occurredAt.localeCompare(left.occurredAt) || left.eventId.localeCompare(right.eventId),
-  );
-}
-
-function sortSources(sources: GovernanceActivitySource[]) {
-  return sources.sort((left, right) => left.sourceId.localeCompare(right.sourceId));
 }

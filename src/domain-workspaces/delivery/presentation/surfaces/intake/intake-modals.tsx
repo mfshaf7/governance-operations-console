@@ -6,8 +6,8 @@ import {
   TerasActionButton,
   TerasDetailGrid,
   TerasContentTray,
-  TerasMetadataList,
-  TerasModalShell,
+  TerasDialogMetadata,
+  TerasModalShell, TerasDialog,
   TerasPanel,
   TerasPanelHeader,
   TerasTrayStack,
@@ -51,7 +51,7 @@ export function DeliveryIntakeConsumeModal({
       bodyLayout="scroll"
       height="content"
       width="standard"
-      description="Approve only the consume handoff. Intake creates or links one Delivery Package shell and then hands the work to Work Design."
+      description="Preview how an accepted handoff creates or links one Delivery item. Changes stay in this preview."
       footer={
         <>
           <TerasActionButton onClick={onClose} emphasis="secondary">
@@ -84,7 +84,7 @@ export function DeliveryIntakeConsumeModal({
       <TerasDetailGrid variant="balanced">
         <TerasPanel frame="padded" treatment="state" tone={source.tone}>
           <TerasPanelHeader
-            kicker="Accepted Proposal"
+            kicker={source.source_kind === "prototype" ? "Accepted Prototype" : "Accepted Proposal"}
             statusLabel={source.status_label}
             statusTone={source.tone}
             title={source.title}
@@ -93,15 +93,15 @@ export function DeliveryIntakeConsumeModal({
           <TerasTrayStack spacing="loose" topOffset="section">
             <TerasContentTray
               description={source.gate_summary}
-              kicker="Proposal Summary"
+              kicker="Handoff"
             />
-            <TerasMetadataList items={intakeSourceHandoffMetadata(source)} />
+            <TerasDialogMetadata ariaLabel="Source handoff" items={intakeSourceHandoffMetadata(source)} />
             <TerasContentTray
               description={intakeSourceCustodyDescription(source)}
-              kicker="Source Custody"
+              kicker="Repository setup"
               title={intakeSourceCustodyTitle(source)}
             >
-              <TerasMetadataList items={intakeSourceCustodyMetadata(source)} />
+              <TerasDialogMetadata ariaLabel="Repository details" items={intakeSourceCustodyMetadata(source)} />
             </TerasContentTray>
           </TerasTrayStack>
         </TerasPanel>
@@ -136,11 +136,7 @@ export function DeliveryIntakeConsumeModal({
             </TerasTrayStack>
             {consumeProjection.needsRepair ? (
               <TerasContentTray kicker="Retry Evidence">
-                <TerasMetadataList
-                  columns={1}
-                  items={intakeEvidenceMetadata(source)}
-                  shape="list"
-                />
+                <TerasDialogMetadata ariaLabel="Supporting records" items={intakeEvidenceMetadata(source)} />
               </TerasContentTray>
             ) : null}
             {reviewRequestRecorded ? (
@@ -149,15 +145,10 @@ export function DeliveryIntakeConsumeModal({
                 kicker="Local Request Receipt"
                 title={intakeReviewRequestReceiptTitle(source)}
               >
-                <TerasMetadataList
-                  items={intakeReviewRequestReceiptMetadata(source)}
-                />
+                <TerasDialogMetadata ariaLabel="Review request" items={intakeReviewRequestReceiptMetadata(source)} />
               </TerasContentTray>
             ) : null}
-            <TerasContentTray
-              description={`${source.expected_backend_route}. OOS owns the consume endpoint; WGCF supplies consume-gate readiness; CGG attaches context packets only when projection is needed.`}
-              kicker="Backend Signal"
-            />
+
           </TerasTrayStack>
         </TerasPanel>
       </TerasDetailGrid>
@@ -173,23 +164,22 @@ export function DeliveryIntakeConsumedSummaryModal({
   source: DeliveryIntakeSource;
 }) {
   return (
-    <TerasModalShell
-      bodyLayout="scroll"
+    <TerasDialog
+      open contentOverflow="auto"
       height="content"
       width="standard"
-      description="Review the recorded movement from accepted proposal source into the Delivery package shell."
-      footer={
+      description="Review the handoff recorded in this preview."
+      actions={
         <TerasActionButton onClick={onClose} emphasis="secondary">
           Back to Register
         </TerasActionButton>
       }
       kicker="Intake Receipt"
       onClose={onClose}
-      surfaceId="delivery-intake-consumed-summary"
       title="Consumed Source Summary"
     >
       <TerasDetailGrid variant="balanced">
-        <TerasPanel frame="padded" treatment="state" tone={source.tone}>
+        <TerasPanel frame="padded" treatment="neutral">
           <TerasPanelHeader
             kicker="Accepted Source"
             statusLabel={source.status_label}
@@ -202,13 +192,13 @@ export function DeliveryIntakeConsumedSummaryModal({
               description={source.gate_summary}
               kicker="Recorded Handoff"
             />
-            <TerasMetadataList items={intakeConsumedHandoffMetadata(source)} />
+            <TerasDialogMetadata ariaLabel="Recorded handoff" items={intakeConsumedHandoffMetadata(source)} />
             <TerasContentTray
               description={intakeSourceCustodyDescription(source)}
-              kicker="Source Custody"
+              kicker="Repository setup"
               title={intakeSourceCustodyTitle(source)}
             >
-              <TerasMetadataList items={intakeSourceCustodyMetadata(source)} />
+              <TerasDialogMetadata ariaLabel="Repository details" items={intakeSourceCustodyMetadata(source)} />
             </TerasContentTray>
           </TerasTrayStack>
         </TerasPanel>
@@ -222,21 +212,17 @@ export function DeliveryIntakeConsumedSummaryModal({
             description="Intake is read-only for this item; the receipt is the useful action here."
           />
           <TerasTrayStack spacing="loose" topOffset="section">
-            <TerasMetadataList items={intakeConsumeReceiptMetadata(source)} />
+            <TerasDialogMetadata ariaLabel="Receipt details" items={intakeConsumeReceiptMetadata(source)} />
             <TerasContentTray
               description={source.expected_backend_route}
               kicker="Recorded Backend Signal"
             />
             <TerasContentTray kicker="Evidence Captured">
-              <TerasMetadataList
-                columns={1}
-                items={intakeEvidenceMetadata(source)}
-                shape="list"
-              />
+              <TerasDialogMetadata ariaLabel="Supporting records" items={intakeEvidenceMetadata(source)} />
             </TerasContentTray>
           </TerasTrayStack>
         </TerasPanel>
       </TerasDetailGrid>
-    </TerasModalShell>
+    </TerasDialog>
   );
 }

@@ -74,6 +74,7 @@ export function TerasRegisterPanel({
       {filterBar}
       <div
         {...resolvedBodyProps}
+        tabIndex={resolvedBodyProps.tabIndex ?? -1}
         data-teras-register-body="true"
         className={cx(styles.terasRegisterPanelBody, bodyClassName)}
       >

@@ -1,5 +1,7 @@
 "use client";
 
+import { pollVisible } from "./poll-visible";
+
 import { useEffect, useMemo, useState } from "react";
 
 import type {
@@ -24,12 +26,14 @@ export function useRuntimeComponentObservations({
   useEffect(() => {
     let cancelled = false;
 
-    async function load() {
+    async function load(signal: AbortSignal) {
       try {
         const response = await fetch("/api/runtime-observations", {
-          cache: "no-store",
+          cache: "no-store", signal,
         });
+        if (!response.ok) throw new Error("Runtime observation unavailable.");
         const value = await response.json();
+        signal.throwIfAborted();
         if (!cancelled) setProjection(assertProjection(value));
       } catch {
         if (!cancelled) {
@@ -50,11 +54,10 @@ export function useRuntimeComponentObservations({
       }
     }
 
-    void load();
-    const interval = window.setInterval(() => void load(), 5_000);
+    const stop = pollVisible(load, 5_000);
     return () => {
       cancelled = true;
-      window.clearInterval(interval);
+      stop();
     };
   }, []);
 

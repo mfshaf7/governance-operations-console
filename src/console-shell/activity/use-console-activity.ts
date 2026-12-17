@@ -62,7 +62,7 @@ export function useConsoleActivity({
     if (liveRuntime.mode === "live") {
       return {
         ...liveRuntime,
-        events: projectConsoleActivity(liveRuntime.events),
+        events: liveRuntime.events,
       };
     }
 

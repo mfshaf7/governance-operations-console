@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { executionInspectionPackage } from "../../src/domain-workspaces/delivery/presentation/surfaces/execution-board/work-session/execution-work-session-target.ts";
 import { getExecutionBoardPackages, getExecutionBoardSelectedPackage } from "../../src/domain-workspaces/delivery/read-model/selectors/workflow-package-selectors.ts";
-import { deliveryWorkspaceComponentStatuses } from "../../src/domain-workspaces/delivery/presentation/workspace/workspace-status-model.ts";
+import { deliveryWorkspaceStatusItems } from "../../src/domain-workspaces/delivery/presentation/workspace/workspace-status-model.ts";
+import { getDeliveryAttentionItems } from "../../src/domain-workspaces/delivery/read-model/selectors/delivery-attention-selector.ts";
 import { workDesignHandoffApplication } from "../../src/domain-workspaces/delivery/presentation/workflows/shared/package-actions/package-work-design-receipt-model.ts";
 
 function inventory() {
@@ -65,29 +66,27 @@ test("unknown, ambiguous and disconnected inspection cannot select a guessed ini
   assert.throws(() => executionInspectionPackage(908, { ...inventory(), source_truth: "mock" }), /Reload the current Delivery work/);
 });
 
-test("canonical inventory status is scoped read truth, not future wiring or blanket write readiness", () => {
-  const signals = deliveryWorkspaceComponentStatuses(inventory());
-  for (const id of ["write-path", "oos"]) {
-    const signal = signals.find((item) => item.id === id);
-    assert.equal(signal.state, "current");
-    assert.equal(signal.tone, "info");
-    assert.doesNotMatch(signal.detail, /prototype-local|future.*boundary|until backend/);
-    assert.match(signal.detail, /workflow|selected/);
-  }
-  assert.match(signals.find((item) => item.id === "write-path").detail, /does not prove.*authorized/);
-  for (const [status, state] of [["stale", "stale"], ["read_error", "failed"], ["permission_denied", "denied"]]) {
-    const model = inventory(); model.projection_state.status = status;
-    const result = deliveryWorkspaceComponentStatuses(model);
-    assert.equal(result.find((item) => item.id === "write-path").state, state);
-    assert.equal(result.find((item) => item.id === "oos").state, state);
-  }
+test("Delivery workspace status reports each independent read and action checks once", () => {
+  const model = inventory();
+  const counts = { status: "current", snapshot: { observedAt: model.generated_at, status: "current" } };
+  const signals = deliveryWorkspaceStatusItems(model, counts, true, false);
+  assert.deepEqual(signals.map(signal => signal.id), ["backend", "projection", "write-path"]);
+  assert.equal(signals.find(signal => signal.id === "write-path").stateLabel, "Per action");
+  assert.match(signals.find(signal => signal.id === "write-path").detail, /permission and the current record/);
+  model.projection_state.status = "stale";
+  const stale = deliveryWorkspaceStatusItems(model, counts, true, false);
+  assert.equal(stale.find(signal => signal.id === "backend").stateLabel, "Current");
+  assert.equal(stale.find(signal => signal.id === "projection").stateLabel, "Last verified");
+  assert.equal(stale.find(signal => signal.id === "write-path").stateLabel, "Per action");
+  const denied = deliveryWorkspaceStatusItems(model, counts, false, false, "denied");
+  assert.equal(denied.find(signal => signal.id === "projection").stateLabel, "Access denied");
 });
 
-test("disconnected status stays explicitly local and is not promoted by fresh fixture data", () => {
-  const signals = deliveryWorkspaceComponentStatuses({ ...inventory(), source_truth: "mock" });
-  assert.equal(signals.find((item) => item.id === "write-path").state, "local");
-  assert.match(signals.find((item) => item.id === "write-path").detail, /prototype-local/);
-  assert.equal(signals.find((item) => item.id === "oos").state, "local");
+test("disconnected status stays explicitly local despite fresh fixture data", () => {
+  const signals = deliveryWorkspaceStatusItems({ ...inventory(), source_truth: "mock" },
+    { status: "loading", snapshot: null }, true, false);
+  assert.ok(signals.every(signal => signal.stateLabel === "Preview"));
+  assert.equal(signals.find(signal => signal.id === "write-path").tone, "info");
 });
 
 test("cold handoff resolves exact durable application without any local brief or snapshot", () => {
@@ -141,4 +140,29 @@ test("actual UI entry, native editor refresh and evidence handoff are composed t
   const wrapper = read("presentation/workflows/shared/package-actions/package-handoff-evidence.tsx");
   assert.match(wrapper, /runtime.projection.mode === "invalid"/);
   assert.match(wrapper, /runtime.status !== "current"/);
+});
+
+test("Home shows independent Refinement and PI Planning actions for a mixed Epic", () => {
+  const model = inventory();
+  model.intake_sources = [];
+  const epic = model.packages[1];
+  Object.assign(epic, {
+    backend_status: "new", display_name: "Mixed Epic", target_pi: "PI-2026-04",
+    package_posture: "In Progress", summary: "Work can continue",
+    execution_navigation: {
+      refinement_governance_pending: false,
+      refinement_work_item_ids: [911],
+      planning_prepared_work_item_ids: [912, 913],
+      blocking_scope: "none", actionable_blocker_ids: [],
+    },
+  });
+  const actions = () => getDeliveryAttentionItems(model).filter(item => item.target.packageId === epic.delivery_package_id);
+  assert.deepEqual(actions().map(item => [item.category, item.displayRef, item.target.surfaceId]), [
+    ["ready", "Epic #910", "refinement"], ["planning", "Epic #910", "pi-planning"],
+  ]);
+  assert.match(actions()[1].detail, /2 work items ready/);
+  epic.execution_navigation.planning_prepared_work_item_ids = [];
+  assert.deepEqual(actions().map(item => item.category), ["ready"]);
+  epic.backend_status = "parked";
+  assert.deepEqual(actions(), []);
 });

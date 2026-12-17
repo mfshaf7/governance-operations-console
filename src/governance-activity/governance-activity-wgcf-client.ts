@@ -14,6 +14,7 @@ import {
   GovernanceActivityValidationError,
   integer,
   invalid,
+  parsePositions, validPosition,
   nullableText,
   oneOf,
   record,
@@ -21,8 +22,6 @@ import {
   timestamp,
 } from "./governance-activity-validation.ts";
 
-const pageLimit = 5;
-const pageSize = 100;
 const requestTimeoutMs = 8_000;
 
 export type WgcfGovernanceActivityProjection = Readonly<{
@@ -32,6 +31,7 @@ export type WgcfGovernanceActivityProjection = Readonly<{
   status: "current" | "partial";
   truncated: boolean;
   nextCursor: string | null;
+  positions: readonly string[];
 }>;
 
 export function governanceActivityWgcfConfigured(
@@ -44,78 +44,33 @@ export async function listWgcfGovernanceActivity({
   env = process.env,
   fetchImpl = fetch,
   now = new Date(),
-  cursor: initialCursor = null,
-  maxPages = pageLimit,
+  literal, cursor, limit = 100, start, end, window = false, focused = false, summary = false, signal,
 }: {
   env?: NodeJS.ProcessEnv;
   fetchImpl?: typeof fetch;
   now?: Date;
+  literal?: string;
   cursor?: string | null;
-  maxPages?: number;
+  start?: string; end?: string; window?: boolean; focused?: boolean; summary?: boolean; limit?: number; signal?: AbortSignal;
 } = {}): Promise<WgcfGovernanceActivityProjection> {
   const config = resolveConsoleWgcfConnection(env);
-  const events = new Map<string, ConsoleActivityEvent>();
-  const sources = new Map<string, GovernanceActivitySource>();
-  const observedAt = now.toISOString();
-  let cursor: string | null = initialCursor;
-  let status: "current" | "partial" = "current";
-
-  for (let pageIndex = 0; pageIndex < Math.min(pageLimit, maxPages); pageIndex += 1) {
-    const query = new URLSearchParams({ limit: String(pageSize) });
-    if (cursor) query.set("cursor", cursor);
-    const payload = await wgcfRequest(
-      config,
-      `/v1/governance-history?${query.toString()}`,
-      fetchImpl,
-    );
-    const page = parseWgcfPage(payload, observedAt);
-    if (page.status === "partial") status = "partial";
-
-    for (const event of page.events) {
-      const existing = events.get(event.eventId);
-      if (existing && JSON.stringify(existing) !== JSON.stringify(event)) {
-        invalid(`WGCF history event ${event.eventId} has conflicting projections.`);
-      }
-      events.set(event.eventId, event);
-    }
-    for (const source of page.sources) {
-      const existing = sources.get(source.sourceId);
-      if (
-        existing &&
-        (existing.authority !== source.authority ||
-          existing.state !== source.state ||
-          existing.errorCode !== source.errorCode)
-      ) {
-        invalid(`WGCF history source ${source.sourceId} changed within one read.`);
-      }
-      sources.set(source.sourceId, {
-        ...source,
-        eventCount: Math.max(existing?.eventCount ?? 0, source.eventCount),
-        truncated: Boolean(existing?.truncated || source.truncated),
-      });
-    }
-
-    cursor = page.nextCursor;
-    if (!cursor) {
-      return {
-        events: sortEvents([...events.values()]),
-        observedAt,
-        sources: sortSources([...sources.values()]),
-        status,
-        truncated: [...sources.values()].some((source) => source.truncated),
-        nextCursor: null,
-      };
-    }
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (window) query.set("window", "true");
+  if (cursor) query.set("cursor", cursor);
+  if (start) query.set("start", start);
+  if (end) query.set("end", end);
+  if (summary) query.set("summary", "true");
+  if (focused) query.set("focused", "true");
+  const payload = await wgcfRequest(config, `/v1/governance-history?${query}`, fetchImpl, signal, literal);
+  const page = parseWgcfPage(payload, now.toISOString());
+  if (page.events.length > limit || (window && (!page.positions ||
+      page.positions.length !== page.events.length || new Set(page.positions).size !== page.events.length))) {
+    invalid("Invalid activity window.");
   }
-
-  return {
-    events: sortEvents([...events.values()]),
-    observedAt,
-    sources: sortSources([...sources.values()]),
-    status: "partial",
-    truncated: true,
-    nextCursor: cursor,
-  };
+  if (page.nextCursor && (page.nextCursor === cursor || !validPosition(page.nextCursor))) {
+    invalid("Activity position did not advance.");
+  }
+  return { ...page, positions: page.positions ?? [], truncated: page.sources.some(row => row.truncated) };
 }
 
 function parseWgcfPage(value: unknown, observedAt: string) {
@@ -130,12 +85,13 @@ function parseWgcfPage(value: unknown, observedAt: string) {
   ]);
   if (page.schema_version !== 1) invalid("WGCF returned an unsupported history contract.");
   parseAuthorityBoundary(page.authority_boundary);
-  record(page.filters, "WGCF governance history filters", ["category", "outcome", "subject"]);
+  record(page.filters, "WGCF governance history filters", ["category", "outcome", "subject", "start", "end", "focused", "summary"]);
   const pagination = record(page.page, "WGCF governance history pagination", [
     "limit",
     "returned",
     "has_more",
     "next_cursor",
+    "positions",
   ]);
   integer(pagination.limit, "WGCF governance history page limit");
   integer(pagination.returned, "WGCF governance history returned count");
@@ -149,7 +105,9 @@ function parseWgcfPage(value: unknown, observedAt: string) {
     invalid("WGCF governance history returned count is inconsistent.");
   }
   return {
+    positions: parsePositions(pagination.positions),
     events,
+    observedAt,
     nextCursor,
     sources: array(page.sources, "WGCF governance history sources").map((source) =>
       parseWgcfSource(source, observedAt),
@@ -300,6 +258,8 @@ async function wgcfRequest(
   config: ReturnType<typeof resolveConsoleWgcfConnection>,
   path: string,
   fetchImpl: typeof fetch,
+  signal?: AbortSignal,
+  literal?: string,
 ) {
   let response: Response;
   try {
@@ -307,11 +267,12 @@ async function wgcfRequest(
       cache: "no-store",
       headers: {
         Accept: "application/json",
+        ...(literal ? { "x-activity-contains": literal } : {}),
         "x-wgcf-caller-id": config.callerId,
         "x-wgcf-caller-secret": config.callerSecret,
       },
       method: "GET",
-      signal: AbortSignal.timeout(requestTimeoutMs),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)]) : AbortSignal.timeout(requestTimeoutMs),
     });
   } catch (error) {
     throw new GovernanceActivityValidationError(
@@ -352,7 +313,7 @@ function consoleOutcome(value: string, freshness: string): ConsoleActivityOutcom
   if (/failed|error|invalid/.test(normalized)) return "failed";
   if (/waiting|pending|queued/.test(normalized)) return "waiting";
   if (/started|running|in-progress/.test(normalized)) return "started";
-  if (/succeeded|approved|ready|passed|complete|completed/.test(normalized)) return "succeeded";
+  if (/succeeded|success|approved|ready|passed|complete|completed/.test(normalized)) return "succeeded";
   return "informational";
 }
 
@@ -375,12 +336,12 @@ function slug(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
-function sortEvents(events: ConsoleActivityEvent[]) {
-  return events.sort((left, right) =>
-    right.occurredAt.localeCompare(left.occurredAt) || left.eventId.localeCompare(right.eventId),
-  );
-}
-
-function sortSources(sources: GovernanceActivitySource[]) {
-  return sources.sort((left, right) => left.sourceId.localeCompare(right.sourceId));
+export async function wgcfActivityDetail(id: string, env: NodeJS.ProcessEnv, fetchImpl: typeof fetch, signal?: AbortSignal) {
+  const payload = await wgcfRequest(resolveConsoleWgcfConnection(env),
+    "/v1/governance-history/" + encodeURIComponent(id), fetchImpl, signal);
+  const detail = record(payload, "WGCF history detail",
+    ["schema_version", "projection_state", "authority_boundary", "source", "record"]);
+  if (detail.schema_version !== 1 || detail.projection_state !== "complete") invalid("Incomplete governance detail.");
+  parseAuthorityBoundary(detail.authority_boundary);
+  return parseWgcfRecord(detail.record);
 }

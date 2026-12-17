@@ -1,4 +1,4 @@
-import type { TerasMetadataItem, TerasTone } from "@/teras";
+import type { TerasDialogMetadataFact, TerasTone } from "@/teras";
 import type {
   OperationSourceCustodyClass,
   OperationSourceCustodyGateState,
@@ -48,7 +48,7 @@ export function intakeActionTitle(source: DeliveryIntakeSource) {
 
 export function intakeSelectedSourceFacts(
   source: DeliveryIntakeSource | null,
-): TerasMetadataItem[] {
+): TerasDialogMetadataFact[] {
   if (!source) {
     return [];
   }
@@ -226,7 +226,7 @@ export function intakeReviewRequestButtonLabel({
 }
 
 export function formatIntakeTimestamp(value: string | null) {
-  if (!value) {
+  if (!value || !Number.isFinite(Date.parse(value))) {
     return "Not recorded";
   }
 
@@ -243,34 +243,34 @@ export function formatIntakeTimestamp(value: string | null) {
 
 export function intakeSourceHandoffMetadata(
   source: DeliveryIntakeSource,
-): TerasMetadataItem[] {
+): TerasDialogMetadataFact[] {
   return [
-    { label: "Source Ref", value: source.source_ref },
+    { label: "Source record", value: source.source_ref },
     { label: "Source workspace", value: source.owner },
     {
-      label: "Delivery Ref",
-      value: source.delivery_package_id ?? "Will be created on consume",
+      label: "Delivery item",
+      value: source.delivery_package_id ?? "Created on acceptance",
     },
     {
-      label: "Session Ref",
+      label: "Design session",
       value:
-        source.work_design_session_ref ?? "Will be allocated after consume",
+        source.work_design_session_ref ?? "Assigned after acceptance",
     },
   ];
 }
 
 export function intakeConsumedHandoffMetadata(
   source: DeliveryIntakeSource,
-): TerasMetadataItem[] {
+): TerasDialogMetadataFact[] {
   return [
-    { label: "Source Ref", value: source.source_ref },
+    { label: "Source record", value: source.source_ref },
     { label: "Source workspace", value: source.owner },
     {
-      label: "Delivery Ref",
+      label: "Delivery item",
       value: source.delivery_package_id ?? "Not recorded",
     },
     {
-      label: "Session Ref",
+      label: "Design session",
       value: source.work_design_session_ref ?? "Not recorded",
     },
   ];
@@ -278,7 +278,7 @@ export function intakeConsumedHandoffMetadata(
 
 export function intakeSourceCustodyMetadata(
   source: DeliveryIntakeSource,
-): TerasMetadataItem[] {
+): TerasDialogMetadataFact[] {
   return [
     {
       label: "Class",
@@ -288,11 +288,11 @@ export function intakeSourceCustodyMetadata(
     },
     { label: "Source workspace", value: source.source_custody.owner },
     {
-      label: "Repo / Ref",
+      label: "Repository",
       value: source.source_custody.repo_ref ?? "Not required",
     },
     {
-      label: "Gate",
+      label: "Repository check",
       value: intakeSourceCustodyGateLabel(
         source.source_custody.repository_gate_state,
       ),
@@ -310,7 +310,7 @@ export function intakeSourceCustodyDescription(source: DeliveryIntakeSource) {
 
 export function intakeEvidenceMetadata(
   source: DeliveryIntakeSource,
-): TerasMetadataItem[] {
+): TerasDialogMetadataFact[] {
   return source.evidence_refs.map((evidenceRef, index) => ({
     label: `Evidence ${index + 1}`,
     value: evidenceRef,
@@ -319,39 +319,39 @@ export function intakeEvidenceMetadata(
 
 export function intakeReviewRequestReceiptMetadata(
   source: DeliveryIntakeSource,
-): TerasMetadataItem[] {
+): TerasDialogMetadataFact[] {
   return [
     { label: "Workflow route", value: source.owner },
-    { label: "Source Ref", value: source.source_ref },
+    { label: "Source record", value: source.source_ref },
     { label: "Request Type", value: "Consume retry" },
     {
       label: "Status",
-      value: "Prototype-local request staged",
+      value: "Staged in this preview",
     },
   ];
 }
 
 export function intakeConsumeReceiptMetadata(
   source: DeliveryIntakeSource,
-): TerasMetadataItem[] {
+): TerasDialogMetadataFact[] {
   return [
     {
-      label: "Consumed At",
+      label: "Recorded",
       value: formatIntakeTimestamp(source.consumed_at),
     },
     {
-      label: "Consumed By",
-      value: source.consumed_by ?? "OOS consume workflow",
+      label: "Recorded by",
+      value: source.consumed_by ?? "Not recorded",
     },
     {
-      label: "Record System",
-      value: "OOS / OpenProject adapter",
+      label: "Environment",
+      value: "Preview only",
     },
-    { label: "Receipt State", value: "Read-only in Intake" },
+    { label: "Receipt status", value: "Read-only in Intake" },
   ];
 }
 
-function intakeSourceCustodyClassLabel(
+export function intakeSourceCustodyClassLabel(
   classification: OperationSourceCustodyClass,
 ) {
   switch (classification) {
@@ -397,4 +397,22 @@ export function intakeEvidenceIssuesForView(
     (model.history_scope !== "current" || refs.has(issue.target_ref)) &&
     (!query || `${issue.target_ref} ${issue.detail}`.toLowerCase().includes(query)),
   );
+}
+
+export function intakeLocalReferences(source: DeliveryIntakeSource): TerasDialogMetadataFact[] {
+  return [
+    { label: "Source record", value: source.source_ref },
+    { label: "Accepted source", value: source.accepted_source_id },
+    ...(source.delivery_package_id ? [{ label: "Delivery reference", value: source.delivery_package_id }] : []),
+    ...[...new Set(source.evidence_refs)].map((value, index) => ({ label: "Evidence " + (index+1), value })),
+    ...(source.work_design_session_ref ? [{ label: "Design session", value: source.work_design_session_ref }] : []),
+    ...(source.consumed_at ? [{ label: "Transferred at", value: formatIntakeTimestamp(source.consumed_at) }] : []),
+  ];
+}
+
+export function intakeIssueFacts(model: DeliveryReadModel, issues: ReturnType<typeof intakeEvidenceIssuesForView>): TerasDialogMetadataFact[] {
+  return issues.map(issue => ({
+    label: model.packages.find(item => item.source_ref === issue.target_ref)?.display_name ?? "Delivery item #" + issue.target_ref.split("/").at(-1),
+    value: issue.target_ref, detail: issue.detail,
+  }));
 }

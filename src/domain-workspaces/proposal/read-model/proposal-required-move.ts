@@ -1,3 +1,4 @@
+import { proposalWorkflowClosed } from "../domain/proposal-types.ts";
 import type { ProposalWorkspaceScenario } from "./proposal-workspace-read-model.ts";
 
 export type ProposalRequiredMove = Readonly<{
@@ -72,6 +73,16 @@ export function proposalRequiredMove(
         tone: "warn",
       };
     case "waiting-on-repository":
+      if (proposal.repoGate.confirmationPending) {
+        return {
+          buttonLabel: "Open Handoff",
+          description: "Open Handoff and follow the existing request to finish confirmation in Repositories.",
+          statusTitle: "Repository confirmation pending",
+          target: "handoff",
+          title: "Confirm the repository",
+          tone: "warn",
+        };
+      }
       return {
         buttonLabel: "Open Handoff",
         description:
@@ -82,6 +93,16 @@ export function proposalRequiredMove(
         tone: "warn",
       };
     case "waiting-on-source":
+      if (proposalWorkflowClosed(proposal)) {
+        return {
+          buttonLabel: "Open History",
+          description: "The handoff is recorded. You can review its history while the Delivery status is unavailable.",
+          statusTitle: "Delivery status unavailable",
+          target: "history",
+          title: "Review Proposal History",
+          tone: "warn",
+        };
+      }
       return {
         buttonLabel: "Review Source Gap",
         description:

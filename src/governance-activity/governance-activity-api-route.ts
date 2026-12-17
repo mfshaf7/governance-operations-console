@@ -1,3 +1,5 @@
+import { readActivityDetail } from "./governance-activity-detail.ts";
+import { activitySelection } from "./governance-activity-query.ts";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 
@@ -8,26 +10,15 @@ const noStoreHeaders = { "Cache-Control": "no-store" };
 
 export async function listGovernanceActivityRoute(request: Request) {
   try {
-    let continuation: {owner: "oos" | "wgcf"; cursor: string} | undefined;
-    if (request) {
-      const query = new URL(request.url).searchParams;
-      if ([...query.keys()].some(key => key !== "owner" && key !== "cursor") || query.getAll("owner").length > 1 || query.getAll("cursor").length > 1) {
-        throw new GovernanceActivityValidationError("Unsupported history query.", "governance_activity_query_invalid", 400);
-      }
-      const owner = query.get("owner"), cursor = query.get("cursor");
-      if (owner !== null || cursor !== null) {
-        if ((owner !== "oos" && owner !== "wgcf") || !cursor || cursor.length > 4096 || !/^[A-Za-z0-9_-]+={0,2}$/.test(cursor)) {
-          throw new GovernanceActivityValidationError("Invalid owner history continuation.", "governance_activity_query_invalid", 400);
-        }
-        continuation = { owner, cursor };
-      }
+    const params = new URL(request.url).searchParams;
+    if (params.get("view") === "detail") {
+      return NextResponse.json(await readActivityDetail(params, { signal: request.signal }), { headers: noStoreHeaders });
     }
-    const snapshot = await composeGovernanceActivity({ continuation });
-    if (continuation || snapshot.mode !== "live" || snapshot.status === "offline") {
+    const selection = activitySelection(params);
+    const snapshot = await composeGovernanceActivity({ selection, signal: request.signal });
+    if (selection.history || snapshot.mode !== "live" || snapshot.status === "offline") {
       return NextResponse.json(snapshot, { headers: noStoreHeaders });
     }
-    // Re-read both owners every time. Only omit unchanged event bytes, never
-    // current coverage, observation times or the cursor for the next window.
     const digest = createHash("sha256").update(JSON.stringify(snapshot.events)).digest("hex");
     const unchanged = request?.headers?.get("X-Activity-Events") === digest;
     return NextResponse.json(unchanged ? { ...snapshot, events: null } : snapshot, {

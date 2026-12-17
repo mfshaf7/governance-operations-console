@@ -3,7 +3,12 @@ import type { RepositoryCustodyWorkflowResult } from "./repository-custody-live-
 
 export class RepositoryCustodyReadError extends Error {
   readonly retryable: boolean;
-  constructor(message: string, retryable: boolean) { super(message); this.retryable = retryable; }
+  readonly status?: number;
+  constructor(message: string, retryable: boolean, status?: number) {
+    super(message);
+    this.retryable = retryable;
+    this.status = status;
+  }
 }
 export type RepositoryCustodySelection = Readonly<{
   view?: "register" | "requests"; providerRepositoryId?: string; proposalId?: string;
@@ -32,7 +37,7 @@ export async function readRepositoryCustodyRegister(fetchImpl: typeof fetch = fe
   if (!response.ok) {
     const failure = value && typeof value === "object" ? value as {code?: string; retryable?: boolean} : null;
     throw new RepositoryCustodyReadError("Repository records are unavailable or invalid.",
-      failure?.retryable === true || (!failure?.code && [408,429,502,503,504].includes(response.status)));
+      failure?.retryable === true || (!failure?.code && [408,429,502,503,504].includes(response.status)), response.status);
   }
   if (!value || typeof value !== "object" || !("mode" in value) || value.mode !== "live" ||
       !("status" in value) || value.status !== "current" || !("schema_version" in value) || value.schema_version !== 1 ||

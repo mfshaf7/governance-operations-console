@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { readRepositoryCustodyRegister } from "./repository-custody-live-readback.ts";
 import { useRepositoryCustodyPages } from "./use-repository-custody-pages.ts";
 
@@ -47,7 +47,7 @@ export function useRepositoryCustodyLiveRuntime() {
     successful.sort((a,b) => (a.receipt?.completed_at ?? a.request.requested_at).localeCompare(b.receipt?.completed_at ?? b.request.requested_at) || a.request.request_id.localeCompare(b.request.request_id));
     return [...new Map(successful.map(result => [result.provider_readback!.repository_identity.provider_repository_id, result])).values()];
   }, [catalog.records, commandResults]);
-  const [resultsByRepositoryId, setResultsByRepositoryId] = useState<
+  const [commandLinks, setResultsByRepositoryId] = useState<
     Readonly<Record<string, RepositoryCustodyWorkflowResult>>
   >({});
   const [errorsByRepositoryId, setErrorsByRepositoryId] = useState<
@@ -58,21 +58,22 @@ export function useRepositoryCustodyLiveRuntime() {
   );
   const [provisioningErrorsByRequestId, setProvisioningErrorsByRequestId] =
     useState<Readonly<Record<string, RepositoryCustodyClientError>>>({});
-  const [provisioningResultsByRequestId, setProvisioningResultsByRequestId] =
+  const [commandProvisions, setProvisioningResultsByRequestId] =
     useState<Readonly<Record<string, RepositoryCustodyWorkflowResult>>>({});
   const [pendingProvisioningRequestId, setPendingProvisioningRequestId] =
     useState<string | null>(null);
 
-  useEffect(() => {
+  // Page results belong to the current read only. Never copy them into the
+  // command result cache where they could outlive a refresh or scope change.
+  const {provisioningResultsByRequestId, resultsByRepositoryId} = useMemo(() => {
     const records = [...registerResults, ...history.records].sort((a,b) => a.request.requested_at.localeCompare(b.request.requested_at) || a.request.request_id.localeCompare(b.request.request_id));
     const provisions: Record<string, RepositoryCustodyWorkflowResult> = {}, links: Record<string, RepositoryCustodyWorkflowResult> = {};
     for (const record of records) {
       if (record.request.action === "provision-new") provisions[record.request.request_id] = record;
       else if (record.provider_readback) links[`repo-provider-${record.provider_readback.repository_identity.provider_repository_id}`] = record;
     }
-    setProvisioningResultsByRequestId(current => ({...current, ...provisions}));
-    setResultsByRepositoryId(current => ({...current, ...links}));
-  }, [registerResults, history.records]);
+    return {provisioningResultsByRequestId: {...commandProvisions, ...provisions}, resultsByRepositoryId: {...commandLinks, ...links}};
+  }, [registerResults, history.records, commandProvisions, commandLinks]);
   const findByProvider = useCallback(async (providerRepositoryId: string) => {
     const page = await readRepositoryCustodyRegister(fetch, {view: "register", providerRepositoryId});
     for (const result of page.records) rememberResult(result);

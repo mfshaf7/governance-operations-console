@@ -7,6 +7,7 @@ import type { DeliveryRefinementModalStep } from "../model/refinement-model.ts";
 type RefinementSessionFooterProps = {
   applyInFlight: boolean;
   readOnly?: boolean;
+  returnLabel?: string;
   activeStep: DeliveryRefinementModalStep;
   blocked: boolean;
   canApply: boolean;
@@ -21,6 +22,7 @@ type RefinementSessionFooterProps = {
 export function RefinementSessionFooter({
   applyInFlight,
   readOnly = false,
+  returnLabel = "Back to Register",
   activeStep,
   blocked,
   canApply,
@@ -48,7 +50,7 @@ export function RefinementSessionFooter({
         }
         emphasis="secondary"
       >
-        {activeStep === "hub" ? "Back to Register" : "Back to Hub"}
+        {activeStep === "hub" ? returnLabel : "Back to Hub"}
       </TerasActionButton>
       {activeStep === "hub" ? null : activeStep === "metadata_draft" ? (
         <TerasActionButton
@@ -79,7 +81,7 @@ export function RefinementSessionFooter({
         <>
           <TerasActionButton data-refinement-action="return-to-register"
             emphasis={onPlanWork ? "secondary" : "primary"} onClick={onRequestClose}>
-            Back to Register
+            {returnLabel}
           </TerasActionButton>
           {onPlanWork && <TerasActionButton onClick={onPlanWork}>Plan PI work</TerasActionButton>}
         </>

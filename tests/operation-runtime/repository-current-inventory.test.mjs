@@ -167,3 +167,33 @@ test("Failed or expired repository reads settle even before registration lookups
     assert.equal(pulse.posture.id, "unavailable");
   }
 });
+
+test("repository account scope precedes registration while search and counts still use verified fields", async () => {
+  const { repositoryUiFixture } = await import("../support/repository-ui-fixture.mjs");
+  const { readRepositoryRegister } = await import("../../src/domain-workspaces/repository/server/repository-register-query.ts");
+  const { result, continuity } = await repositoryUiFixture();
+  const account = result.provider_readback.canonical_owner.toUpperCase();
+  const calls = [];
+  let denied = false;
+  const read = selection => readRepositoryRegister(new URLSearchParams(selection), undefined, {
+    readInventory: async () => continuity,
+    readCustody: async () => ({ records: [result], next_cursor: null }),
+    readRegistrations: async names => {
+      calls.push(names);
+      if (denied) throw new Error("Access denied");
+      return { schema_version: 1, mode: "not-configured", projected_at: new Date().toISOString() };
+    },
+  });
+  assert.deepEqual((await read({ account: "elsewhere" })).records, []);
+  assert.equal(calls.length, 0);
+  const { records } = await read({ account });
+  assert.equal(records.length, 1);
+  assert.deepEqual(calls, [[result.request.requested_custody.workspace_owner_ref.slice(5)]]);
+  const { counts } = await read({ account, q: records[0].admissionState, view: "summary" });
+  assert.equal(counts[records[0].admissionState], 1);
+  const empty = await read({ account, q: "no-such-record", view: "summary" });
+  assert.ok(Object.values(empty.counts).every(value => value === 0));
+  assert.equal(calls.length, 3);
+  denied = true;
+  await assert.rejects(read({ account, view: "summary" }), /Access denied/);
+});

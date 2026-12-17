@@ -1,3 +1,4 @@
+import { repositoryCoordinatesFromUrl } from "../../../../../operation-contracts/repository-provider-reference.ts";
 import { proposalWorkflowTextValid } from "../../../../work-model/proposal-text-limits.ts";
 import type { ConfirmedProposalHandoff, ProposalTargetApplicationResult } from "../../../../live-runtime/proposal-live-types.ts";
 
@@ -96,6 +97,14 @@ function repositoryHandoffBlockDescription(route: ProposalRouteSelectionDraft, f
 
   const name = handoffRepositoryName(route.repoRef) ??
     (fulfilment?.status === "confirmation-pending" ? fulfilment.repositoryName : null);
+  if (name?.startsWith("https://")) {
+    try {
+      const { owner, name: repo } = repositoryCoordinatesFromUrl(name);
+      return `Confirm ${owner}/${repo} in Repositories to continue.`;
+    } catch {
+      return "Open the existing request in Repositories to check the source before confirmation.";
+    }
+  }
   if (name) return `Confirm ${name} in Repositories to continue.`;
 
   switch (fulfilment?.status) {

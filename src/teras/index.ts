@@ -30,7 +30,7 @@ export {
   TerasDialog,
   TerasDraftCloseGuardDialog,
 } from "./teras-dialog";
-export { TerasEmptyState } from "./teras-empty-state";
+export { TerasEmptyState, TerasReadFailure } from "./teras-empty-state";
 export { TerasLoadingIndicator, TerasLoadingState } from "./teras-loading-state";
 export { TerasFieldGrid, TerasFieldStack } from "./teras-field-layout";
 export type {
@@ -75,7 +75,7 @@ export { TerasMetadataList } from "./teras-metadata";
 export type { TerasMetadataItem } from "./teras-metadata";
 export { TerasDialogMetadata } from "./teras-dialog-metadata";
 export type { TerasDialogMetadataFact } from "./teras-dialog-metadata";
-export { TerasTechnicalDetails } from "./teras-technical-details";
+export { TerasTechnicalDetails, TerasFactTable } from "./teras-technical-details";
 export type { TerasTechnicalDetailItem } from "./teras-technical-details";
 export { TerasModalShell } from "./teras-modal-shell";
 export { TerasNoteField } from "./teras-note-field";
@@ -193,7 +193,8 @@ export type {
   TerasTextFieldDensity,
   TerasTextFieldProps,
 } from "./teras-text-field";
-export { TerasTimeline, TerasTimelineItem } from "./teras-timeline";
+export { useTimelineContinuation } from "./use-timeline-continuation";
+export { TerasTimeline, TerasTimelineItem, formatTimelineTimestamp } from "./teras-timeline";
 export type {
   TerasTimelineItemProps,
   TerasTimelineProps,
@@ -226,7 +227,7 @@ export { TerasFilePicker } from "./teras-file-picker.tsx";
 
 export { TerasModalFoundation } from "./teras-modal-foundation.tsx";
 
-export { TerasRegisterPagination } from "./teras-register-pagination";
+export { TerasRegisterPagination, registerReadRecovery } from "./teras-register-pagination";
 export { useRegisterPage } from "./use-register-page";
 
 export { TerasDocument } from "./teras-document.tsx";

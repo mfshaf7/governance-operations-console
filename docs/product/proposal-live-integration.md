@@ -86,32 +86,52 @@ A no-repository decision does not project a fabricated repository-request refere
 ### Source and target commands
 
 1. The register reads `GET /v1/proposals/register`: at most 25 matching summaries
-   per response, scanning at most four native 25-record collection pages. Search
+   per response, scanning at most four native 25-record collection pages.
+   The Console combines these bounded responses for the chosen page size
+   (25, 50 or 100). Search
    and status/source filters apply across the source backlog through continuation.
    A bounded scan can return an empty page with more results available. Use
-   **Next** to continue with the same search.
+   **Next** to continue with the same search. Source selection precedes
+   linked Delivery and repository confirmation reads. Search still includes
+   derived states and full source text. Missing source page metadata is a
+   read failure and cannot establish an empty backlog.
 2. **Previous** and **Next** replace the visible register page.
    Pagination stays in a separate fixed register footer, outside the scrolling
    table, with the current page and shown row range. Row numbers continue from
    the actual number of results on earlier pages, including sparse searches;
    changing search/filters or refreshing the first page resets that sequence.
-   Overview counts describe that page; the separate backlog count is the source total,
-   not a filtered-match total. Continuation is bound to the exact normalized
+   Overview counts cover the current search and source across the backlog.
+   A count window covers up to 100 source records. The list is usable while
+   the remaining totals load. If a count cannot be verified it stays unavailable.
+   The Total card excludes Retired. The separate backlog count describes the
+   full Proposal inventory. Continuation is bound to the exact normalized
    search/filter selection. Changed source totals or continuation anchors require
    **Refresh first page** rather than silently combining an inconsistent list.
-3. Only the selected Proposal opens its exact source snapshot and first history
-   page. Register summaries explicitly carry `summaryOnly: true`; their empty
+3. Inspect, Proposal Hub and exact navigation open the selected source
+   snapshot and first history page. Search checks the complete source before
+   the register returns short text excerpts. **Confirm repo** means the
+   repository is already linked. Open **Handoff** and follow **Open repository request**
+   to finish confirmation in Repositories. This item stays in **Waiting**.
+   Register summaries explicitly carry `summaryOnly: true`. Their empty
    history is an unloaded placeholder, not proof that no events exist. A summary
    cannot authorize a submission. Required moves can load an older selected record
    independently of the register page. Opening the Hub waits for verified details
    or offers **Retry details**. The current selection stays separate from page counts.
 
-4. Register and selected source refresh immediately on open and every 15 seconds
-   while visible. A page in flight suppresses the timer refresh; obsolete selection
-   responses cannot replace newer ones. Transient refresh failure retains the last
+4. Register and counts load independently. The visible register rechecks every
+   15 seconds while visible. Counts refresh every minute and after a recorded
+   change or register retry. Switching status filters keeps the same counts.
+   Disconnected preview uses its own local records for both paging and counts.
+   Opening exact details loads the original. A change to the open record's listed revision or repository
+   confirmation rechecks those details. A page in flight suppresses the timer
+   refresh. Obsolete selection responses cannot replace newer ones. Transient refresh failure retains the last
    verified rows as stale/read-only with their original observation time. Identity
-   denial clears retained data, including detail/history reads. No configured
+   denial clears retained data, including detail/history reads. **Retry details**
+   rechecks register access first when needed, then reads the exact record. No configured
    failure falls back to preview fixtures.
+   When linked Delivery status is unavailable, an affected Proposal shows
+   **Needs source** in the unfiltered register. Counts or a selection that
+   depend on that status report the failed read with recovery guidance.
 5. Capture first looks up the original Console source identity through the existing
    `/v1/ideas/lookup` route. An identical saved capture is reused. A failed precheck
    reports that nothing was sent. After an unconfirmed creation response, retain
@@ -154,7 +174,13 @@ These collection consumers follow the existing summary-page continuation instead
 of treating the first 25 rows as the whole backlog. They verify selector scope,
 total, cursor progression and unique Proposal identities. The primary Console
 uses the same reader for attention and AI context; its proposal count therefore
-describes the collected backlog, while the Proposal overview remains page-scoped.
+describes the collected backlog. In Proposals, the register shows a page of
+matches. Summary cards count across all pages for the selected search and
+source. The status filter only changes which rows appear. For example,
+a retired Delivery link is visible under **All states** or **Delivery retired**
+and excluded from **Total**. If Delivery cannot confirm a linked outcome,
+open History to inspect the existing handoff. An unverified outcome never
+reopens Triage. A recorded implementation remains complete.
 
 The overview reader reuses the existing 80-second owner-read deadline and 2 MiB
 projection budget. Interrupted or over-budget reads expose partial coverage,
@@ -226,8 +252,9 @@ repeat clicks/closing while in flight, and gives a readable result or error.
 The draft survives an unconfirmed response. Existing deterministic command IDs,
 source-version conflicts and approval/target gates remain authoritative.
 
-History follows `next_cursor` through **Load more history**, with retry on a
-failed page. It includes repository confirmations, implementation reconciliation
+Scroll to the end of the proposal timeline for the next page. Use **Retry**
+if the read fails. **Continue history** is available when the next page cannot
+be reached by scrolling. It includes repository confirmations, implementation reconciliation
 and target failures with original dates, actors and receipt references. New
 disposition events retain their accepted decision payload. Legacy events use
 their original summary; current notes or route never substitute for an older

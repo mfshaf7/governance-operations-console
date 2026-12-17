@@ -70,6 +70,9 @@ export function filterConsoleActivity(
     const searchable = [
       display.title,
       display.summary,
+      display.source,
+      display.category,
+      consoleActivityOutcomeLabels[event.outcome],
       event.action.id,
       event.action.label,
       event.actor.ref,

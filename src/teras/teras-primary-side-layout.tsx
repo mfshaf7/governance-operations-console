@@ -17,6 +17,7 @@ export function TerasPrimarySideLayout({
   sideFillProps,
   sideTop,
   sideTopProps,
+  reserveDockClearance = false,
   ...props
 }: HTMLAttributes<HTMLDivElement> &
   TerasDataAttributes & {
@@ -28,6 +29,7 @@ export function TerasPrimarySideLayout({
     sideFillProps?: TerasPrimarySideSlotProps;
     sideTop?: ReactNode;
     sideTopProps?: TerasPrimarySideSlotProps;
+    reserveDockClearance?: boolean;
   }) {
   const {
     className: primaryTopClassName,
@@ -47,6 +49,7 @@ export function TerasPrimarySideLayout({
       {...props}
       className={cx(styles.terasPrimarySideLayout, className)}
       data-teras-primary-side-layout="true"
+      data-reserve-dock-clearance={reserveDockClearance ? "true" : undefined}
     >
       <section className={styles.terasPrimarySidePrimary}>
         <div

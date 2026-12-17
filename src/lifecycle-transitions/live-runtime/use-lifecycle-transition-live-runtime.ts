@@ -15,40 +15,51 @@ const pollIntervalMs = 15_000;
 export function useLifecycleTransitionLiveRuntime() {
   const [snapshot, setSnapshot] =
     useState<LifecycleTransitionLiveSnapshot | null>(null);
-  const refreshSequence = useRef(0);
+  const last = useRef<{ version: string; snapshot: LifecycleTransitionLiveSnapshot } | null>(null);
+  const active = useRef<AbortController | null>(null);
 
   const refresh = useCallback(async () => {
-    const sequence = ++refreshSequence.current;
+    active.current?.abort();
+    const controller = new AbortController();
+    active.current = controller;
+    const prior = last.current;
     let next: LifecycleTransitionLiveSnapshot;
+    let version: string | null = null;
     try {
       const response = await fetch("/api/lifecycle-transitions", {
-        cache: "no-store",
+        cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(40_000)]),
+        headers: prior ? { "X-Transition-Version": prior.version } : {},
       });
-      const body: unknown = await response.json().catch(() => null);
-      next = response.ok
-        ? assertLifecycleTransitionLiveSnapshot(body)
-        : lifecycleTransitionOfflineSnapshot(body);
+      version = response.headers.get("X-Transition-Version");
+      if (response.status === 204 && prior && version === prior.version) {
+        next = { ...prior.snapshot, observedAt: new Date().toISOString() };
+      } else {
+        const body: unknown = await response.json().catch(() => null);
+        next = response.ok ? assertLifecycleTransitionLiveSnapshot(body) : lifecycleTransitionOfflineSnapshot(body);
+      }
     } catch (error) {
       next = lifecycleTransitionOfflineSnapshot(error);
     }
-    if (sequence === refreshSequence.current) setSnapshot(next);
+    if (controller === active.current) {
+      active.current = null;
+      last.current = version && next.mode === "live" && next.status === "current" ? { version, snapshot: next } : null;
+      setSnapshot(next);
+    }
     return next;
   }, []);
 
   useEffect(() => {
-    let active = true;
-    void refresh().catch((error) => {
-      if (active) setSnapshot(lifecycleTransitionOfflineSnapshot(error));
-    });
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        void refresh().catch(() => undefined);
-      }
-    }, pollIntervalMs);
+    function poll() {
+      if (!document.hidden && !active.current) void refresh();
+    }
+    poll();
+    document.addEventListener("visibilitychange", poll);
+    const timer = window.setInterval(poll, pollIntervalMs);
     return () => {
-      active = false;
-      refreshSequence.current += 1;
+      active.current?.abort();
+      active.current = null;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", poll);
     };
   }, [refresh]);
 

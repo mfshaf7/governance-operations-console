@@ -195,16 +195,35 @@ Use `density="compact"` when the register needs a lower-profile footer.
 The selector and buttons use compact sizing. Enabled Previous and Next use
 primary treatment to distinguish paging from row actions such as Inspect.
 Keep this an explicit variant for registers that use the compact composition.
-When the current rows remain readable after a page failure, use the pagination
-footer for recovery. Place Retry before the red error message on the left and
-keep page size and navigation on the right. Retry the failed page or search
-position after a temporary read failure. Offer a first-page refresh when the
-previous position is invalid. Use the same left-side treatment for an initial
-read failure, and clear any records the operator no longer has access to.
-Its stable preference key must match the reader's `useRegisterPageSize` key.
+Use `registerReadRecovery` to place the recovery action according to what
+the operator can still read. Keep the register frame and filters available.
+When no authorized rows remain after a failed read, center the status heading,
+one short explanation and the recovery action together in the register body.
+Use the normal heading color. Use the same red as the pagination error for
+the explanation, at the regular body text size and weight. Omit pagination and the footer. A confirmed
+empty result keeps the normal empty state. On access loss, clear affected rows,
+selected details and cached evidence, ignore late responses and offer **Check
+access again** when a new read is possible.
+
+When verified rows remain visible, keep them in place. Put Retry before the
+red reason on the left of the pagination footer and page controls on the right.
+Keep actions that require current data disabled. Retry the same failed search
+and page. Offer **Refresh first page** when the previous position is invalid.
+Preserve keyboard focus in the affected region when a recovery action disappears.
+
+For a failed read outside a register, center the explanation and its safe
+recovery action in the affected region using `TerasReadFailure`. Keep working
+regions available. When authorized data can be retained, show its freshness
+and a red explanation above the data, with retry on the right. On denied
+access discard affected data, including late responses. Offer **Check access
+again** when a new read is possible. Never retry a submitted command from a
+read error. Keep validation beside the field and check the original request
+when a submitted outcome is uncertain.
+
+The pagination preference key must match the reader's `useRegisterPageSize` key.
 The preference is browser-local presentation only. Size changes reset the first
 page while preserving filters and drafts. Pending actions disable the selector;
-an unavailable page permits choosing another size unless an operation guard blocks navigation. Register table
+a retained page allows size changes unless an operation guard blocks navigation. Register table
 scrolling resets vertically on page/size changes, preserving horizontal position. Existing table columns and summary meanings
 stay unchanged. `useRegisterPage` may page a verified complete local collection;
 operational collections retain native owner continuation. A search/filter change
@@ -256,14 +275,37 @@ Every `TerasDialog` caller declares `width`, `height`, and
 `bodyLayout="scroll"` keeps the modal body scrollable at desktop fill height;
 fill height must not silently replace the caller's scroll ownership.
 
-First-class dashboards, active workflow sessions, control surfaces, and
-workspaces use stable shell height. Their header and footer stay fixed while
+Active workflow sessions, control surfaces and workspaces use stable shell
+height. Their header and footer stay fixed while
 panels, lists, logs, and other bounded content regions own internal scrolling.
 A workflow hub is a bounded overview and launcher, so it uses content height;
 the active workflow opened from it uses stable fill height. Compact request,
 mutation, information, guard, and confirmation surfaces also use content
-height within the shared viewport cap. Empty states and short result sets do
-not select a smaller shell than populated states for the same operator job.
+height within the shared viewport cap. Keep the same sizing policy through
+loading, empty, populated and error states.
+
+### Dashboard height
+
+Choose the smallest comfortable shared width independently of height. Give
+each dashboard an explicit height and body layout for the work it supports.
+
+| Use case | Height | Body layout | Scroll behaviour |
+| --- | --- | --- | --- |
+| Tabs, editing, logs or frequently changing primary content | `fill` | `fill` | Keep a stable height and scroll within bounded regions. |
+| A short overview with bounded information | `content` | `scroll` | Fit the whole body and scroll it at the shared limit. |
+| A predictable primary column beside changing detail | `primary-zone` | `fill` | Fit the primary column. Scroll the other column independently. |
+
+For primary-zone height, place one `TerasDetailGrid variant="balanced"`
+directly inside `TerasModalShell`. Give it two named, keyboard-accessible
+`TerasContentRegion scroll` children. The first region sets the height.
+The second can grow without moving the shell or the first region. Both
+regions can scroll independently when the first reaches the modal or
+viewport limit. When columns stack, both return to natural height and the
+body scrolls. Viewport width reserves the full height and uses `fill`.
+
+Check short and long records, changed data while open, keyboard access to
+the last action, and return from an inspector. Keep the sizing choice stable
+throughout a task. Avoid row-count switches and per-dashboard measurements.
 
 ## Zone And Modal Rules
 
@@ -426,6 +468,9 @@ is deciding, what the result means, or what to do next. For a confirmed result,
 point to the updated record or the next action. The description should add
 information beyond the title and status.
 
+Give a full reference or inspection panel a short description that explains
+what the operator can verify or which limits apply to the evidence.
+
 Use rail treatment for selected workflow context, current required move, gate
 or readiness review, apply/record action review, selected-value inspectors,
 workflow progress, and panels that decide the next workflow move.
@@ -499,6 +544,11 @@ Panel action rows:
 - align primary actions to the right
 - use action-specific labels
 - show unavailable mutation actions with disabled and visibly muted treatment
+
+Group panel actions in one final row after all facts and optional details.
+Keep peer inspection actions equal in size and emphasis. A field or tray can
+keep an action beside the specific item it operates on. A panel action does
+not need a tray of its own.
 
 Guided-session footers carry session navigation plus the contextual
 continuation action. They do not replace in-content readiness/action panels.
@@ -708,11 +758,14 @@ value and detail in the left column and aligns the action at the far right.
 Rows without actions retain their existing layout. An inspection action uses
 an action-only label; the result remains a separate value or status pill.
 
-`TerasTechnicalDetails` uses a native disclosure with existing workspace
-metadata cards and a bounded scrolling body. It preserves keyboard-native
+`TerasTechnicalDetails` uses a native disclosure and a bounded scrolling
+body. Use `TerasFactTable` for compact two-column facts with the same dark
+treatment as `TerasDialogMetadata`. Keep each value, action, status color
+and work link with its label. Keep separately emphasized status cards, identity
+chips and form inputs in their original roles. It preserves keyboard-native
 expansion and exact reference wrapping. Current health, warnings and required
-actions remain outside the disclosure. Dialog summaries follow the metadata
-rules below. The dashboard's inline Focus Center, Governance Activity, Agent
+actions remain outside the disclosure. Apply the metadata visibility rules
+below to both panels and dialogs. The dashboard's inline Focus Center, Governance Activity, Agent
 Context and Capacity Monitor retain their established treatments.
 
 The same disclosure may include domain-owned technical editors or receipt JSON
@@ -859,7 +912,8 @@ rows to the browser.
 Use passive cards for metrics that have no matching register filter. Show a
 loading or unavailable state until a complete count is available. Check these
 behaviors during every register walkthrough, including grouped statuses,
-empty results, and pagination.
+empty results, and pagination. Verify data scope and the cost of each state
+with the [read walkthrough](register-read-model.md#walkthrough-checklist).
 
 Non-summary card collections use `TerasCardGrid`. Do not create surface-named
 card grid wrappers such as dashboard, proposal, repository, or prototype card
@@ -938,8 +992,15 @@ Compact metadata uses the shared dark table surface by default. Choose
 `surface="soft"` when the softer, translucent surface fits the surrounding
 panel.
 
-Show a short standalone technical fact with the other visible metadata. Use
-a disclosure when supporting details benefit from a separate expandable area.
+Show the facts that give a panel its purpose directly in the panel. In a
+reference panel these can include technical identifiers. Show a short
+standalone fact with the other visible metadata.
+
+Use a disclosure for secondary details only when their length or density
+would obscure the main content. Neither the number of fields nor technical
+wording alone justifies hiding them. Check the collapsed view still shows
+the information needed for the task. Check the expanded view keeps the
+panel action row last.
 
 Choose `presentation="cards"` for a small group of facts that each benefit
 from emphasis or carry supporting text or an adjacent action. Cards use the
@@ -1021,7 +1082,16 @@ Existing timeline items retain their presentation when no evidence is supplied.
 
 `TerasTimeline frame="contained"` uses the same boundary and inset spacing as
 the contained list pattern while retaining timeline semantics and scrolling.
-The default `none` frame preserves existing timeline consumers.
+Use the contained frame for selectable timelines. Keep a clear boundary on each
+row and distinguish the title from its quieter supporting text. A selected row
+retains its emphasis on hover and keyboard focus. When the timeline fills its
+panel, let the list scroll inside its frame without a second scrolling wrapper.
+For every selectable row, show the full date (DD/MM/YYYY) above the 24-hour
+time (HH:mm:ss). Use semibold monospaced digits and retain the source
+instant in the time element. Place the narrative in the flexible middle column.
+Align the status pill at the right edge in compact and wide panels alike.
+Use the same day-first date and clock in the associated event details.
+Passive timelines retain their existing presentation.
 
 ### Register primary-column containment
 

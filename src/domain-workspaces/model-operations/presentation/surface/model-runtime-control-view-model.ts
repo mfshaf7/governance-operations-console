@@ -9,9 +9,6 @@ export function modelRoutingMetadata(issue: string | null): TerasMetadataItem[] 
 export function modelRoutingConflictMetadata(): TerasMetadataItem[] {
   return [{ label: "Configuration changed", value: "Reload and review the current settings before saving.", tone: "warn" }];
 }
-export function modelOwnerErrorMetadata(error: string): TerasMetadataItem[] {
-  return [{ label: "Service response", value: error, tone: "warn" }];
-}
 export function modelOperationMetadata(operation: ModelRuntimeOperation): TerasMetadataItem[] {
   return [
     { label: "Request", value: operation.request_id }, { label: "Attempt", value: operation.attempt },
@@ -78,8 +75,9 @@ export function modelRouteRegisterContent(registry: ModelRegistry, scope: string
 
 export function modelOperationGuidance(operation:ModelRuntimeOperation):string {
   if(operation.state==="awaiting-account")return "Open account sign-in, enter the displayed device code and return here. The service will check the same operation.";
+  if (operation.state === "completed" && operation.request.action === "routing.save") return "The workflow model choices were saved. Review routing to see the settings in use now.";
   if(operation.state==="completed")return operation.request.action==="model.register" ? "The model registration was verified and recorded. Choose its workflows in Review routing." : operation.request.action==="backend.register" ? "The connection is registered. Select it in Models & connections to verify a model." : operation.request.action==="account.login.start" ? "Account sign-in is complete. Return to Models & connections to verify a model." : "The service confirmed this operation. Saved model settings and operation history are available for inspection.";
-  if(operation.state==="retryable")return "The service allows another attempt of this same request. Use Retry original intent to keep its identity.";
+  if(operation.state==="retryable")return "Retry the original request to keep the same reference and history.";
   if(operation.state==="unknown"||operation.state==="blocked")return "Check the original request and its service evidence before starting another operation.";
   if(operation.state==="rejected")return "The service rejected this request. Inspect its failure details before correcting and submitting a new request.";
   if(operation.state==="cancelled")return "This operation is cancelled. Its recorded history is retained.";
@@ -104,12 +102,24 @@ export function modelRestorationChanges(current: ModelConfiguration, target: Mod
     const labels = [route.primary, ...route.fallbacks].map(choice => choiceLabel(config, choice, backendLabels));
     return labels[0] + (labels.length > 1 ? " | Fallbacks: " + labels.slice(1).join(" → ") : "");
   };
+  function routeDifference(previous: ModelRoute | null | undefined, next: ModelRoute | null | undefined) {
+    if (previous && next) {
+      const before = [previous.primary,...previous.fallbacks];
+      const after = [next.primary,...next.fallbacks];
+      if (before.length === after.length && before.every((choice,i)=>choice.model_id === after[i].model_id)) {
+        const changes = after.flatMap((choice,i) => Object.is(choice.effort,before[i].effort) ? [] :
+          [(i ? "Fallback " + i : "Primary") + " · " + modelEffortLabel(before[i].effort) + " → " + modelEffortLabel(choice.effort)]);
+        return {value:changes.join(" · "),detail:"Only the reasoning setting changes."};
+      }
+    }
+    return {value:"Restore to " + describe(target,next),detail:"Current · " + describe(current,previous)};
+  }
   const tasks = new Set([...Object.keys(current.overrides), ...Object.keys(target.overrides)]);
   const entries = [
     { label: "System default", previous: current.default, next: target.default },
     ...[...tasks].map(task => ({ label: workflowTaskLabel(task), previous: current.overrides[task], next: target.overrides[task] })),
   ].filter(item => !sameSavedRoute(item.previous, item.next)).map(item => ({
-    label: item.label, value: describe(target, item.next), detail: "Current: " + describe(current, item.previous),
+    label: item.label, ...routeDifference(item.previous,item.next),
   }));
   for (const [kind, currentRows, targetRows] of [
     ["connection", current.backends, target.backends],
@@ -135,4 +145,37 @@ export function modelRestorationChanges(current: ModelConfiguration, target: Mod
     if (before !== after) entries.push({ label: "Permission · " + workflowTaskLabel(capability), value: after || "Standard profile", detail: "Current: " + (before || "Standard profile") });
   }
   return entries;
+}
+
+type OperationEvent = ModelRuntimeOperation["history"][number];
+const eventDescriptions = new Map<string, [string, string]>([
+  ["operator-intent-accepted", ["Request accepted", "The request was recorded and queued for processing."]],
+  ["owner-dispatch-started", ["Processing started", "The service started processing this request."]],
+  ["owner-readback-verified", ["Result verified", "The service checked the returned result against the original request."]],
+  ["owner-progress-stopped", ["Processing stopped", "The service stopped processing this attempt."]],
+  ["account-progress-unavailable", ["Sign-in status unavailable", "The service could not confirm the account status."]],
+  ["account-progress-verified", ["Sign-in status checked", "The service received an updated account status."]],
+  ["cancelled-before-owner-dispatch", ["Request cancelled", "The request was cancelled before processing began."]],
+  ["account-cancellation-requested", ["Sign-in cancellation requested", "A request to stop account sign-in was queued."]],
+  ["operator-recovery-requested", ["Recovery requested", "The original request was queued for another check or attempt."]],
+]);
+export const eventStates: Record<ModelRuntimeOperation["state"], string> = {
+  queued: "Queued", running: "In progress", "awaiting-account": "Awaiting sign-in", retryable: "Retry allowed",
+  unknown: "Unconfirmed", blocked: "Blocked", completed: "Completed", cancelled: "Cancelled", rejected: "Rejected",
+};
+export function describeEvent(event: OperationEvent) {
+  const [label, detail] = eventDescriptions.get(event.type) ?? ["Recorded event", event.type.replaceAll(/[-_]/g, " ")];
+  const status = Object.hasOwn(eventStates, event.state) ? eventStates[event.state as ModelRuntimeOperation["state"]] : event.state;
+  return { ...event, label, detail, status };
+}
+export function operationTone(state: string) {
+  return state === "completed" ? "ok" : ["unknown", "blocked", "retryable", "rejected"].includes(state) ? "warn" : "info";
+}
+
+export function modelEventMetadata(event: ReturnType<typeof describeEvent>, recorded: string): TerasMetadataItem[] {
+  return [
+    { label: "Event number", value: event.sequence },
+    { label: "Recorded", value: recorded },
+    { label: "Outcome", value: event.status },
+  ];
 }

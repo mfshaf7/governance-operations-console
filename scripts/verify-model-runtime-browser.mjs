@@ -65,7 +65,7 @@ try {
  async function back() { await page.getByRole("button", { name: "Back to Models & routing", exact: true }).click(); }
  async function registrations() { await page.getByRole("button", { name: "Manage registrations", exact: true }).click(); }
  async function routing() { await page.getByRole("button", { name: "Review routing", exact: true }).click(); }
- async function clear() { await page.getByRole("button", { name: "Clear selection", exact: true }).click(); await back(); }
+ async function clear() { await page.getByRole("button", { name: "Back to operations", exact: true }).click(); await back(); }
  async function register(backend) {
   await registrations();
   await choose("Admitted backend", backend + " · " + (backend === "cloud" ? "codex-app-server" : "ollama"));

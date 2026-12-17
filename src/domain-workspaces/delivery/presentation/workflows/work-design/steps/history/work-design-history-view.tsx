@@ -102,7 +102,7 @@ export function WorkDesignHistoryView({
             title={historyProjection.timelineTitle}
             description={historyProjection.timelineDescription}
           />
-          {liveHistory?<DeliveryOwnerHistoryContent projection={archive.projection} error={archive.error} loading={archive.loading} onPage={archive.setPage} sections={["work_design"]}/>:<TerasTimeline>
+          {liveHistory?<DeliveryOwnerHistoryContent recovery={archive} projection={archive.projection} error={archive.error} loading={archive.loading} onPage={archive.setPage} sections={["work_design"]}/>:<TerasTimeline>
             {historyTimelineRows.map((line) => (
               <TerasTimelineItem
                 detail={line.detail}

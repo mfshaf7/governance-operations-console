@@ -7,11 +7,12 @@ import {
   TerasActionRow,
   TerasDialog,
   TerasLoadingState,
-  TerasMetadataList,
+  TerasFactTable,
   TerasTechnicalDetails,
   TerasUtilityButton,
 } from "@/teras";
 import {
+  AiActivityAccessDenied,
   aiActivityDestination,
   fetchAiActivityPage,
   selectRecentAiActivity,
@@ -118,7 +119,7 @@ function ActivityDetailDialog({ detail, fromHistory, open, onClose, onOpenItem }
       width="compact"
     >
       <div className={styles.activityDetail}>
-        <TerasMetadataList wrap items={[
+        <TerasFactTable ariaLabel="AI activity" items={[
           { label: "Item", value: activitySubject(item) },
           { label: "Result", value: stateLabels[item.state], tone: stateTones[item.state] },
           { label: "Workspace", value: item.surface },
@@ -144,7 +145,7 @@ export function RecentAiActivityPanel({ onOpenItem, relatedWorkspaceOpen }: {
   onOpenItem?: (item: RecentAiActivity) => void;
   relatedWorkspaceOpen: boolean;
 }) {
-  const { snapshot, refresh } = useRecentAiActivity();
+  const { snapshot, refresh, denied, clearAccess } = useRecentAiActivity();
   const head = displayPage(snapshot);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [detail, setDetail] = useState<ActivityDetail | null>(null);
@@ -159,7 +160,20 @@ export function RecentAiActivityPanel({ onOpenItem, relatedWorkspaceOpen }: {
   const historyList = useRef<HTMLDivElement>(null);
   useEffect(() => () => active.current?.abort(), []);
 
-  const currentPage = historyPage ?? snapshot;
+  useEffect(() => {
+    if (!denied) return;
+    active.current?.abort();
+    active.current = null;
+    returnedFromRelated.current = false;
+    setHistoryPage(null);
+    setHistoryOpen(false);
+    setPageNumber(1);
+    setLoading(false);
+    setError(null);
+    setDetail(null);
+  }, [denied]);
+
+  const currentPage = denied ? snapshot : historyPage ?? snapshot;
   const current = displayPage(currentPage);
 
   function closeDetail() {
@@ -218,8 +232,10 @@ export function RecentAiActivityPanel({ onOpenItem, relatedWorkspaceOpen }: {
         setHistoryPage(next);
         setPageNumber(value => value + 1);
       }
-    } catch {
-      if (!controller.signal.aborted) setError("Earlier activity is unavailable. This page is retained; try again.");
+    } catch (failure) {
+      if (controller.signal.aborted) return;
+      if (failure instanceof AiActivityAccessDenied) return clearAccess();
+      setError("Earlier activity is unavailable. This page is retained; try again.");
     } finally {
       if (active.current === controller) {
         active.current = null;
@@ -233,9 +249,10 @@ export function RecentAiActivityPanel({ onOpenItem, relatedWorkspaceOpen }: {
       <section aria-label="Recent AI activity" className={styles.roster}>
         <div className={styles.rosterHeader}>
           <p>Recent AI activity</p>
+          {denied ? <button className={styles.historyButton} onClick={() => void refresh()} type="button">Check access again</button> :
           <button aria-haspopup="dialog" className={styles.historyButton} onClick={() => setHistoryOpen(true)} ref={historyTrigger} type="button">
             See full history
-          </button>
+          </button>}
         </div>
         {snapshot.status === "loading" && !head.items.length ? (
           <TerasLoadingState inline label="Loading AI activity…" />
@@ -251,7 +268,7 @@ export function RecentAiActivityPanel({ onOpenItem, relatedWorkspaceOpen }: {
               onOpen={() => setDetail({ item, examples: head.examples, observedAt: snapshot.observedAt })}
             />
           ))}
-          {!head.items.length && snapshot.status !== "loading" ? (
+          {!denied && !head.items.length && snapshot.status !== "loading" ? (
             <p className={styles.emptyRoster}>
               {snapshot.status === "offline" ? "Restore the service connection or refresh AI activity." : "Requests appear here after you ask an assistant."}
             </p>
@@ -265,7 +282,7 @@ export function RecentAiActivityPanel({ onOpenItem, relatedWorkspaceOpen }: {
         height="content"
         kicker="Agent Runtime"
         onClose={closeHistory}
-        open={historyOpen && !relatedWorkspaceOpen}
+        open={!denied && historyOpen && !relatedWorkspaceOpen}
         title="AI Activity History"
         width="standard"
       >
@@ -287,7 +304,7 @@ export function RecentAiActivityPanel({ onOpenItem, relatedWorkspaceOpen }: {
         </div>
       </TerasDialog>
 
-      {detail ? (
+      {!denied && detail ? (
         <ActivityDetailDialog detail={detail} fromHistory={historyOpen} onClose={closeDetail} onOpenItem={onOpenItem ? openRelatedItem : undefined} open={!relatedWorkspaceOpen} />
       ) : null}
     </>

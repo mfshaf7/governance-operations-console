@@ -18,16 +18,16 @@ type BoardProps = Pick<ComponentProps<typeof DeliveryExecutionBoard>,
   "onTreeEditStateChange" | "onWorkBoardSummaryChange">;
 
 export function DeliveryExecutionSurface({
-  onPISummaryChange, ...props
-}: BoardProps & { onPISummaryChange: (cards: DeliveryWorkspaceSummaryCard[] | null) => void }) {
+  onPISummaryChange, preferredPI, ...props
+}: BoardProps & { preferredPI?: string; onPISummaryChange: (cards: DeliveryWorkspaceSummaryCard[] | null) => void }) {
   return props.model.source_truth === "OpenProject-backed OOS"
-    ? <LiveExecutionPIBoard {...props} onPISummaryChange={onPISummaryChange} />
+    ? <LiveExecutionPIBoard {...props} preferredPI={preferredPI} onPISummaryChange={onPISummaryChange} />
     : <DeliveryExecutionBoard {...props} />;
 }
 
 function LiveExecutionPIBoard({
-  model, focusPackageId, onCanonicalChanged, onPISummaryChange, ...boardProps
-}: BoardProps & { onPISummaryChange: (cards: DeliveryWorkspaceSummaryCard[] | null) => void }) {
+  model, focusPackageId, onCanonicalChanged, onPISummaryChange, preferredPI, ...boardProps
+}: BoardProps & { preferredPI?: string; onPISummaryChange: (cards: DeliveryWorkspaceSummaryCard[] | null) => void }) {
   const calendar = useCatalogLiveRuntime();
   const planning = usePIPlanningPreview();
   const calendarValues = calendar.readModel?.values;
@@ -47,7 +47,10 @@ function LiveExecutionPIBoard({
   }, [calendarValues]);
 
   const [requested, setRequested] = useWorkspaceViewState("delivery-execution:planning-increment", "");
-  const selectedPI = periodChoices.find(choice => choice.value === requested) ??
+  const [chosenPI, setChosenPI] = useState<string | null>(null);
+  const selectedPI = periodChoices.find(choice => choice.value === chosenPI) ??
+    periodChoices.find(choice => focusPackageId && choice.value === preferredPI) ??
+    periodChoices.find(choice => choice.value === requested) ??
     periodChoices.find(choice => choice.current) ?? periodChoices.find(choice => choice.value === "unscheduled");
   const pi = selectedPI?.value ?? null;
   const [selection, setSelection] = useState<{ scope: string | null; id: string } | null>(null);
@@ -96,12 +99,13 @@ function LiveExecutionPIBoard({
   }
   const showPI = (next: string, id = "") => {
     setRequested(next);
+    setChosenPI(next);
     setSelection({ scope: next, id });
   };
   const choosePackage = (id: string) => setSelection({ scope: pi, id });
   const selector = <ControlBoardHeaderSelect
     label="Planning Increment" menuMinWidth={270} value={pi ?? ""} disabled={!periodChoices.length}
-    onValueChange={value => showPI(value)}
+    onValueChange={value => showPI(value, focusPackageId ? selectedId : "")}
     options={periodChoices.map(period => ({ value: period.value, label: `${period.name} · ${period.detail}` }))}
   />;
   const retry = () => setRevision(value => value + 1);

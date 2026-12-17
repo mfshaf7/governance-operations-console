@@ -182,9 +182,9 @@ export function createModelRuntimeClient(options: ModelRuntimeClientOptions = {}
     }),
     list: (cursor: string | null = null, filters = new URLSearchParams()) => checked(async (): Promise<ModelRuntimePage> => {
       if (cursor !== null && !modelIdentifier(cursor)) throw new ModelRuntimeContractError();
-      const query = new URLSearchParams(filters); query.set("limit", "100"); if (cursor) query.set("cursor", cursor);
+      const query = new URLSearchParams(filters); if (!query.has("limit")) query.set("limit", "100"); if (cursor) query.set("cursor", cursor);
       const row = modelExact(await request("/requests?" + query), ["requests", "next_cursor"]);
-      integrity(Array.isArray(row.requests) && row.requests.length <= 100 && (row.next_cursor === null || modelIdentifier(row.next_cursor)));
+      integrity(Array.isArray(row.requests) && row.requests.length <= Number(query.get("limit")) && (row.next_cursor === null || modelIdentifier(row.next_cursor)));
       const requests = row.requests.map(item => verifyOperation(item));
       integrity(new Set(requests.map(item => item.request_id)).size === requests.length);
       return { requests, next_cursor: row.next_cursor as string | null };

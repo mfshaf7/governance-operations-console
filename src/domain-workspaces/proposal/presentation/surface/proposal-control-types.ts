@@ -20,8 +20,8 @@ import type { ConfirmedProposalHandoff, PreparedProposalHandoff, ProposalTargetA
 
 export type ProposalControlController = {
   draftState: "clean" | "edited" | "pending";
-  source: { loading:boolean;hasRead:boolean;error:string|null;page: import("../../live-runtime/proposal-live-types.ts").ProposalRegisterPage|null;
-    pagePending:boolean;pageError:string|null;pageRecovery:"next"|"previous"|"refresh";hasPrevious:boolean;pageOffset:number;pageNumber:number;onNext:()=>Promise<void>;onPrevious:()=>Promise<void>;onRefresh:()=>void };
+  source: { loading:boolean;hasRead:boolean;accessDenied:boolean;error:string|null;page: import("../../live-runtime/proposal-live-types.ts").ProposalRegisterPage|null;
+    pagePending:boolean;pageError:string|null;pageRecovery:"next"|"previous"|"refresh";hasPrevious:boolean;pageOffset:number;pageNumber:number;onNext:()=>Promise<void>;onPrevious:()=>Promise<void>;onRefresh:(resetPage?:boolean)=>void };
   capture: {
     pending: boolean;
     outcomeUnknown: boolean;

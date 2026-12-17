@@ -82,12 +82,17 @@ export function useProposalControlController({
   const [inspectedProposalId, setInspectedProposalId] = useState<string | null>(
     null,
   );
-  const proposalLiveRuntime = useProposalLiveRuntime({query:proposalSearch,status:proposalStatusFilter,ingress:proposalIngressFilter},selectedProposalId,hubProposalId ?? inspectedProposalId);
+  const linkedProposalId = entryIntent?.subjectRef === selectedProposalId ? selectedProposalId : null;
+  const proposalLiveRuntime = useProposalLiveRuntime(
+    { query: proposalSearch, status: proposalStatusFilter, ingress: proposalIngressFilter },
+    selectedProposalId,
+    hubProposalId ?? inspectedProposalId ?? linkedProposalId,
+  );
   const { snapshot: liveSnapshot, sourceSnapshot } = proposalLiveRuntime;
   const previewMode = sourceSnapshot?.mode === "disconnected-preview";
-  const summaryCounts = useRegisterSummary(proposalLiveRuntime.sourceMode === "live"
+  const summaryCounts = useRegisterSummary(!previewMode && !proposalLiveRuntime.sourceAccessDenied
     ? `/api/proposals?${new URLSearchParams({view:"summary",query:proposalSearch.trim().toLowerCase(),ingress:proposalIngressFilter})}`
-    : null, proposalRegisterStatuses);
+    : null, proposalRegisterStatuses, proposalLiveRuntime.summaryRevision, proposalLiveRuntime.denySummary);
   const runtimeCapabilities = getProposalRuntimeCapabilities();
   const proposalRuntimeProjection = useSyncExternalStore(
     subscribeProposalRuntimeProjection,
@@ -355,7 +360,7 @@ export function useProposalControlController({
     {label:"Review",value:"review"}, {label:"Waiting",value:"waiting"},
     {label:"Parked",value:"parked"}, {label:"Done",value:"done"},
     {label:"Captured",value:"captured"}, {label:"Triaged",value:"triaged"},
-    {label:"Handoff review",value:"ready-to-route"}, {label:"Repo needed",value:"waiting-on-repository"},
+    {label:"Handoff review",value:"ready-to-route"}, {label:"Waiting on repository",value:"waiting-on-repository"},
     {label:"Needs source",value:"waiting-on-source"}, {label:"Delivery retired",value:"retired"},
   ];
   const summary = useMemo(
@@ -497,6 +502,11 @@ export function useProposalControlController({
     setInspectedProposalId(proposal.id);
   }
 
+  function retryDetails() {
+    if (liveSnapshot?.status === "current") void proposalLiveRuntime.refreshSelected();
+    else void proposalLiveRuntime.refresh();
+  }
+
   const inspectedRecord = liveSnapshot?.records.find(row => row.projection.proposal_id === inspectedProposalId);
   const draftState = capturePending ? "pending" : (
     (!captureOutcomeUnknown && (captureTitle.trim() || captureContext.trim())) ||
@@ -533,20 +543,20 @@ export function useProposalControlController({
         setCaptureResult(null);
       },
     },
-    source: { loading: liveSnapshot === null, hasRead: sourceSnapshot !== null, error: liveSnapshot?.error ?? null,
+    source: { loading: liveSnapshot === null, hasRead: sourceSnapshot !== null, accessDenied: proposalLiveRuntime.sourceAccessDenied, error: liveSnapshot?.error ?? null,
       page: liveSnapshot?.page ?? null, pagePending: proposalLiveRuntime.pagePending, pageError: proposalLiveRuntime.pageError,
       pageRecovery: proposalLiveRuntime.pageRecovery,
       hasPrevious:proposalLiveRuntime.hasPrevious,onNext:proposalLiveRuntime.loadMore,onPrevious:proposalLiveRuntime.previousPage,
       pageOffset:proposalLiveRuntime.pageOffset,pageNumber:proposalLiveRuntime.pageNumber,
-      onRefresh:()=>void proposalLiveRuntime.refresh(true) },
+      onRefresh:resetPage=>void proposalLiveRuntime.retryRegister(resetPage) },
     details: {
       close: () => setInspectedProposalId(null),
       inspect: inspectProposal,
       proposal: inspectedProposal,
       open: inspectedProposalId !== null,
       loading: !previewMode && inspectedProposalId !== null && (!inspectedRecord || inspectedRecord.summaryOnly === true),
-      error: inspectedProposalId === null ? null : proposalLiveRuntime.detailError,
-      onRetry: () => void proposalLiveRuntime.refreshSelected(),
+      error: inspectedProposalId === null ? null : proposalLiveRuntime.detailError ?? liveSnapshot?.error ?? null,
+      onRetry: retryDetails,
     },
     filters: {
       ingress: proposalIngressFilter,
@@ -565,7 +575,7 @@ export function useProposalControlController({
       sourceLoading: Boolean(hubProposalId && !previewMode &&
         (!hubProposal || liveSnapshot?.records.find(record => record.projection.proposal_id === hubProposalId)?.summaryOnly)),
       sourceError: hubProposalId ? proposalLiveRuntime.detailError ?? liveSnapshot?.error ?? null : null,
-      onRetrySource: () => void proposalLiveRuntime.refresh().then(() => proposalLiveRuntime.refreshSelected()),
+      onRetrySource: retryDetails,
       sourceHistory:liveSnapshot?.records.find(record=>record.projection.proposal_id===hubProposalId)?.history ?? null,
       historyPending:proposalLiveRuntime.historyPending,historyError:proposalLiveRuntime.historyError,onLoadHistory:proposalLiveRuntime.loadHistory,
       close: () => setHubProposalId(null),
@@ -644,7 +654,7 @@ export function useProposalControlController({
     selectedProposal,
     selectedProposalHubProjection,
     summary,
-    summaryLoading: !previewMode && summaryCounts === undefined && !sourceSnapshot?.error,
+    summaryLoading: !previewMode && !proposalLiveRuntime.sourceAccessDenied && summaryCounts === undefined,
     workspaceStatus: proposalLiveWorkspaceStatus(sourceSnapshot),
   };
 }

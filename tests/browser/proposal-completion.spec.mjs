@@ -5,6 +5,22 @@ const base = process.env.CONSOLE_TEST_BASE_URL ?? "http://127.0.0.1:4317";
 test.use({ viewport: { width: 1700, height: 1000 } });
 test.setTimeout(90000);
 
+async function checkHubHistory(page) {
+  const hub = page.getByRole("dialog", {name:"Proposal Hub", exact:true});
+  const history = page.getByRole("dialog", {name:"Proposal History", exact:true});
+  const steps = hub.locator('[data-teras-hub-slot="progress"]');
+  for (const label of ["Triage", "Disposition", "Handoff"]) {
+    await expect(steps.getByRole("button", {name:new RegExp(label)})).toBeVisible();
+  }
+  for (const [slot, label] of [["action", "Open History"], ["history", "View History"]]) {
+    const panel = hub.locator(`[data-teras-hub-slot="${slot}"]`);
+    await panel.getByRole("button", {name:label, exact:true}).click();
+    await expect(history).toBeVisible();
+    await history.getByRole("button", {name:"Back to Hub", exact:true}).click();
+    await expect(hub).toBeVisible();
+  }
+}
+
 async function openProposal(page, record, titleOverride) {
   const writes = [];
   await page.route("**/api/**", route => {
@@ -29,6 +45,12 @@ async function openProposal(page, record, titleOverride) {
   const title = titleOverride ?? record?.projection.title ?? "Completed proposal";
   const row = page.getByRole("row").filter({hasText: title});
   await expect(row).toBeVisible({timeout:60000});
+  if (!record && !titleOverride) {
+    const table = page.getByRole("table", {name:"Proposals",exact:true});
+    const count = await table.locator("tbody tr").count();
+    await expect(page.getByText(`Search all ${count} proposals in this preview.`, {exact:true})).toBeVisible();
+    await expect.poll(() => table.evaluate(t => t.offsetWidth - t.parentElement.clientWidth)).toBeLessThanOrEqual(1);
+  }
   await row.click();
   const launcher = page.locator('[data-proposal-open-hub-action="true"]');
   const startsInHistory = /view history/i.test(await launcher.textContent() ?? "");
@@ -72,7 +94,7 @@ for (const target of ["delivery", "prototype"]) test(`completed ${target} handof
   await expect(page.getByRole("heading",{name:"Proposal Complete",exact:true})).toBeVisible();
   await page.getByRole("dialog",{name:"Proposal Hub",exact:true}).getByRole("button",{name:/Handoff.*Archive/}).click();
   await expect(page.getByRole("dialog",{name:"Proposal Handoff",exact:true})).toBeVisible();
-  const confirmation = page.getByRole("region", {name:"Handoff Gate", exact:true});
+  const confirmation = page.getByRole("region", {name:"Handoff confirmation", exact:true});
   await expect(confirmation.getByRole("heading", {name:"Handoff recorded", exact:true})).toBeVisible();
   await expect(confirmation).toHaveCSS("--panel-rgb", /^130,\s*236,\s*151$/);
   const summary = page.getByRole("region", {name:"Handoff summary", exact:true});
@@ -160,6 +182,10 @@ test("ordinary disconnected preview includes the completed proposal's recorded r
   const writes = await openProposal(page);
   await expect(page.getByRole("heading",{name:"Delivery Complete",exact:true})).toBeVisible();
   await expect(page.getByText("implemented",{exact:true})).toBeVisible();
+  const hub = page.getByRole('dialog', {name:'Proposal Hub', exact:true});
+  await expect(hub.getByText("PR-PREVIEW-COMPLETE", {exact:true})).toBeVisible();
+  await expect(hub.getByText("openproject://work_packages/9003", {exact:true})).toBeVisible();
+  await checkHubHistory(page);
   await expect(page.locator('[data-proposal-hub-primary-action="true"]')).toHaveText("Open History");
   await page.locator('[data-proposal-hub-primary-action="true"]').click();
   const history = page.getByRole("dialog",{name:"Proposal History",exact:true});
@@ -183,5 +209,51 @@ for (const status of ["done","retired"]) test(`older accepted Proposal shows lin
 test("retired example is available in the ordinary disconnected preview",async({page})=>{
   await openProposal(page,undefined,"Retired Delivery — no route needed");
   await expect(page.getByRole("heading",{name:"Delivery Retired",exact:true})).toBeVisible();
+  await checkHubHistory(page);
   await expect(page.getByText("Route Needed",{exact:true})).toHaveCount(0);
+});
+
+test("an unavailable Delivery outcome preserves inspection without inviting another route", async ({page}) => {
+  const record = proposalCompletionRecord({status:"accepted", delivery_ref:"openproject://work_packages/901"});
+  record.deliveryLink = {recordRef:record.projection.delivery_ref, sourceState:"unavailable",
+    status:null, observedAt:"2026-06-21T08:00:00Z"};
+  const writes = await openProposal(page, record);
+  await expect(page.getByRole("heading", {name:"Delivery Outcome Unavailable", exact:true})).toBeVisible();
+  await checkHubHistory(page);
+  const next = page.locator('[data-proposal-hub-primary-action="true"]');
+  await expect(next).toHaveText("Open History");
+  await next.click();
+  await expect(page.getByRole("dialog", {name:"Proposal History", exact:true})).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test("an interrupted confirmation keeps the linked repository and blocks a second handoff", async ({page}) => {
+  const url = "https://github.com/example-workspace/todo";
+  const record = proposalCompletionRecord({
+    status:"accepted", title:"Team task list",
+    route:{target:"prototype", rationale:"Explore the project.", source_custody:{
+      classification:"new-repo-required", repository_mode:"new", repository_gate_state:"resolved",
+      owner:"repo:todo", source_ref:url, rationale:"Use the reviewed repository.",
+    }},
+    repository_resolution:{
+      resolution_id:"repository-resolution:idea-851:review", custody_request_id:"repository-custody-request:todo",
+      receipt_ref:"repository-resolution:idea-851:"+"c".repeat(64), source_version:"version-16", proposal_id:"idea-851",
+      repository_request_ref:"repo-request://proposal/idea-851", resolved_owner:"repo:todo", resolved_repo_ref:url,
+      recorded_at:"2026-06-21T08:00:00Z", notes:"Use the reviewed repository.",
+      custody_receipt_ref:{uri:"oos://receipts/repository-custody/todo.json", digest:"sha256:"+"a".repeat(64)},
+    },
+    repository_resolution_history_pending:true,
+  });
+  await page.route("**/api/repositories/custody/requests?*",r=>r.fulfill({status:503,json:{error:"Temporary outage"}}));
+  const writes = await openProposal(page,record);
+  const hub = page.getByRole("dialog",{name:"Proposal Hub",exact:true});
+  await expect(hub.getByRole("heading",{name:"Repository confirmation pending",exact:true})).toBeVisible();
+  await expect(hub).not.toContainText("Repo Needed");
+  await hub.locator('[data-proposal-hub-primary-action="true"]').click();
+  const handoff = page.getByRole("dialog",{name:"Proposal Handoff",exact:true});
+  await expect(handoff.getByRole("link",{name:"example-workspace/todo",exact:true})).toHaveAttribute("href",url);
+  await expect(handoff).toContainText("Confirm example-workspace/todo in Repositories to continue.");
+  await expect(handoff.getByRole("button",{name:"Open repository request",exact:true})).toBeVisible();
+  await expect(handoff.getByRole("textbox",{name:"Handoff notes",exact:true})).toHaveCount(0);
+  expect(writes).toEqual([]);
 });

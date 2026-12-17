@@ -45,10 +45,25 @@ async function open(page,options={}) {
   if(path==='/api/console/capabilities')return route.fulfill({json:fixture.capabilities});
   if(path==='/api/workspace-continuity')return route.fulfill({json:fixture.continuity});
   if(path==='/api/proposals'){
+   const selectedStatus=url.searchParams.get('status')??'all';
+   if(options.linkedRead && options.linkedRead.unavailable &&
+      (url.searchParams.get('view')==='summary' || ['done','retired'].includes(selectedStatus))) {
+    return route.fulfill({status:502,json:{mode:'live',status:'offline',error:'Linked Delivery status could not be verified.'}});
+   }
+   if(options.linkedRead && ['done','retired'].includes(selectedStatus)) {
+    const row=structuredClone(records[0]);
+    row.projection.status='accepted';
+    row.projection.delivery_ref='openproject://work_packages/1901';
+    row.deliveryLink={sourceState:'current',recordRef:row.projection.delivery_ref,status:selectedStatus,observedAt:new Date().toISOString()};
+    return route.fulfill({json:{mode:'live',status:'current',observedAt:new Date().toISOString(),records:[{...row,summaryOnly:true,history:{...row.history,events:[],next_cursor:null}}],page:{source_total:1,selector:{query:'',status:selectedStatus,ingress:'all'},next_cursor:null}}});
+   }
    if (options.reviewGate && url.searchParams.get('status') === 'review' && !url.searchParams.has('view')) await options.reviewGate;
    if (options.disconnected) return route.fulfill({json:{
     mode: 'disconnected-preview', status: 'current', observedAt: new Date().toISOString(), records: [],
    }});
+   if (options.summaryRead && url.searchParams.get('view') === 'summary') {
+    return options.summaryRead(route, url.searchParams);
+   }
    if (options.summaryCounts && url.searchParams.get('view') === 'summary') {
     return route.fulfill({json:{counts:options.summaryCounts,next_cursor:null}});
    }
@@ -71,7 +86,7 @@ async function open(page,options={}) {
  await page.waitForFunction(()=>{const n=document.querySelector('button[title="Open PROPOSAL"]'),k=n&&Object.keys(n).find(k=>k.startsWith('__reactProps$'));return Boolean(k);});
  await page.locator('button[title="Open PROPOSAL"]').click();
  await expect(page.locator('[data-proposal-control-surface="true"]')).toBeVisible();
- return {records,writes,reads,errors,releaseCommand,recoverPage:()=>{nextFailure=0;},recoverDetails:()=>{detailFailure=0;},recoverHistory:()=>{historyFailure=0;},recoverRegister:()=>{registerFailure=0;}};
+ return {records,writes,reads,errors,releaseCommand,failRegister:()=>{registerFailure=503;},recoverPage:()=>{nextFailure=0;},recoverDetails:()=>{detailFailure=0;},recoverHistory:()=>{historyFailure=0;},recoverRegister:()=>{registerFailure=0;}};
 }
 async function hub(page,title='Plan a useful tool'){
  await page.getByRole('row').filter({hasText:title}).click();
@@ -323,17 +338,21 @@ test('register replaces pages, selected records load independently, and sparse s
 for(const status of [503,403])test(`page failure ${status} preserves readable recovery or clears denied data`,async({page})=>{
  const h=await open(page,{nextFailure:status});await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'})).toBeVisible();
  await page.getByRole('button',{name:'Next',exact:true}).click();
- await expect(page.getByText('The next page is unavailable.',{exact:true})).toBeVisible();
+ const notice=status===403?page.locator('[data-proposal-register]'):page.getByRole('navigation',{name:'Proposal pages'});
+ await expect(notice.getByRole('alert')).toContainText(status===403?'Access denied':'The next page is unavailable.');
+ if(status===403)await expect(page.getByRole('navigation',{name:'Proposal pages'})).toHaveCount(0);
  if(status===403)await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'})).toHaveCount(0);
  else await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'})).toBeVisible();
- h.recoverPage();await page.getByRole('button',{name:status===403?'Refresh first page':'Retry',exact:true}).click();
+ h.recoverPage();await page.getByRole('button',{name:status===403?'Check access again':'Retry',exact:true}).click();
  await expect(page.getByRole('row').filter({hasText:status===403?'Plan a useful tool':'Older backlog idea'})).toBeVisible();
  expect(h.errors).toEqual([]);
 });
 
 test('source error offers retry without substituting preview records',async({page})=>{
  const h=await open(page,{registerFailure:503});
- const failedLoad=page.getByText('Couldn’t load proposals.',{exact:true});
+ const failedLoad=page.locator('[data-proposal-register]').getByRole('alert');
+ await expect(page.getByRole('navigation',{name:'Proposal pages'})).toHaveCount(0);
+ await expect(failedLoad.getByRole('button',{name:'Retry'})).toBeVisible();
  const noMatches=page.getByText('No proposal records match the current search and filters.',{exact:true});
  await expect(failedLoad).toBeVisible();
  await expect(page.getByText('The proposal backlog is unavailable.',{exact:true})).toBeVisible();
@@ -341,12 +360,12 @@ test('source error offers retry without substituting preview records',async({pag
  await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'})).toHaveCount(0);
 
  h.recoverRegister();
- await page.getByRole('button',{name:'Retry',exact:true}).click();
+ await failedLoad.getByRole('button',{name:'Retry',exact:true}).click();
  await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'})).toBeVisible();
  await page.getByRole('searchbox',{name:'Search proposals',exact:true}).fill('no-match');
  await expect(noMatches).toBeVisible();
  await expect(failedLoad).toHaveCount(0);
- await expect(page.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
+ await expect(page.locator('[data-proposal-register]').getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
  expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);
 });
 
@@ -356,8 +375,8 @@ test('history keeps original decision, loads later events and supports retry',as
  await page.getByRole('button',{name:'View History',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Proposal History',exact:true});await expect(dialog).toBeVisible();
  await expect(dialog).toContainText('Original decision to preserve.');await expect(dialog).not.toContainText('LATEST NOTES MUST NOT REWRITE THE ORIGINAL');
- await dialog.getByRole('button',{name:'Load more history',exact:true}).click();await expect(dialog).toContainText('History is temporarily unavailable.');
- h.recoverHistory();await dialog.getByRole('button',{name:'Retry history',exact:true}).click();await expect(dialog).toContainText('Implementation confirmed');
+ await expect(dialog).toContainText('History is temporarily unavailable.');
+ h.recoverHistory();await dialog.getByRole('alert').getByRole('button',{name:'Retry',exact:true}).click();await expect(dialog).toContainText('Implementation confirmed');
  await expect(dialog.getByRole('button',{name:'Load more history',exact:true})).toHaveCount(0);
  const implementation = dialog.getByRole('button',{name:/^Implementation confirmed,/});
  await implementation.click();
@@ -395,7 +414,14 @@ test('held command prevents duplicate submission, retains draft on failure and e
 });
 
 test('successful review refreshes the actual selected record and shows the next action',async({page})=>{
- const h=await open(page,{commandSuccess:true}),dialog=await workflow(page,'Explore another idea');
+ const summaryCounts={captured:26,triaged:0,parked:0,done:0,retired:0,"ready-to-route":0,"waiting-on-repository":0,"waiting-on-source":0};
+ const h=await open(page,{commandSuccess:true,summaryCounts});
+ const countReads=()=>h.reads.filter(r=>r.path==='/api/proposals' && r.query.view==='summary').length;
+ await expect.poll(countReads).toBe(1);
+ const dialog=await workflow(page,'Explore another idea');
+ expect(countReads()).toBe(1);
+ summaryCounts.captured=25;
+ summaryCounts.triaged=1;
  const confirmation=dialog.getByRole('region',{name:'Triage Gate',exact:true});
  await dialog.getByRole('textbox',{name:'Summary',exact:true}).fill('Reviewed the second idea.');
  await expect(confirmation).toHaveCSS('--panel-rgb',/^255,\s*193,\s*90$/);
@@ -408,6 +434,8 @@ test('successful review refreshes the actual selected record and shows the next 
  await expect(confirmation).toHaveCSS('--panel-rgb',/^130,\s*236,\s*151$/);
  await expect(dialog.getByRole('button',{name:'Record review',exact:true})).toHaveCount(0);
  expect(h.writes.filter(row=>row.path.endsWith('/commands'))).toHaveLength(1);expect(h.writes[0].body.proposalId).toBe('idea-852');expect(h.errors).toEqual([]);
+ await expect.poll(countReads,{timeout:4500}).toBe(2);
+ expect(h.reads.filter(r=>r.path==='/api/proposals/idea-852')).toHaveLength(2);
 });
 
 test('selected detail failure blocks workflow until an exact-source retry succeeds',async({page})=>{
@@ -450,4 +478,119 @@ for(const width of [1280,1700])test(`Proposal form stays within the baseline at 
  const box=await dialog.boundingBox();expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(width+1);
  for(const field of await dialog.getByRole('textbox').all()){const f=await field.boundingBox();expect(f.x).toBeGreaterThanOrEqual(box.x);expect(f.x+f.width).toBeLessThanOrEqual(box.x+box.width+1);}
  await page.screenshot({path:test.info().outputPath(`proposal-triage-${width}.png`)});expect(h.errors).toEqual([]);
+});
+
+test('a linked status outage and Retry preserve the selected register filter',async({page})=>{
+ const linkedRead={unavailable:true};
+ const h=await open(page,{linkedRead,summaryCounts:{captured:25,triaged:0,parked:0,done:1,retired:1,"ready-to-route":0,"waiting-on-repository":0,"waiting-on-source":0}});
+ const filter=page.getByRole('button',{name:'Filter proposal status'});
+ const register=page.locator('[data-proposal-register]');
+ await expect(register.getByRole('row').filter({hasText:'Plan a useful tool'})).toBeVisible();
+ expect(h.reads.some(read=>/^\/api\/proposals\/idea-/.test(read.path))).toBe(false);
+ for(const status of ['Done','Retired']){
+  linkedRead.unavailable=true;
+  await filter.click();
+  const option=page.getByRole('option',{name:status==='Retired'?'Delivery retired':status,exact:true});
+  await expect(option).toBeVisible();
+  await option.click();
+  await expect(register.getByText('Couldn’t load proposals.',{exact:true})).toBeVisible();
+  linkedRead.unavailable=false;
+  const observedBefore=h.reads.filter(x=>x.path==='/api/proposals'&&x.query.status===status.toLowerCase()).length;
+  await page.getByRole('button',{name:'Retry',exact:true}).click();
+  await expect(register.getByRole('row').filter({hasText:'Plan a useful tool'})).toBeVisible();
+  expect(h.reads.filter(x=>x.path==='/api/proposals'&&x.query.status===status.toLowerCase()).length).toBeGreaterThan(observedBefore);
+ }
+ expect(h.writes).toEqual([]);
+ expect(h.errors).toEqual([]);
+});
+
+test('Inspect can recover after access returns without exposing a denied record',async({page})=>{
+ const h=await open(page,{detailFailure:403});
+ const row=page.getByRole('row').filter({hasText:'Plan a useful tool'});
+ await row.getByRole('button',{name:'Inspect',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Proposal Record',exact:true});
+ await expect(dialog).toContainText('Proposal details unavailable');
+ await expect(row).toHaveCount(0);
+ await expect(dialog).not.toContainText('Plan a useful tool');
+ h.recoverDetails();
+ await dialog.getByRole('button',{name:'Retry details',exact:true}).click();
+ await expect(dialog).toContainText('Plan a useful tool',{timeout:5000});
+ expect(h.reads.filter(r=>r.path==='/api/proposals/idea-851')).toHaveLength(2);
+ expect(h.writes).toEqual([]);
+ expect(h.errors).toEqual([]);
+});
+
+const capturedCounts = captured => ({captured,triaged:0,parked:0,done:0,retired:0,
+ "ready-to-route":0,"waiting-on-repository":0,"waiting-on-source":0});
+
+test("a delayed count continuation leaves the list useful and a denial clears the open record", async ({page}) => {
+ let release;
+ const held = new Promise(resolve => {release=resolve;});
+ let denied = true;
+ const h = await open(page,{summaryRead:async (route, query)=>{
+   if (!query.has("cursor")) return route.fulfill({json:{counts:capturedCounts(25),next_cursor:"counts:2"}});
+   await held;
+   if (denied) return route.fulfill({status:403,json:{error:"Access denied"}});
+   return route.fulfill({json:{counts:capturedCounts(1),next_cursor:null}});
+ }});
+ const summary=page.locator("[data-teras-record-control-summary-panel]");
+ const row=page.getByRole("row").filter({hasText:"Plan a useful tool"});
+ await expect.poll(()=>h.reads.some(read=>read.query.cursor==="counts:2")).toBe(true);
+ await expect(summary.getByRole("button",{name:"Review 25"})).toHaveCount(0);
+ await row.getByRole("button",{name:"Inspect",exact:true}).click();
+ const dialog=page.getByRole("dialog",{name:"Proposal Record",exact:true});
+ await expect(dialog).toContainText("Plan a useful tool");
+ release();
+ await expect(dialog).toContainText("Proposal access could not be verified");
+ await expect(dialog).not.toContainText("Plan a useful tool");
+ await expect(row).toHaveCount(0);
+ denied=false;
+ await dialog.getByRole("button",{name:"Retry details",exact:true}).click();
+ await expect(dialog).toContainText("Plan a useful tool");
+ await expect(summary.locator("[data-teras-summary-value]").first()).toHaveText("26");
+ expect(h.writes).toEqual([]);
+ expect(h.errors).toEqual([]);
+});
+
+test("the visible register refreshes without reading exact details and waits while hidden",async({page})=>{
+ await page.clock.install();
+ const h=await open(page,{summaryCounts:capturedCounts(26)});
+ const pageReads=()=>h.reads.filter(r=>r.path==="/api/proposals" && !r.query.view).length;
+ const totals=()=>h.reads.filter(r=>r.query.view==="summary" && r.path==="/api/proposals").length;
+ await expect.poll(totals).toBe(1);
+ await expect(page.locator("[data-teras-summary-value]").first()).toHaveText("26");
+ const visibility=hidden=>page.evaluate(value=>{
+   Object.defineProperty(document,"hidden",{value,configurable:true});
+   Object.defineProperty(document,"visibilityState",{value:value?"hidden":"visible",configurable:true});
+   document.dispatchEvent(new Event("visibilitychange"));
+ },hidden);
+ await visibility(true);
+ await page.clock.fastForward(75_000);
+ expect([pageReads(),totals()]).toEqual([1,1]);
+ await visibility(false);
+ await expect.poll(()=>[pageReads(),totals()]).toEqual([2,2]);
+ expect(h.reads.some(r=>r.path.startsWith("/api/proposals/idea-"))).toBe(false);
+ expect(h.writes).toEqual([]);
+ expect(h.errors).toEqual([]);
+});
+
+test('register recovery retries the same proposal page after a failed refresh',async({page})=>{
+ await page.clock.install();
+ const h=await open(page);
+ const pages=page.getByRole('navigation',{name:'Proposal pages'});
+ const older=page.getByRole('row').filter({hasText:'Older backlog idea'});
+ await pages.getByRole('button',{name:'Next',exact:true}).click();
+ await expect(older).toBeVisible();
+ h.failRegister();
+ await page.clock.fastForward(16000);
+ const retry=pages.getByRole('button',{name:'Retry',exact:true});
+ await expect(retry).toBeVisible();
+ await expect(older).toBeVisible();
+ h.recoverRegister();
+ await retry.click();
+ await expect(pages.getByRole('status')).toContainText('Page 2');
+ await expect(older).toBeVisible();
+ await expect(retry).toHaveCount(0);
+ expect(h.writes).toEqual([]);
+ expect(h.errors).toEqual([]);
 });

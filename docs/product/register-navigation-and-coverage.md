@@ -23,8 +23,8 @@ cancelled when selection changes.
   originals. Repository requests verify the original receipt before confirmation;
   a summary omitting receipt details does not reopen a resolved request.
 - Repository search follows native custody pages and reconciles Inventory and
-  private registration evidence. Summary cards retain the independent overview;
-  searching or paging the register does not change their scope.
+  private registration evidence. Search and account narrow the summary cards.
+  Selecting a status or moving between pages changes only the rows.
 - Registry retains the canonical Inventory/private-record reconciliation. The
   initial combined bundle is paged locally; subsequent private pages do not
   repeat the legacy Inventory rows.
@@ -57,26 +57,20 @@ cancelled when selection changes.
   Status and Family Map columns have independent search and scroll
   within the board. Cards show the ART type and number, such as **Epic 39**.
   Search also accepts the full source reference.
-- Intake opens directly on its native recorded handoff register. Pending
-  handoffs are handled in Proposal or Prototype until the owner record exists.
-  The register can filter recorded receipts and items whose receipt needs
-  verification. Receipt issues have the original target reference and a
-  link to its history. The current Intake summary counts require complete
-  coverage of the bounded current-package read.
-  Home reads a bounded page of Intake activity independently. PI Planning
-  and Catalog can open and retry against their own owners while the Delivery
-  overview is absent.
+- Intake opens on one archive with Recorded and Unverified rows. Search and
+  workspace determine both counts. Status cards and the dropdown select the
+  same subset. Inspect requests the single original receipt. Pending handoffs
+  stay in Proposal or Prototype. Home reads bounded Intake activity separately.
+  PI Planning and Catalog can open and retry independently of the overview.
 - Delivery summary cards retain their positions during loading and failure.
   Operating package counts have their own read. Execution shows the
   selected PI's total and labels any status counts limited to the visible
   page. The original Work Tree loads when selected.
   Unavailable workflow totals use **—**. A zero requires verified owner
   coverage for that metric.
-- The Intake register reads bounded native admission evidence directly.
-  Evidence issues remain visible in a compact notice with inspectable details.
-  Unknown global totals use **—** in the existing summary cards; they are not
-  inferred from the current page. Package History
-  retains its exact original read and locked workflow controls.
+- An unavailable Intake read cannot prove zero. Retain the last verified page
+  only for the same selection during temporary failure. Withdraw it on access
+  denial. See the [register read guide](register-read-model.md).
 - Lifecycle's **Workspace overview** keeps source readbacks and the bounded
   workflow journal together, with partial coverage disclosed. **Workflow journal**
   uses the same register and detail interface to search and continue older

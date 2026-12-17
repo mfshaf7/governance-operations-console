@@ -43,7 +43,7 @@ export function TerasDialog({
   open: boolean;
   role?: "alertdialog" | "dialog";
   title: ReactNode;
-  width: "compact" | "large" | "standard" | "wide";
+  width: "compact" | "large" | "standard" | "wide" | "medium";
 }) {
   const titleId = useId();
   const descriptionId = useId();

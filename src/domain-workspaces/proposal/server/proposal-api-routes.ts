@@ -18,6 +18,7 @@ import {
   commandProposalTargetApplication,
   readProposalTargetApplication,
   listProposalRegister,
+  ProposalUnchanged,
   readProposalLiveRecord,
   readProposalHistoryPage,
   lookupCapturedProposal,
@@ -73,31 +74,70 @@ export async function listProposalsRoute(request?: NextRequest) {
         overview && ["query", "status", "ingress"].some(key => query.has(key)) || summary && query.has("status")) {
       throw new ProposalOosError("Review the proposal search and filters.", "proposal_query_invalid", 400);
     }
+    const conditional = (summary || overview)
+      ? request?.headers?.get("X-Proposal-Version") : null;
+    const probe = conditional && /^(check|sha256:[a-f0-9]{64})$/.test(conditional) ? conditional : null;
+    const owner = ownerQueryFetch(request?.signal);
+    const headers: Record<string, string> = { ...noStoreHeaders };
+    const transport: typeof fetch = async (input, init) => {
+      if (!probe) return owner.fetchImpl(input, init);
+      const outgoing = new Headers(init?.headers);
+      outgoing.set("X-Proposal-Version", probe);
+      const response = await owner.fetchImpl(input, { ...init, headers: outgoing });
+      const tag = response.headers.get("X-Proposal-Version");
+      if (tag && /^sha256:[a-f0-9]{64}$/.test(tag)) headers["X-Proposal-Version"] = tag;
+      if (!query.has("cursor") && response.status === 204 && tag && tag === probe && probe !== "check") {
+        throw new ProposalUnchanged(tag);
+      }
+      return response;
+    };
     const {records, counts, page} = await listProposalRegister(
       {query: query.get("query") ?? "", status: query.get("status") ?? "all", ingress: query.get("ingress") ?? "all"},
-      query.get("cursor"), { overview, summary, fetchImpl: ownerQueryFetch(request?.signal).fetchImpl },
+      query.get("cursor"), { overview, summary, fetchImpl: transport },
     );
     if (summary) {
       if (records.length || !isRegisterSummaryCounts(counts, proposalRegisterStatuses) ||
           Object.values(counts).reduce((total, count) => total + count, 0) > page.source_total) {
         throw new ProposalOosError("Proposal counts could not be verified.", "proposal_summary_invalid", 502);
       }
-      return NextResponse.json({ counts, next_cursor: page.next_cursor }, { headers: noStoreHeaders });
+      return NextResponse.json({ counts, next_cursor: page.next_cursor }, { headers });
     }
     return NextResponse.json(
       {
         error: null,
         mode: "live",
         observedAt: new Date().toISOString(),
-        records: overview ? records.map(projectProposalOverviewRecord) : records,
+        records: records.map(record => overview ? projectProposalOverviewRecord(record) : projectProposalRegisterRecord(record)),
         page,
         status: "current",
       },
-      { headers: noStoreHeaders },
+      { headers },
     );
   } catch (error) {
+    if (error instanceof ProposalUnchanged) return new NextResponse(null, {
+      status: 204, headers: { ...noStoreHeaders, "X-Proposal-Version": error.message },
+    });
     return proposalErrorResponse(error);
   }
+}
+
+function projectProposalRegisterRecord(record: ProposalLiveRecord): ProposalLiveRecord {
+  const { projection } = record;
+  // Keep enough text for the selected card to render its existing 240-character
+  // excerpt. Full text and draft content are read through the exact proposal.
+  const excerpt = (text: string | null) => {
+    const value = text?.replace(/\s+/g, " ").trim() ?? null;
+    if (!value || value.length <= 240) return value;
+    // Include a whole non-space character so a second trim preserves the overflow marker.
+    const lookahead = value[240] === " " ? 241 : 240;
+    return value.slice(0, lookahead + (/[\uD800-\uDBFF]/.test(value[lookahead]) ? 2 : 1));
+  };
+  return { ...record, projection: {
+    ...projection,
+    body: excerpt(projection.body),
+    decision_notes: excerpt(projection.decision_notes),
+    triage_summary: excerpt(projection.triage_summary),
+  } };
 }
 
 function projectProposalOverviewRecord(record: ProposalLiveRecord): ProposalLiveRecord {

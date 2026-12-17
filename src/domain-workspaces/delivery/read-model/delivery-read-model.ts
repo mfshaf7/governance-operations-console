@@ -45,6 +45,8 @@ export type DeliveryReadModel = {
   board_summary: DeliveryBoardSummary;
   catalog: DeliveryCatalogReadModel;
   generated_at: string;
+  /** All handoffs when supplied by the overview, independent of the Intake register filters. */
+  handoff_total?: number;
   intake_sources: DeliveryIntakeSource[];
   packages: DeliveryPackageSummary[];
   projection_state: DeliveryProjectionState;

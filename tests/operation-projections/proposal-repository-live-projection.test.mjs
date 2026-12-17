@@ -118,3 +118,14 @@ test("reviewed attachment and creation both fulfil their exact request, while un
   result.request.correlation.correlation_id="standalone";assert.equal(repositoryFulfilmentForProposal(result,"idea-851"),false);
  }
 });
+
+test("Delivery lookup failure on a closed route never creates a fresh triage action", () => {
+  const snapshot = source({route:null, delivery_ref:"openproject://work_packages/901"});
+  snapshot.records[0].deliveryLink = {recordRef:"openproject://work_packages/901",
+    status:null,sourceState:"unavailable",observedAt:snapshot.observedAt};
+  const attention = projectProposalOwnerAttention({payload:snapshot,state:"current",capturedAt:snapshot.observedAt});
+  assert.equal(attention.candidates.length, 0);
+  snapshot.records[0].projection.projection_state = "stale";
+  const stale = projectProposalOwnerAttention({payload:snapshot,state:"current",capturedAt:snapshot.observedAt});
+  assert.equal(stale.candidates.length, 1);
+});

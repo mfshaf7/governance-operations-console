@@ -1,191 +1,92 @@
-import type { DeliveryReadModel, DeliveryTone } from "../../read-model/index.ts";
-import type { OperationSurfaceStatusItem } from "@/domain-workspaces/operation-projections";
+import type { TerasSurfaceStatusItem, TerasSurfaceStatusModel } from "@/teras";
+import type { DeliveryReadModel } from "../../read-model/index.ts";
+import type { useDeliveryPackageSummary } from "../../live-runtime/use-delivery-package-summary.ts";
 
-export type DeliveryWorkspaceComponentStatus = OperationSurfaceStatusItem;
+export const deliveryWorkspaceStatusDetails = {
+  ariaLabel: "Delivery workspace status",
+  detailPresentation: "compact",
+  detailWidth: "compact",
+  kicker: "Delivery status",
+  statusLabel: "Workspace status",
+  summary: "Checks behind the Delivery workspace.",
+  title: "Delivery status",
+  tone: "info",
+} satisfies Omit<TerasSurfaceStatusModel, "items">;
 
-export function deliveryWorkspaceComponentStatuses(
+const workspaceStates = {
+  fresh: { label: "Current", tone: "ok" },
+  stale: { label: "Last verified", tone: "stale" },
+  projection_sync_required: { label: "Sync pending", tone: "stale" },
+  permission_denied: { label: "Access denied", tone: "danger" },
+  backend_unavailable: { label: "Unavailable", tone: "danger" },
+  read_error: { label: "Unavailable", tone: "danger" },
+} as const;
+
+function checkedAt(value: string | undefined) {
+  return value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString() : "Not yet checked";
+}
+
+export function deliveryWorkspaceStatusItems(
   model: DeliveryReadModel,
-): DeliveryWorkspaceComponentStatus[] {
-  const projectionLabel = formatProjectionStatus(model.projection_state.status);
-  const backendState =
-    model.projection_state.status === "permission_denied"
-      ? "denied"
-      : "offline";
-  const backendIsOffline = [
-    "backend_unavailable",
-    "permission_denied",
-    "read_error",
-  ].includes(model.projection_state.status);
-  const sourceIsPrototypeLocal = model.source_truth === "mock";
-  const canonicalInventory = model.source_truth === "OpenProject-backed OOS";
-  const ownerScopedState = deliveryProjectionWorkspaceState(model.projection_state.status);
+  counts: ReturnType<typeof useDeliveryPackageSummary>,
+  inventoryAvailable: boolean,
+  inventoryPending: boolean,
+  failure?: "denied" | "unavailable",
+): TerasSurfaceStatusItem[] {
+  const preview = model.source_truth === "mock";
+  const projection = model.projection_state;
+  const workspaceState = preview ? { label: "Preview", tone: "info" } as const
+    : inventoryAvailable ? workspaceStates[projection.status]
+    : inventoryPending ? { label: "Checking", tone: "muted" } as const
+    : failure === "denied" ? workspaceStates.permission_denied : workspaceStates.read_error;
+  const countsState = counts.status === "current" ? { label: "Current", tone: "ok" } as const
+    : counts.status === "denied" ? workspaceStates.permission_denied
+    : counts.snapshot?.status === "stale" ? workspaceStates.stale
+    : counts.status === "loading" ? { label: "Checking", tone: "muted" } as const : workspaceStates.read_error;
   return [
-    ...(model.evidence_coverage && model.evidence_coverage.intake.state !== "current" ? [{
-      id:"intake-evidence",label:"Intake evidence",state:model.evidence_coverage.intake.state === "unavailable"?("offline" as const):("stale" as const),
-      detail:model.evidence_coverage.intake.detail,facts:[{label:"Coverage",value:model.evidence_coverage.intake.state}],
+    ...(!preview ? [{
+      id: "backend",
+      label: "Package counts",
+      stateLabel: countsState.label,
+      tone: countsState.tone,
+      detail: "Checks the recorded totals for active and parked Delivery packages.",
+      facts: [
+        { label: "Status", value: countsState.label },
+        { label: "Last verified", value: checkedAt(counts.snapshot?.observedAt) },
+        { label: "Counted work", value: "Active and parked Epics" },
+      ],
+      technicalFacts: counts.snapshot ? [
+        { label: "Source", value: "OpenProject through Operator Orchestration" },
+        { label: "Verified at (UTC)", value: counts.snapshot.observedAt },
+      ] : undefined,
     }] : []),
     {
-      detail: sourceIsPrototypeLocal
-        ? "Delivery is using the curated prototype read model; no live ART read path is connected."
-        : backendIsOffline
-          ? model.projection_state.detail
-          : canonicalInventory
-            ? "Canonical ART inventory is read through OOS. Each workflow resolves its own current mutation authority."
-            : "Prototype read path is available through the current Delivery projection.",
-      facts: [
-        {
-          label: "Read Path",
-          value: sourceIsPrototypeLocal
-            ? "prototype fixture"
-            : backendIsOffline
-              ? "offline"
-              : "online",
-        },
-        {
-          label: "Backend State",
-          value: sourceIsPrototypeLocal
-            ? "not connected"
-            : backendIsOffline
-              ? projectionLabel
-              : "available",
-        },
-        {
-          label: "Source Truth",
-          value: model.source_truth,
-        },
-        {
-          label: "Generated",
-          value: model.generated_at,
-        },
-      ],
-      id: "backend",
-      label: sourceIsPrototypeLocal ? "Read Model" : "Backend",
-      state: sourceIsPrototypeLocal
-        ? "local"
-        : backendIsOffline
-          ? backendState
-          : "online",
-      tone: sourceIsPrototypeLocal ? "info" : undefined,
-    },
-    {
-      detail: model.projection_state.detail,
-      facts: [
-        {
-          label: "Status",
-          value: projectionLabel,
-        },
-        {
-          label: "Checked",
-          value: model.projection_state.checked_at,
-        },
-        {
-          label: "Revision",
-          value: model.projection_state.source_revision,
-        },
-        {
-          label: "Projection Detail",
-          value: model.projection_state.detail,
-        },
-      ],
       id: "projection",
-      label: "Projection",
-      tone: projectionTone(model),
-      state: deliveryProjectionWorkspaceState(model.projection_state.status),
+      label: "Work overview",
+      stateLabel: workspaceState.label,
+      tone: workspaceState.tone,
+      detail: preview ? "This preview uses local sample records."
+        : "Checks the overview used for current work and Home’s attention queue. Delivery areas can read their own records separately.",
+      facts: [
+        { label: "Status", value: workspaceState.label },
+        ...(!preview ? [{ label: "Last verified", value: checkedAt(inventoryAvailable ? projection.checked_at : undefined) }] : []),
+      ],
+      technicalFacts: !preview && inventoryAvailable ? [
+        { label: "Checked at (UTC)", value: projection.checked_at },
+        { label: "Source revision", value: projection.source_revision },
+      ] : undefined,
     },
     {
-      detail:
-        canonicalInventory
-          ? "Canonical mutations use each workflow's authenticated OOS route and fresh approval checks. Inventory visibility alone does not prove an operation is available or authorized."
-          : "Delivery mutation remains prototype-local from this workspace; OpenProject-backed ART stays the source adapter and future write boundary.",
-      facts: [
-        {
-          label: "Source Truth",
-          value: model.source_truth,
-        },
-        {
-          label: "Mutation",
-          value: canonicalInventory ? "workflow-scoped OOS checks" : "prototype-local",
-        },
-        {
-          label: "Adapter",
-          value: "OpenProject-backed ART",
-        },
-        {
-          label: "Scope",
-          value: "workspace delivery projection",
-        },
-      ],
       id: "write-path",
-      label: "Write Path",
-      state: canonicalInventory ? ownerScopedState : "local",
-      tone: canonicalInventory && ownerScopedState === "current" ? "info" : undefined,
-    },
-    {
-      detail:
-        canonicalInventory
-          ? "OOS supplies this canonical inventory. Operation readiness, command authorization and durable receipts are resolved by the selected workflow, not granted by Home."
-          : "OOS is represented as the future workflow boundary; current prototype actions remain local until backend wiring is admitted.",
+      label: "Action checks",
+      stateLabel: preview ? "Preview" : "Per action",
+      tone: "info",
+      detail: preview ? "Preview actions use local sample records."
+        : "Delivery checks your permission and the current record when you make a change.",
       facts: [
-        {
-          label: "Boundary",
-          value: canonicalInventory ? "server-only OOS-mediated" : "prototype-local / future OOS-mediated",
-        },
-        {
-          label: "Apply Authority",
-          value: canonicalInventory ? "selected workflow; explicit source checks" : "future OOS-mediated",
-        },
-        {
-          label: "Workflow Role",
-          value: "orchestration boundary",
-        },
-        {
-          label: "Mutation Scope",
-          value: "no live apply from Home",
-        },
+        { label: "When", value: "Before each change" },
+        { label: "What is checked", value: "Your permission and the selected record" },
       ],
-      id: "oos",
-      label: "OOS",
-      state: canonicalInventory ? ownerScopedState : "local",
-      tone: canonicalInventory && ownerScopedState === "current" ? "info" : undefined,
     },
   ];
-}
-
-function deliveryProjectionWorkspaceState(
-  status: DeliveryReadModel["projection_state"]["status"],
-) {
-  switch (status) {
-    case "fresh":
-      return "current";
-    case "permission_denied":
-      return "denied";
-    case "read_error":
-    case "backend_unavailable":
-      return "failed";
-    case "projection_sync_required":
-      return "syncing";
-    case "stale":
-      return "stale";
-  }
-}
-
-export function projectionTone(model: DeliveryReadModel): DeliveryTone {
-  switch (model.projection_state.status) {
-    case "backend_unavailable":
-    case "permission_denied":
-    case "read_error":
-      return "danger";
-    case "projection_sync_required":
-    case "stale":
-      return "stale";
-    case "fresh":
-    default:
-      return "ok";
-  }
-}
-
-function formatProjectionStatus(
-  status: DeliveryReadModel["projection_state"]["status"],
-) {
-  return status.replaceAll("_", " ");
 }

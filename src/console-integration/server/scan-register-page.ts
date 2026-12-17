@@ -4,8 +4,10 @@ import {createHash} from "node:crypto";
 // cursor retains an intra-page position, never records, credentials or authority.
 // A sparse result exposes continuation after four reads instead of draining the
 // owner or pretending that an empty scanned window is the end of the collection.
-export async function scanRegisterPage<T>({selection,cursor,readPage,identity,matches,signal}: {
-  selection: unknown; cursor: string|null; signal?:AbortSignal;
+// A count request can consume the same four native pages without cutting a
+// source page at the 25th match. It never changes the displayed row limit.
+export async function scanRegisterPage<T>({selection,cursor,readPage,identity,matches,signal,summary=false}: {
+  selection: unknown; cursor: string|null; signal?:AbortSignal; summary?:boolean;
   readPage:(cursor:string|null)=>Promise<{records:T[];next_cursor:string|null}>;
   identity:(row:T)=>string; matches:(row:T)=>boolean|Promise<boolean>;
 }) {
@@ -22,7 +24,7 @@ export async function scanRegisterPage<T>({selection,cursor,readPage,identity,ma
     for(;index<page.records.length;index++){
       signal?.throwIfAborted();
       if(await matches(page.records[index]))records.push(page.records[index]);
-      if(records.length===25){
+      if(!summary && records.length===25){
         const next=index+1<page.records.length?encode({scope,upstream,index:index+1,anchor:signature}):page.next_cursor?encode({scope,upstream:page.next_cursor,index:0,anchor:null}):null;
         return {records,next_cursor:next};
       }

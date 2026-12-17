@@ -13,8 +13,9 @@ import {
 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useAgentModalPresentation } from "../state/use-agent-modal-presentation.ts";
-import { TerasActionButton, TerasAdvisorStatusBar, TerasConversationRecovery, TerasDialog, TerasLoadingState, TerasModalFoundation, TerasNewConversationButton, TerasStatusPill } from "@/teras";
+import { TerasActionButton, TerasAdvisorStatusBar, TerasConversationRecovery, TerasLoadingState, TerasModalFoundation, TerasNewConversationButton, TerasStatusPill } from "@/teras";
 import { useAgentConsoleSession } from "../state/agent-console-session-provider";
+import { AgentNewConversationDialog } from "./agent-new-conversation-dialog";
 import { useAgentDockPortal } from "../state/use-agent-dock-portal";
 import type { AgentContextCandidate } from "../../console-shell/context/agent-context-candidate";
 import type { AgentInteractionMode } from "../model/agent-context-policy";
@@ -347,28 +348,7 @@ export function ModelInteractionDock({
           </form>
         </div>
       </div>
-      <TerasDialog
-        title="Start a new conversation?"
-        kicker="Unsent message"
-        description="Starting a new conversation discards the message you are still writing."
-        open={newConversation.confirmationOpen}
-        onClose={newConversation.cancel}
-        role="alertdialog"
-        width="compact"
-        contentOverflow="auto"
-        height="content"
-        closeDisabled={resetting}
-        busy={resetting}
-        busyLabel="Starting a new conversation…"
-        actions={<>
-          <TerasActionButton autoFocus disabled={resetting} onClick={newConversation.cancel} emphasis="secondary">
-            Keep editing
-          </TerasActionButton>
-          <TerasActionButton disabled={resetting} onClick={newConversation.confirm} emphasis="primary" tone="danger">
-            Start new
-          </TerasActionButton>
-        </>}
-      />
+      <AgentNewConversationDialog {...newConversation} />
     </>
   );
   if (portal.host) return createPortal(presentation, portal.host);

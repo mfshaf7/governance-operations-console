@@ -27,6 +27,8 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
   const [sourceSnapshot, setSnapshot] = useState<ProposalLiveSnapshot | null>(null);
   const [settledPageKey, setSettledPageKey] = useState<string | null>(null);
   const [sourceMode, setSourceMode] = useState<ProposalLiveSnapshot["mode"] | null>(null);
+  const [summaryRevision, setSummaryRevision] = useState(0);
+  const [sourceAccessDenied, setSourceAccessDenied] = useState(false);
   const [details, setDetails] = useState<ProposalLiveRecord | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -35,6 +37,7 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
   const [previousPages, setPreviousPages] = useState<{cursor:string|null;offset:number}[]>([]);
   const [pageOffset, setPageOffset] = useState(0);
   const [pagePending, setPagePending] = useState(false);
+  const [retryPending, setRetryPending] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
   const [pageRecovery, setPageRecovery] = useState<PageRecovery>("refresh");
   const [historyPending, setHistoryPending] = useState(false);
@@ -44,11 +47,36 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
   // Connected pages are scoped to a selection. Disconnected preview filters local records.
   const snapshot = settledPageKey === key || sourceSnapshot?.mode === "disconnected-preview" ? sourceSnapshot : null;
   const snapshotRef = useRef(snapshot), detailsRef = useRef(details), mounted = useRef(true);
+  const lastDetailRequest = useRef<string | null>(null);
+  const pinnedRef = useRef(pinnedId);
+  pinnedRef.current = pinnedId;
   const reading = useRef<{key:string;promise:Promise<ProposalLiveSnapshot>} | null>(null);
   const pageRead = useRef<AbortController | null>(null);
+  const deniedKey = useRef<string | null>(null);
   const pageErrorRef = useRef(pageError);
   keyRef.current = key; selectionRef.current = sourceSelection; snapshotRef.current = snapshot; detailsRef.current = details;
   pageErrorRef.current = pageError;
+
+  // Denial on any read invalidates in-flight work as well as visible data.
+  const clearDeniedSource = useCallback((error: unknown) => {
+    if (!denied(error)) return;
+    sequence.current++;
+    detailSequence.current++;
+    reading.current = null;
+    lastDetailRequest.current = null;
+    setDetails(null);
+    setDetailLoading(false);
+    setDetailError(null);
+    setHistoryError(null);
+    setPageError(null);
+    deniedKey.current = keyRef.current;
+    setSourceAccessDenied(true);
+    setSettledPageKey(keyRef.current);
+    setSnapshot({mode:"live",status:"offline",records:[],observedAt:new Date().toISOString(),error:message(error)});
+  }, []);
+  const denySummary = useCallback(() => clearDeniedSource(
+    Object.assign(new Error("Proposal access could not be verified. Check your access and retry."), {status:403}),
+  ), [clearDeniedSource]);
 
   const readPage = useCallback(async (cursor: string | null = null) => {
     const q=selectionRef.current;let metadata:ProposalLiveSnapshot|null=null;
@@ -76,31 +104,40 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
     return {...next,records:window.rows,page:{selector:{...q,query:q.query.trim().toLowerCase()},source_total:next.page?.source_total??next.records.length,next_cursor:window.nextCursor}};
   }, [pageSize]);
 
-  const refresh = useCallback(async (afterMutation = false): Promise<ProposalLiveSnapshot> => {
+  const readRegister = useCallback(async (resetPage = false, force = false): Promise<ProposalLiveSnapshot> => {
     const boundKey = keyRef.current;
     if(pageBusyRef.current && snapshotRef.current)return snapshotRef.current;
     if (reading.current?.key === boundKey) {
-      if (!afterMutation) return reading.current.promise;
-      await reading.current.promise;
+      if (!force) return reading.current.promise;
+      const pending = await reading.current.promise;
+      if (!mounted.current || boundKey !== keyRef.current || deniedKey.current === boundKey) return pending;
     }
     const token = ++sequence.current;
     const operation = (async () => {
       try {
-        if(afterMutation)cursorRef.current=null;
-        const next = await readPage(cursorRef.current);
+        const next = await readPage(resetPage ? null : cursorRef.current);
         if (mounted.current && token === sequence.current && boundKey === keyRef.current) {
-          if(afterMutation){setPreviousPages([]);setPageOffset(0);}
+          if(resetPage){cursorRef.current=null;setPreviousPages([]);setPageOffset(0);}
           setSourceMode(next.mode);
+          deniedKey.current = null;
+          setSourceAccessDenied(false);
           setSnapshot(next); setSettledPageKey(boundKey); setPageError(null);
         }
         return next;
       } catch(error) {
         const offline:ProposalLiveSnapshot = {mode:"live",status:"offline",observedAt:new Date().toISOString(),records:[],error:message(error)};
         if (mounted.current && token === sequence.current && boundKey === keyRef.current) {
-          if([401,403].includes(Number((error as {status?:number}).status))){setDetails(null);detailSequence.current++;}
+          if (denied(error)) {
+            clearDeniedSource(error);
+            return offline;
+          }
+          if (error instanceof RegisterWindowPositionError) {
+            setPageRecovery("refresh");
+            setPageError(message(error));
+          }
           const previous = snapshotRef.current;
-          setSnapshot(!denied(error) && previous?.mode === "live" ? {...offline,
-            observedAt:previous.observedAt,records:previous.records.map(row=>({...row,projection:{...row.projection,projection_state:"stale"}}))} : offline);
+          setSnapshot(previous?.mode === "live" ? {...offline,
+            page:previous.page,observedAt:previous.observedAt,records:previous.records.map(row=>({...row,projection:{...row.projection,projection_state:"stale"}}))} : offline);
           setSettledPageKey(boundKey);
         }
         return offline;
@@ -108,7 +145,20 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
     })();
     reading.current = {key:boundKey,promise:operation};
     try { return await operation; } finally { if (reading.current?.promise === operation) reading.current = null; }
-  }, [readPage]);
+  }, [readPage, clearDeniedSource]);
+
+  // Explicit refresh follows a write or a retry. Routine polling reads only the visible page.
+  const refresh = useCallback(async (resetPage = false) => {
+    const next = await readRegister(resetPage, true);
+    if (mounted.current) setSummaryRevision(current => current + 1);
+    return next;
+  }, [readRegister]);
+
+  const retryRegister = useCallback(async (resetPage = false) => {
+    setRetryPending(true);
+    try { await refresh(resetPage); }
+    finally { if (mounted.current) setRetryPending(false); }
+  }, [refresh]);
 
   const lastFilter=useRef(filterKey);
   useEffect(() => {
@@ -123,14 +173,38 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
     lastFilter.current = filterKey;
     setDetailError(null);
     setPageError(null);
-    const debounce = window.setTimeout(()=>void refresh(), sourceSelection.query ? 350 : 0);
-    const timer = window.setInterval(()=>{if(document.visibilityState === "visible" && !pageErrorRef.current)void refresh();},proposalPollIntervalMs);
-    return ()=>{controller.abort();window.clearTimeout(debounce);window.clearInterval(timer);sequence.current++;detailSequence.current++;};
-  }, [key,refresh]);
+    let timer: number;
+    let due = Date.now() + (sourceSelection.query ? 350 : 0);
+    function schedule() {
+      window.clearTimeout(timer);
+      if (document.visibilityState === "visible" && !controller.signal.aborted) {
+        timer = window.setTimeout(poll, Math.max(0, due - Date.now()));
+      }
+    }
+    async function poll() {
+      if (document.visibilityState !== "visible" || controller.signal.aborted) return;
+      if (deniedKey.current !== key && !pageErrorRef.current && snapshotRef.current?.mode !== "disconnected-preview") await readRegister();
+      due = Date.now() + proposalPollIntervalMs;
+      schedule();
+    }
+    document.addEventListener("visibilitychange", schedule);
+    schedule();
+    return () => {
+      document.removeEventListener("visibilitychange", schedule);
+      controller.abort();
+      window.clearTimeout(timer);
+      sequence.current++;
+      detailSequence.current++;
+    };
+  }, [key,readRegister]);
   useEffect(()=>()=>{mounted.current=false;},[]);
 
   const selected = snapshot?.records.find(row=>row.projection.proposal_id === selectedId) ?? snapshot?.records[0];
-  const currentId = pinnedId ?? (/^idea-[1-9][0-9]*$/.test(selectedId) ? selectedId : selected?.projection.proposal_id) ?? null, currentVersion = selected?.projection.record_version;
+  const currentId = pinnedId ?? (/^idea-[1-9][0-9]*$/.test(selectedId) ? selectedId : selected?.projection.proposal_id) ?? null;
+  const pinnedRecord = snapshot?.records.find(row => row.projection.proposal_id === pinnedId);
+  const pinnedVersion = pinnedRecord?.projection.record_version;
+  const pinnedRepositoryPending = pinnedRecord?.projection.repository_resolution_history_pending;
+  const detailSourceReady = snapshot?.mode === "live" && snapshot.status === "current";
   const refreshSelected = useCallback(async () => {
     const id = pinnedId ?? (/^idea-[1-9][0-9]*$/.test(selectedId) ? selectedId : snapshotRef.current?.records[0]?.projection.proposal_id);
     const row = snapshotRef.current?.records.find(item=>item.projection.proposal_id === id) ?? (detailsRef.current?.projection.proposal_id===id ? detailsRef.current : null);
@@ -144,20 +218,51 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
       const next = body as ProposalLiveRecord;
       assertProposalOosProjection(next.projection);assertProposalOosHistory(next.history);
       if (next.projection.proposal_id !== id || next.history.proposal_id !== id || next.history.record_version !== next.projection.record_version || next.summaryOnly !== false) throw new Error("Proposal details could not be matched to the selected record.");
-      if (mounted.current && token === detailSequence.current && boundKey === keyRef.current) {
-        setSnapshot(current=>current ? {...current,records:current.records.map(item=>item.projection.proposal_id===id && item.projection.record_version!==next.projection.record_version ? {...item,projection:next.projection} : item)} : current);
-        setDetails(previous=> previous?.projection.proposal_id === id ? mergeHistory(previous,{...next,createdAt:next.creationKnown ? next.createdAt : (row?.createdAt ?? next.createdAt),creationKnown:Boolean(next.creationKnown || row?.creationKnown===true),deliveryLink:row?.deliveryLink}) : {...next,createdAt:next.creationKnown ? next.createdAt : (row?.createdAt ?? next.createdAt),creationKnown:Boolean(next.creationKnown || row?.creationKnown===true),deliveryLink:row?.deliveryLink});setHistoryError(null);
+      if (mounted.current && token === detailSequence.current && boundKey === keyRef.current && pinnedRef.current === pinnedId) {
+        const ref = next.projection.delivery_ref;
+        const deliveryLink = !ref ? undefined : row?.deliveryLink?.recordRef === ref ? row.deliveryLink : {
+          recordRef: ref, status: null, sourceState: "unavailable" as const, observedAt: next.projection.updated_at,
+        };
+        const exact = {
+          ...next,
+          createdAt: next.creationKnown ? next.createdAt : row?.createdAt ?? next.createdAt,
+          creationKnown: Boolean(next.creationKnown || row?.creationKnown),
+          deliveryLink,
+        };
+        if (pinnedId === id && row && !row.selectedOnly) {
+          lastDetailRequest.current = JSON.stringify([id, next.projection.record_version, next.projection.repository_resolution_history_pending]);
+        }
+        setSnapshot(current => current ? {...current, records:current.records.map(item =>
+          item.projection.proposal_id === id ? {...item, projection:next.projection, deliveryLink} : item)} : current);
+        setDetails(previous => previous?.projection.proposal_id === id ? mergeHistory(previous, exact) : exact);
+        setHistoryError(null);
       }
-    } catch(error) { if (mounted.current && token === detailSequence.current) {setDetailError(message(error));if([401,403].includes(Number((error as {status?:number}).status))){setDetails(null);setSnapshot({mode:"live",status:"offline",records:[],observedAt:new Date().toISOString(),error:message(error)});}} }
+    } catch (error) {
+      if (mounted.current && token === detailSequence.current && boundKey === keyRef.current && pinnedRef.current === pinnedId) {
+        clearDeniedSource(error);
+        setDetailError(denied(error) ? "Check your sign-in or permissions." : message(error));
+      }
+    }
     finally {if(mounted.current && token === detailSequence.current)setDetailLoading(false);}
-  }, [selectedId,pinnedId]);
-  useEffect(()=>{void refreshSelected();},[currentId,currentVersion,snapshot?.observedAt,refreshSelected]);
-
-  const clearDeniedSource = useCallback((error: unknown) => {
-    if (!denied(error)) return;
-    detailSequence.current++; setDetails(null); setDetailLoading(false);
-    setSnapshot({mode:"live",status:"offline",records:[],observedAt:new Date().toISOString(),error:message(error)});
-  }, []);
+  }, [selectedId,pinnedId,clearDeniedSource]);
+  useEffect(() => {
+    if (!pinnedId) {
+      if (lastDetailRequest.current) {
+        detailSequence.current++;
+        setDetailLoading(false);
+      }
+      lastDetailRequest.current = null;
+      return;
+    }
+    if (!detailSourceReady) {
+      lastDetailRequest.current = null;
+      return;
+    }
+    const signature = JSON.stringify([pinnedId, pinnedVersion, pinnedRepositoryPending]);
+    if (lastDetailRequest.current === signature) return;
+    lastDetailRequest.current = signature;
+    void refreshSelected();
+  }, [pinnedId, pinnedVersion, pinnedRepositoryPending, detailSourceReady, refreshSelected]);
 
   const loadMore = useCallback(async () => {
     const cursor = snapshotRef.current?.page?.next_cursor, boundKey = keyRef.current;
@@ -192,13 +297,15 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
     const id = previous.projection.proposal_id, version=previous.projection.record_version;
     setHistoryPending(true);setHistoryError(null);
     try {
-      const response=await fetch(`/api/proposals/${id}/history?cursor=${encodeURIComponent(cursor)}`,{cache:"no-store"});
+      const response=await fetch(`/api/proposals/${id}/history?cursor=${encodeURIComponent(cursor)}`,{cache:"no-store",signal:AbortSignal.timeout(15000)});
       const value:unknown=await response.json().catch(()=>null);
       if(!response.ok)throw Object.assign(new Error(message(value)),{status:response.status});
       const next=assertProposalOosHistory(value);
+      if(next.next_cursor && Number(next.next_cursor.split(":")[1])<=Number(cursor.split(":")[1]))
+        throw new Error("History did not advance. Refresh the proposal before continuing.");
       if(next.proposal_id!==id || next.record_version!==version)throw new Error("This proposal changed. Refresh its details before loading more history.");
       const latest=detailsRef.current;
-      if(!latest || latest.projection.proposal_id!==id || latest.projection.record_version!==version)return;
+      if(!latest || latest.projection.proposal_id!==id || latest.projection.record_version!==version || latest.history.next_cursor!==cursor)return;
       const seen=new Map(latest.history.events.map(event=>[event.event_id,event]));
       for(const event of next.events){if(seen.has(event.event_id) && eventIdentity(seen.get(event.event_id))!==eventIdentity(event))throw new Error("An original event changed; history was not combined.");seen.set(event.event_id,event);}
       const merged={...latest,history:{...next,events:[...seen.values()].sort((a,b)=>a.occurred_at.localeCompare(b.occurred_at)||a.event_id.localeCompare(b.event_id))}};
@@ -208,11 +315,20 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
 
   const effectiveSnapshot = useMemo(()=>{
     if(!snapshot || !details)return snapshot;
-    if(snapshot.status!=="current")return currentId===details.projection.proposal_id && snapshot.records.length>0 ? {...snapshot,records:[...snapshot.records.filter(row=>row.projection.proposal_id!==currentId),{...details,selectedOnly:true,projection:{...details.projection,projection_state:"stale" as const}}]} : snapshot;
+    if (snapshot.status !== "current") {
+      if (currentId !== details.projection.proposal_id || !snapshot.records.length) return snapshot;
+      const stale = {...details, projection:{...details.projection, projection_state:"stale" as const}};
+      const present = snapshot.records.some(row => row.projection.proposal_id === currentId);
+      return {...snapshot, records:present
+        ? snapshot.records.map(row => row.projection.proposal_id === currentId ? stale : row)
+        : [...snapshot.records, {...stale, selectedOnly:true}]};
+    }
     const row=snapshot.records.find(item=>item.projection.proposal_id===details.projection.proposal_id);
-    if(row && row.projection.record_version===details.projection.record_version)return {...snapshot,records:snapshot.records.map(item=>item===row?{...details,createdAt:details.createdAt,deliveryLink:row.deliveryLink}:item)};
+    if(row && row.projection.record_version===details.projection.record_version &&
+      row.projection.repository_resolution_history_pending===details.projection.repository_resolution_history_pending &&
+      row.projection.delivery_ref===details.projection.delivery_ref)return {...snapshot,records:snapshot.records.map(item=>item===row?{...details,createdAt:details.createdAt,deliveryLink:row.deliveryLink}:item)};
     if(!row && currentId===details.projection.proposal_id)return {...snapshot,records:[...snapshot.records,{...details,selectedOnly:true}]};
     return snapshot;
   },[snapshot,details,currentId]);
-  return {snapshot:effectiveSnapshot,sourceSnapshot,sourceMode,refresh,refreshSelected,detailLoading,detailError,loadMore,previousPage,hasPrevious:previousPages.length>0,pageOffset,pageNumber:previousPages.length+1,pagePending,pageError,pageRecovery,loadHistory,historyPending,historyError};
+  return {snapshot:effectiveSnapshot,sourceSnapshot,sourceMode,sourceAccessDenied,denySummary,summaryRevision,refresh,refreshSelected,detailLoading,detailError,loadMore,previousPage,hasPrevious:previousPages.length>0,pageOffset,pageNumber:previousPages.length+1,pagePending:pagePending || retryPending,retryRegister,pageError,pageRecovery,loadHistory,historyPending,historyError};
 }

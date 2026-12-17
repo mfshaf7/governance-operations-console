@@ -6,9 +6,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createBrowserOperationDraftStore } from "../../operation-runtime/browser-draft-store.ts";
 import { useConsoleRuntimeCapabilities } from "../../../console-integration/configuration/use-console-runtime-capabilities.ts";
 import {modelOperationsPreview} from "../read-model/fixtures/model-review-preview.fixture.ts";
-import { modelRuntimePreviewRegistry } from "../read-model/fixtures/model-runtime.fixture.ts";
+import { modelRuntimePreviewRegistry, previewModelRevision } from "../read-model/fixtures/model-runtime.fixture.ts";
 import {
-  assertModelCatalogue, assertModelRegistry, assertModelRuntimeOperation, modelIdentifier, modelRecord,
+  assertModelCatalogue, assertModelConfiguration, assertModelRegistry, assertModelRuntimeOperation, modelIdentifier, modelRecord,
   sameModelRuntimeRequest, terminalModelStates, type ModelAction, type ModelCatalogue, type ModelRegistry,
   type ModelRuntimeControl, type ModelRuntimeOperation, type ModelRuntimeRequest,
 } from "../work-model/model-runtime-contract.ts";
@@ -85,6 +85,16 @@ export function useModelRuntime(enabled = true) {
   const unconfirmedControl = useRef<{ requestId: string; input: ModelRuntimeControl } | null>(null);
   selected.current = selectedId;
   const showError = useCallback((cause: unknown) => { if (alive.current) setError(cause instanceof Error ? cause.message : "Model operation unavailable."); }, []);
+  const handleRegistryFailure = useCallback((cause: unknown) => {
+    setFresh(false);
+    if ([401, 403].includes(Number((cause as {status?:number})?.status))) {
+      setRegistry(null);
+      setCatalogue(null);
+      setSourceError("Check your sign-in or permissions.");
+    } else {
+      setSourceError("The model service did not return the current configuration.");
+    }
+  }, []);
   const refresh = useCallback(async (background = false) => {
     const current = ++sequence.current;
     if (dataMode !== "live") {
@@ -107,8 +117,7 @@ export function useModelRuntime(enabled = true) {
       return next;
     } catch (cause) {
       if (alive.current && current === sequence.current) {
-        setFresh(false);
-        setSourceError(cause instanceof Error ? cause.message : "Model configuration is unavailable.");
+        handleRegistryFailure(cause);
       }
       throw cause;
     } finally {
@@ -116,10 +125,23 @@ export function useModelRuntime(enabled = true) {
       if (!background) refreshReads.current--;
       if (alive.current && refreshReads.current === 0) setRefreshing(false);
     }
+  }, [dataMode, handleRegistryFailure]);
+  const readRevision = useCallback(async (revision: number, signal: AbortSignal) => {
+    if (dataMode === "disconnected-preview") return previewModelRevision(revision);
+    if (dataMode !== "live") throw new Error("The model service is unavailable.");
+    return assertModelConfiguration(await request("/configuration/" + revision, undefined, signal));
   }, [dataMode]);
-  const loadOperation = useCallback(async (id: string) => {
-    if(dataMode === "disconnected-preview"){const sample=modelOperationsPreview().find(item=>item.request_id===id);if(!sample)return null;if(alive.current&&selected.current===id)setOperation(sample);return sample;}
-    if(dataMode !== "live")return null;
+  const loadOperation = useCallback(async (id: string, inspectOnly = false) => {
+    if (dataMode === "disconnected-preview") {
+      const sample = modelOperationsPreview().find(item => item.request_id === id) ?? null;
+      if (alive.current && selected.current === id) {
+        setLookupMissing(!sample);
+        setError(sample ? null : "No sample operation matches that reference.");
+        setOperation(sample);
+      }
+      return sample;
+    }
+    if (dataMode !== "live") throw new Error("The model service is unavailable.");
     let next: ModelRuntimeOperation;
     try {
       next = assertModelRuntimeOperation(await request("/requests/" + encodeURIComponent(id)), id);
@@ -132,12 +154,13 @@ export function useModelRuntime(enabled = true) {
     if (alive.current && selected.current === id) {
       setOperation(next); setError(null);
     }
-    if (terminalModelStates.has(next.state)) void refresh().catch(() => undefined);
+    if (!inspectOnly && selected.current === id && terminalModelStates.has(next.state)) void refresh().catch(() => undefined);
     return next;
   }, [dataMode, refresh]);
-  const selectOperation = useCallback(async (id: string) => {
+  const selectOperation = useCallback(async (id: string, inspectOnly = true) => {
+    setError(null);
     selected.current = id; setSelectedId(id); setOperation(null); setLookupMissing(false); if(dataMode === "live")remember(id);
-    try { return await loadOperation(id); } catch (cause) { showError(cause); return null; }
+    try { return await loadOperation(id, inspectOnly); } catch (cause) { if (selected.current === id) showError(cause); return null; }
   }, [dataMode, loadOperation, showError]);
   useEffect(() => {
     alive.current = true;
@@ -149,7 +172,7 @@ export function useModelRuntime(enabled = true) {
     void refresh(true).catch(() => undefined);
     if (dataMode !== "live") return;
     const id = recoveryStore.readJson(recoveryKey, value => modelIdentifier(value) ? value : null);
-    if (id && id !== selected.current) void selectOperation(id);
+    if (id && id !== selected.current) void selectOperation(id, false);
   }, [enabled, dataMode, refresh, selectOperation]);
   useEffect(() => {
     if (!enabled || dataMode !== "live") return;
@@ -161,13 +184,12 @@ export function useModelRuntime(enabled = true) {
         if (alive.current && current === sequence.current) { setRegistry(next); setFresh(true); setSourceError(null); }
       }).catch(cause => {
         if (alive.current && current === sequence.current) {
-          setFresh(false);
-          setSourceError(cause instanceof Error ? cause.message : "Model configuration is unavailable.");
+          handleRegistryFailure(cause);
         }
       });
     }, 15_000);
     return () => window.clearInterval(timer);
-  }, [enabled, dataMode]);
+  }, [enabled, dataMode, handleRegistryFailure]);
   useEffect(() => {
     if (!operation || !["queued", "running", "awaiting-account"].includes(operation.state)) return;
     const timer = window.setInterval(() => {
@@ -229,7 +251,7 @@ export function useModelRuntime(enabled = true) {
     records: history.rows,
     historySearch, setHistorySearch: (value: string) => setHistorySearch(historySearchText(value)),
     historyOutcome, setHistoryOutcome,
-    refresh, discover, submit, control, selectOperation,
+    refresh, discover, submit, control, selectOperation, readRevision,
     checkOriginal: () => selectedId ? loadOperation(selectedId).catch(showError) : Promise.resolve(),
     clearSelection: () => { if(dataMode === "live")remember(null); selected.current = null; setSelectedId(null); setOperation(null); setError(null); },
     clearCatalogue,

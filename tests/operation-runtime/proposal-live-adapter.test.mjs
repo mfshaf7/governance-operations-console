@@ -1,3 +1,6 @@
+import { proposalRequiredMove } from "../../src/domain-workspaces/proposal/read-model/proposal-required-move.ts";
+import { proposalStatusPillLabel } from "../../src/domain-workspaces/proposal/presentation/shared/proposal-display-model.ts";
+import { proposalWorkflowClosed } from "../../src/domain-workspaces/proposal/domain/proposal-types.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -92,6 +95,8 @@ test("bounded register retains downstream Delivery truth without opening histori
   const surface=projectProposalLiveRecords(read);
   assert.equal(surface.filter(row=>row.status==="retired").length,sourceState==="current"?3:0);
   assert.equal(surface.filter(row=>row.status==="ready-to-route").length,0);
+  assert.equal(surface.filter(row=>row.status==="waiting-on-source").length,sourceState==="unavailable"?21:0);
+  assert.ok(surface.every(proposalWorkflowClosed), "an unavailable Delivery status does not reopen its Proposal");
  }
  await assert.rejects(listProposalRegister(undefined,null,{env,fetchImpl:async()=>jsonResponse({error:"forbidden",message:"Access denied."},403)}),error=>error.status===403);
 });
@@ -190,6 +195,15 @@ test("Repository gate adapter binds successful owner receipt, preserves source a
   const drafts = projectProposalCanonicalDrafts([{ projection: result.projection, history: result.history, createdAt: result.projection.updated_at }]);
   assert.equal(drafts.repositoryGateResolutions["idea-851"].receiptId, result.receipt.receipt_ref);
   const pending = { ...result.projection, repository_resolution_history_pending: true };
+  const [awaiting, confirmed] = projectProposalLiveRecords([pending, result.projection].map(projection =>
+    ({ projection, history:result.history, createdAt:projection.updated_at })));
+  assert.equal(awaiting.status, "waiting-on-repository");
+  assert.equal(awaiting.repoGate.state, "blocked");
+  assert.equal(proposalStatusPillLabel(awaiting), "Confirm repo");
+  assert.equal(proposalRequiredMove(awaiting).target, "handoff");
+  assert.match(proposalRequiredMove(awaiting).description, /existing request/);
+  assert.equal(proposalStatusPillLabel(confirmed), "Review");
+  assert.equal(confirmed.status, "ready-to-route");
   assert.equal(projectProposalCanonicalDrafts([{ projection: pending, history: result.history, createdAt: pending.updated_at }]).repositoryGateResolutions["idea-851"], undefined);
   for (const corrupt of [
     (value) => { value.projection.repository_resolution.custody_receipt_ref.digest = `sha256:${"b".repeat(64)}`; },

@@ -1,7 +1,9 @@
 # Inspecting completed Delivery work
 
-Open **Delivery → History**, choose a retained package, then open its normal
-Design Hub, Refinement Hub or Execution view.
+In Delivery, select Work Design, Refinement or Execution and use its History
+control to inspect retained work. Home opens the Delivery activity timeline.
+Execution keeps its package history.
+Intake has its own handoff archive and opens the original receipt on demand.
 
 History uses exactly the same workflow components and layout as active work.
 Work Design retains its hub, full Context Board canvas, inline/structured Build
@@ -65,8 +67,8 @@ receipts. Item activity has previous/next page controls and explicit totals and
 coverage; receipt excerpts keep their own bounds. A legacy item may have backend
 activity but no Console stage receipts. Partial owner evidence stays visible,
 with observation time and refresh. Execution's loaded-history summary does not
-claim to be a complete global log. Home retains declared Intake-activity coverage
-without scanning every archive. Catalog remains independently live metadata.
+claim to be a complete global log. Home reports the coverage of Delivery activity independently
+from the Intake receipt archive. Catalog remains independently live metadata.
 
 This owner maintenance removes the separate inspection interface introduced in
 PR142. It extends lock properties and handlers in existing components and adds

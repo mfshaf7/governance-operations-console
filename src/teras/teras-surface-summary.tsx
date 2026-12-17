@@ -1,14 +1,16 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import styles from "./teras-patterns.module.css";
 import { TerasSummaryCard } from "./teras-summary-card";
 import { TerasPanel } from "./teras-panel";
-import type { TerasSurfaceStatusItem, TerasTone } from "./teras-types";
+import { TerasStatusDetailDialog } from "./teras-status-detail-dialog";
+import type { TerasSurfaceStatusItem, TerasSurfaceStatusModel, TerasTone } from "./teras-types";
 import { cx } from "./teras-utils";
 
 export type TerasSurfaceSummaryMetric = {
+  action?: { onClick: () => void; pressed: boolean };
   id: string;
   label: ReactNode;
   tone?: TerasTone;
@@ -33,6 +35,7 @@ export type TerasSurfaceSummaryHeaderProps = {
   metricSlots?: number;
   metrics: TerasSurfaceSummaryMetric[];
   statusLabel?: ReactNode;
+  statusDetails?: Omit<TerasSurfaceStatusModel, "items">;
   statuses: TerasSurfaceStatusItem[];
   title: ReactNode;
   titleKicker?: ReactNode;
@@ -46,6 +49,7 @@ export function TerasSurfaceSummaryHeader({
   description,
   metricSlots = 5,
   metrics,
+  statusDetails,
   statusLabel = "Workspace Status",
   statuses,
   title,
@@ -53,9 +57,12 @@ export function TerasSurfaceSummaryHeader({
   tone = "warn",
   utilityAction,
 }: TerasSurfaceSummaryHeaderProps) {
+  const [activeStatusId, setActiveStatusId] = useState<string | null>(null);
+  const activeStatus = statuses.find(status => status.id === activeStatusId) ?? null;
   const placeholderCount = Math.max(0, metricSlots - metrics.length);
 
   return (
+    <>
     <TerasPanel
       className={cx(styles.terasSurfaceSummaryHeader, className)}
       tone={tone}
@@ -85,6 +92,7 @@ export function TerasSurfaceSummaryHeader({
             <>
               {metrics.map((metric) => (
                 <TerasSummaryCard
+                  action={metric.action}
                   key={metric.id}
                   label={metric.label}
                   tone={metric.tone}
@@ -107,16 +115,20 @@ export function TerasSurfaceSummaryHeader({
             {statusLabel}
           </span>
           <div className={styles.terasSurfaceSummaryStatusGrid}>
-            {statuses.map((status) => (
-              <div
-                className={styles.terasSurfaceSummaryStatusPill}
-                data-tone={status.tone}
-                key={status.id}
-              >
-                <span>{status.label}</span>
-                <strong>{status.stateLabel}</strong>
-              </div>
-            ))}
+            {statuses.map((status) => {
+              const pill = {
+                className: styles.terasSurfaceSummaryStatusPill,
+                "data-tone": status.tone,
+              };
+              const content = <><span>{status.signalLabel ?? status.label}</span><strong>{status.stateLabel}</strong></>;
+              return statusDetails ? (
+                <button {...pill} key={status.id} type="button"
+                  aria-label={`Open ${status.label} status details`}
+                  aria-haspopup="dialog"
+                  onClick={() => setActiveStatusId(status.id)}
+                >{content}</button>
+              ) : <div {...pill} key={status.id}>{content}</div>;
+            })}
           </div>
           {utilityAction ? (
             <button
@@ -133,5 +145,11 @@ export function TerasSurfaceSummaryHeader({
         </div>
       </div>
     </TerasPanel>
+    {statusDetails ? <TerasStatusDetailDialog
+      activeStatus={activeStatus}
+      model={{ ...statusDetails, items: statuses }}
+      onClose={() => setActiveStatusId(null)}
+    /> : null}
+    </>
   );
 }

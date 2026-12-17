@@ -8,7 +8,7 @@ import {
   TerasDialog,
   TerasDialogMetadata,
   TerasDocument,
-  TerasEmptyState,
+  TerasEmptyState, TerasReadFailure,
   TerasLoadingState,
   TerasActionButton,
   TerasPanel,
@@ -63,7 +63,6 @@ export function ProposalDetailModal({
   if (!proposal || loading || error) {
     return (
       <TerasDialog
-        actions={error ? <TerasActionButton onClick={onRetry}>Retry details</TerasActionButton> : undefined}
         contentOverflow="auto"
         description={proposal?.title}
         height="content"
@@ -74,12 +73,8 @@ export function ProposalDetailModal({
         width="standard"
       >
         {error ? (
-          <TerasEmptyState>
-            <TerasTrayStack spacing="compact" role="status">
-              <strong>Proposal details unavailable</strong>
-              <span>{error}</span>
-            </TerasTrayStack>
-          </TerasEmptyState>
+          <TerasReadFailure label="Proposal details unavailable" detail={error} onRetry={onRetry}
+            retryLabel={error === "Check your sign-in or permissions." ? "Check access again" : "Retry"} />
         ) : <TerasLoadingState label="Loading proposal details…" skeleton="details" />}
       </TerasDialog>
     );

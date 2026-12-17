@@ -8,5 +8,6 @@ export type DeliveryPackageActionState = {
   deliveryPackage: DeliveryPackageSummary;
   route: DeliveryPackageActionRoute;
   readOnly?: boolean;
+  returnLabel?: string;
   surface: DeliverySurfaceConfig;
 };

@@ -41,3 +41,10 @@ export function profileRevisionSubject(request: ModelProfileRequestProjection, s
    displayName:request.request.profile_intent.display_name,purpose:request.request.profile_intent.intended_purpose,
    lifecycle,allowedDataScope:security.edit?.changes.allowed_data_scope ?? []}} as const;
 }
+
+export function profileRollbackMetadata(request: ModelProfileRequestProjection): TerasMetadataItem[] {
+  return [
+    {label: "Profile", value: request.request.profile_intent.display_name},
+    {label: "Request", value: request.request_id},
+  ];
+}

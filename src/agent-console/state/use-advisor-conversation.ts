@@ -122,23 +122,27 @@ export function useAdvisorConversation(binding: ConversationBinding | null, sour
       if (state?.identity === identity) write({ ...state.value, draftPrompt: text });
     }, 300);
   }
-  async function useServerCopy() {
+  async function useServerCopy(onSelected?: (draft: string) => void) {
     const state = current.current;
     if (!state || state.identity !== identity || !binding) return;
-    if (state.volatile && (state.value.turns.length || state.value.draftPrompt)) await state.session.preserveWorking(state.value);
+    const working = draftText.current === null ? state.value : { ...state.value, draftPrompt: draftText.current };
+    if ((state.volatile && (working.turns.length || working.draftPrompt)) || working.draftPrompt !== state.value.draftPrompt) {
+      await state.session.preserveWorking(working);
+    }
     await state.session.useServerCopy();
     if (current.current !== state) return;
     state.volatile = false;
     const restored = readAdvisorConversation(state.session.read(), binding, state.value.conversationId);
-    const next = restored ?? { ...state.value, turns: [], pending: null };
+    const next = restored ?? { ...state.value, turns: [], pending: null, draftPrompt: "" };
     draftText.current = null;
     if (draftTimer.current) { clearTimeout(draftTimer.current); draftTimer.current = null; }
     state.value = next; setValue(next); setRestoreVersion(version => version + 1);
+    onSelected?.(next.draftPrompt ?? "");
   }
   return { turns: value?.turns ?? [], pendingRequest: value?.pending ?? null, status, loading, restoreVersion,
     ready: current.current?.identity === identity && (current.current.volatile || current.current.session.getSnapshot().hydrated),
     saveError: recoveryError || ["error", "conflict"].includes(current.current?.session.getSnapshot().status ?? ""),
-    pending, complete, endWaiting, retry: () => recover(retry), useServerCopy: () => recover(useServerCopy), draftPrompt: value?.draftPrompt ?? "", setDraftPrompt,
+    pending, complete, endWaiting, retry: () => recover(retry), useServerCopy: (onSelected?: (draft: string) => void) => recover(() => useServerCopy(onSelected)), draftPrompt: value?.draftPrompt ?? "", setDraftPrompt,
     keepBrowserEdits: () => recover(async () => { const state = current.current; if (!state || state.identity !== identity) return;
       if (state.volatile) { await state.session.initialize(); if (!state.session.getSnapshot().hydrated) return;
         if (current.current !== state) return;

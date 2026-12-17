@@ -151,9 +151,11 @@ test('a failed register read is an error with retry, and the same page can recov
   ? route.fulfill({status:503,json:{error:'Repository records unavailable'}})
   : registerPage(route,[fixtureRecord])});
  const footer=h.control.getByRole('navigation',{name:'Repository pages'});
- await expect(footer.getByRole('alert')).toContainText('Repository records unavailable');
+ const failure=h.control.locator('[data-teras-register-body]').getByRole('alert');
+ await expect(failure).toContainText('Repository records unavailable');
+ await expect(footer).toHaveCount(0);
  await expect(h.control.getByText('No repositories match this search and filters.',{exact:true})).toHaveCount(0);
- failed=false;await footer.getByRole('button',{name:'Retry',exact:true}).click();
+ failed=false;await failure.getByRole('button',{name:'Retry',exact:true}).click();
  await expect(h.control.getByRole('row').filter({hasText:'synthetic-source'})).toBeVisible();
  expect(h.effects).toEqual([]);
 });

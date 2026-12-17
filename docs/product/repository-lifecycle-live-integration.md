@@ -68,7 +68,11 @@ reversal receipt selection remain on the server.
    Control to retrieve it. Retry is available if the verified owner result
    permits it.
 7. Use Repository History to inspect original actions and receipts, including
-   prior custody transfers.
+   prior custody transfers. Scroll to the end for more creation and linking
+   records. The timeline combines these with lifecycle events by time. When a
+   page adds events before the end or leaves too few rows to scroll, use
+   **Continue history**. Retry a failed read or use **Refresh history** if the
+   source changed. Losing access hides the affected receipts.
 
 Repository History also includes retained provisioning and existing-source
 linkage receipts bound to the repository's immutable provider identity. An

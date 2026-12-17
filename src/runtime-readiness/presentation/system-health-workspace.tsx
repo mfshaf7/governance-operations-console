@@ -7,7 +7,7 @@ import {
   TerasActionButton, TerasActionRow, TerasContentRegion, TerasContentTray, TerasDialogMetadata,
   TerasEmptyState, TerasLoadingState, TerasModalShell, TerasRecordCellText,
   TerasPanel, TerasPanelHeader, TerasPanelStack, TerasRecordTable, TerasSegmentedControl, TerasSelectField, TerasStatusPill,
-  TerasSummaryCard, TerasSummaryCardGrid, TerasTechnicalDetails,
+  TerasSummaryCard, TerasSummaryCardGrid,
   TerasZone, TerasZoneLayout,
   type TerasActivityLogEntry, type TerasRecordTableColumn, type TerasTone,
 } from "@/teras";
@@ -301,9 +301,9 @@ export function SystemHealthWorkspace({ status, statusLost, providerStatus, summ
                 : component ? <>
                   <TerasDialogMetadata ariaLabel="Service observations" items={[
                     { label: componentsUnavailable ? "Last recorded observation" : "Latest observation", value: formatSystemTime(component.checkedAt) },
+                    { label: "Instances ready", value: `${component.ready} of ${component.desired}` },
                     { label: "Coverage", value: selected === "temporal-frontend" ? "Instance readiness. Worker and workflow progress unverified." : "Instance readiness" },
                   ]} />
-                  <TerasTechnicalDetails items={[{ label: "Instances ready", value: `${component.ready} of ${component.desired}` }]} />
                   {componentId ? <RecentServiceEvents key={componentId} id={componentId} /> : null}
                 </> : <TerasEmptyState fill>No usable observation for this service.</TerasEmptyState>}
             </TerasContentRegion>

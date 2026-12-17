@@ -31,12 +31,14 @@ export function DeliveryRefinementWorkflowModal(props: SavedRefinementProps) {
 
 function RefinementWorkflowBody({
   readOnly = false,
+  returnLabel = "Back to Register",
   onClose,
   onCanonicalChanged,
   sourceWorkDesignPackage,
   workflow,
 }: {
   readOnly?: boolean;
+  returnLabel?: string;
   onClose: () => void;
   onCanonicalChanged?: () => Promise<void>;
   sourceWorkDesignPackage?:
@@ -62,7 +64,7 @@ function RefinementWorkflowBody({
         description={workflow.deliveryPackage.display_name}
         footer={
           <TerasActionButton onClick={onClose} emphasis="secondary">
-            Back to Register
+            {returnLabel}
           </TerasActionButton>
         }
         kicker="Refinement Workflow"
@@ -101,6 +103,7 @@ function RefinementWorkflowBody({
           <RefinementSessionFooter
             applyInFlight={controller.applyInFlight}
             readOnly={readOnly}
+            returnLabel={returnLabel}
             activeStep={sessionState.activeStep}
             blocked={controller.refinementBlocked}
             canApply={controller.canApply}

@@ -6,9 +6,9 @@ export function profileRequestSummary(request:ModelProfileRequestProjection):Mod
  return{request_id:request.request_id,revision:request.revision,display_name:request.request.profile_intent.display_name,requested_at:request.request.requested_at,review_state:request.review_state,fulfillment_state:request.fulfillment_state,next_action:request.next_action};
 }
 const keys=['request_id','revision','display_name','requested_at','review_state','fulfillment_state','next_action'].sort().join();
-export function assertModelProfileRequestPage(value:unknown,cursor:string|null=null):ModelProfileRequestPage {
+export function assertModelProfileRequestPage(value:unknown,cursor:string|null=null,limit=25):ModelProfileRequestPage {
  const page=value as ModelProfileRequestPage;
- if(!page||typeof page!=='object'||Object.keys(page).sort().join()!=='next_cursor,requests,schema_version'||page.schema_version!==1||!Array.isArray(page.requests)||page.requests.length>25)throw Error('Request history page is invalid.');
+ if(!page||typeof page!=='object'||Object.keys(page).sort().join()!=='next_cursor,requests,schema_version'||page.schema_version!==1||!Array.isArray(page.requests)||![25,50,100].includes(limit)||page.requests.length>limit)throw Error('Request history page is invalid.');
  let previous=cursor??'';
  for(const row of page.requests){
   if(!row||typeof row!=='object'||Object.keys(row).sort().join()!==keys)throw Error('Request history summary is invalid.');

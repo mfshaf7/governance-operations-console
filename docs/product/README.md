@@ -18,6 +18,8 @@ current and future product changes.
      context, operator surfaces, authorities, lifecycle, handoffs, runtime and
      release, and capability maturity.
 3. `operation-workbench-contract.md`
+   - Use the [read strategies and walkthrough checks](register-read-model.md)
+     for source selection, coverage, first use and search performance.
    - Shared Operation Workbench engineering, visual, workflow, panel, Teras,
      and drift-control rules.
    - Defines the canonical projection adoption rule and points to the executable

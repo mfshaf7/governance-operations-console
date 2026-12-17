@@ -12,7 +12,7 @@ if(fixture.capabilities.mode!=="live")throw new Error("Repository UI fixture mus
 const {projectRepositoryProvisioningResults,projectRepositoryCustodyResults,repositoryProvisionedRecordId}=createRequire(import.meta.url)("../../src/domain-workspaces/repository/live-runtime/repository-custody-live-projection.ts");
 const {projectRepositoryCurrentInventory}=createRequire(import.meta.url)("../../src/domain-workspaces/repository/live-runtime/repository-inventory-live-projection.ts");
 const {projectCanonicalRepositoryGateRequests,repositoryRequestState}=createRequire(import.meta.url)("../../src/domain-workspaces/operation-integrations/proposal-repository-live-projection.ts");
-const {repositoryMatchesSelection}=createRequire(import.meta.url)("../../src/domain-workspaces/repository/read-model/repository-register-selection.ts");
+const {repositoryMatchesSelection,repositoryRegisterStatuses}=createRequire(import.meta.url)("../../src/domain-workspaces/repository/read-model/repository-register-selection.ts");
 const base=process.env.CONSOLE_TEST_BASE_URL??"http://127.0.0.1:4317";
 test.use({viewport:{width:1700,height:1000},actionTimeout:15000});test.setTimeout(90000);
 
@@ -67,6 +67,11 @@ async function setup(page,{empty=false,lifecycle="unavailable",posture="active",
   const raw=empty?[]:[f.result],projected=projectRepositoryCustodyResults(projectRepositoryProvisioningResults([],Object.fromEntries(raw.map(row=>[row.request.request_id,row]))),Object.fromEntries(raw.map(row=>[repositoryProvisionedRecordId(row),row])));
   const registrations=internalRegistration?{mode:'current',instanceId:'synthetic-installation',recordIds:projected.map(row=>row.custody.workspaceOwnerRef),records:[{record_id:'repo:synthetic-source',version:7,record_digest:`sha256:${'a'.repeat(64)}`,phase:['proposed','admitted'].includes(internalRegistration)?'intake':'inventory',status:internalRegistration,provider_repository:{provider:'github',provider_repository_id:f.result.provider_readback.repository_identity.provider_repository_id,full_name:`${f.result.provider_readback.canonical_owner}/${f.result.provider_readback.canonical_name}`}}]}:{mode:'not-configured'};
   const records=projectRepositoryCurrentInventory(projected,inventoryAvailable?f.continuity:null,registrations).filter(row=>repositoryMatchesSelection(row,selection));
+  if(q.get("view")==="summary"){
+    const counts=Object.fromEntries(repositoryRegisterStatuses.map(status=>[status,0]));
+    for(const row of records)counts[row.admissionState]++;
+    return r.fulfill({json:{counts,next_cursor:null}});
+  }
   return r.fulfill({json:{mode:'live',status:'current',error:null,records,page:{selection,next_cursor:null,total:null}}});
  });
  await page.route("**/api/workspace-continuity",r=>inventoryAvailable?r.fulfill({json:f.continuity}):r.fulfill({status:503,json:{error:"Synthetic inventory unavailable"}}));
@@ -203,7 +208,8 @@ test("retained identity-bound provisioning history reports unavailable lifecycle
  await expect(history.getByText("Repository creation",{exact:true})).toBeVisible();
  await expect(history.getByText("Some history sources are unavailable.",{exact:false})).toBeVisible();
  await expect(history.getByText("No Repository receipts are recorded.",{exact:true})).toHaveCount(0);
-  await expect(history.getByText("1 event · Partial history",{exact:true})).toBeVisible();
+  await expect(history.getByRole("status").filter({hasText:"1 event"})).toBeVisible();
+  await expect(history.getByText(/Partial history\. Some history sources are unavailable/)).toBeVisible();
  await expect(history.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
  await expect(history.getByRole('button',{name:'Refresh history',exact:true})).toHaveCount(0);
  for(const width of [1200,1440,1700,1920]){
@@ -1273,7 +1279,7 @@ test('History has no permanent refresh and replaces a failed provider section wi
  await page.getByRole('button',{name:'View History',exact:true}).click();
  await expect(history.getByText('Refreshing',{exact:true})).toBeVisible();
  pendingResolve();
- const failure=history.getByRole('status').filter({hasText:'GitHub status could not be loaded'});
+ const failure=history.getByRole('alert').filter({hasText:'GitHub status could not be loaded'});
  await expect(failure.getByRole('button',{name:'Retry',exact:true})).toBeVisible();
  await expect(history.getByText('Observed at',{exact:true})).toHaveCount(0);
  await failure.screenshot({path:test.info().outputPath('provider-retry.png')});
@@ -1296,7 +1302,7 @@ test('a temporary History source failure retains available events until Retry su
  await page.getByRole('button',{name:'Review Repository',exact:true}).click();
  await page.getByRole('button',{name:'View History',exact:true}).click();
  const history=page.getByRole('dialog',{name:'Repository History',exact:true});
- const failure=history.getByRole('status').filter({hasText:'History could not be loaded'});
+ const failure=history.getByRole('alert').filter({hasText:'History could not be loaded'});
  await expect(failure.getByRole('button',{name:'Retry',exact:true})).toBeVisible();
  await expect(history.getByRole('list',{name:'Repository receipt timeline'})).toContainText('Repository creation');
  const parent=failure.locator('..'),button=failure.getByRole('button',{name:'Retry',exact:true});
@@ -1871,13 +1877,17 @@ for(const recorded of [false,true])test(`verification shows action-specific wait
  }
 });
 
-test("Repository summary and baseline columns survive an empty register search",async({page})=>{
+test("Repository counts follow search and recover when it clears without changing columns",async({page})=>{
  const h=await setup(page);const control=page.getByRole("dialog",{name:"Repositories",exact:true});
  const metrics=control.locator('[data-teras-record-control-summary-panel] [data-teras-summary-value]');
  await expect.poll(()=>metrics.first().textContent()).not.toBe("—");const initial=await metrics.allTextContents();expect(Number(initial[0])).toBeGreaterThan(0);
  await expect(control.getByRole("columnheader")).toHaveText(["No.","Repository","Visibility","Status","Action"]);
  await control.getByRole("searchbox",{name:"Search repositories",exact:true}).fill("no-matching-repository-test");
- await expect(control.getByText("No repositories match this search and filters.",{exact:true})).toBeVisible();await expect(metrics).toHaveText(initial);
+ await expect(control.getByText("No repositories match this search and filters.",{exact:true})).toBeVisible();
+ await expect(metrics).toHaveText(initial.map(()=>"0"));
+ await control.getByRole("searchbox",{name:"Search repositories",exact:true}).clear();
+ await expect(metrics).toHaveText(initial);
+ await expect(control.getByRole("columnheader")).toHaveText(["No.","Repository","Visibility","Status","Action"]);
  expect(h.writes).toEqual([]);
 });
 
@@ -1937,4 +1947,50 @@ test('repository setup history pages independently of its pending original and d
  await expect(history.getByRole('listitem')).toHaveCount(25);
  await expect(pager).toHaveCount(0);
  expect(cursors).toContain(50);expect(writes).toEqual([]);
+});
+
+test("repository timeline keeps its selection and discards superseded and denied pages",async({page})=>{
+ const {result,writes}=await setup(page,{lifecycle:"not-initialized"});
+ const cursors=["1".repeat(64),"2".repeat(64)];
+ const reads=[];
+ let deny=false;
+ await page.route("**/api/repositories/custody/requests*",route=>{
+  const query=new URL(route.request().url()).searchParams;
+  if(query.get("view")!=="requests" || !query.has("provider_repository_id"))return route.fallback();
+  const cursor=query.get("cursor");
+  reads.push(cursor);
+  if(deny || cursor===cursors[1])return route.fulfill({status:deny?403:400,json:{}});
+  const offset=cursor===cursors[0]?25:0;
+  const records=Array.from({length:25},(_,i)=>{
+   const row=structuredClone(result),n=offset+i+1;
+   row.request.request_id+="-"+n;
+   row.receipt.receipt_id+="-"+n;
+   row.receipt.completed_at=new Date(Date.UTC(2026,6,n,2)).toISOString();
+   row.receipt_ref.digest=row.receipt.integrity.content_digest="sha256:"+n.toString(16).padStart(64,"0");
+   row.receipt_ref.uri="oos://receipts/repository-custody/sample-"+n+".json";
+   return row;
+  });
+  return route.fulfill({json:{schema_version:1,mode:"live",status:"current",records,next_cursor:cursors[offset/25],error:null}});
+ });
+ await page.getByRole("button",{name:"Review Repository",exact:true}).click();
+ await page.getByRole("button",{name:"View History",exact:true}).click();
+ const history=page.getByRole("dialog",{name:"Repository History",exact:true});
+ const list=history.getByRole("list",{name:"Repository receipt timeline"});
+ const events=list.getByRole("listitem");
+ const end=()=>list.evaluate(el=>{el.scrollTop=el.scrollHeight});
+ await expect(events).toHaveCount(26);
+ const selected=events.nth(3).getByRole("button");
+ await selected.click();
+ await end();
+ await expect(events).toHaveCount(51);
+ await expect(selected).toHaveAttribute("aria-pressed","true");
+ await end();
+ await history.getByRole("button",{name:"Refresh history",exact:true}).click();
+ await expect(events).toHaveCount(26);
+ deny=true;
+ await end();
+ await expect(history.getByRole("alert")).toContainText("Check your sign-in");
+ await expect(events).toHaveCount(0);
+ expect(reads).toEqual([null,...cursors,null,cursors[0]]);
+ expect(writes).toEqual([]);
 });

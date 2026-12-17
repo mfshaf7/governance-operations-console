@@ -12,7 +12,7 @@ import type { ConsoleSurfaceEntryIntent } from "../../../../console-architecture
 import type { OperationWorkbenchDomainContract } from "../../../../operation-workbench/operation-workbench-contract.ts";
 import { useConsoleRuntimeCapabilities } from "../../../../console-integration/configuration/use-console-runtime-capabilities.ts";
 import { deliveryModelForScope } from "../../live-runtime/delivery-history-projection.ts";
-import { useDeliveryWorkspaceLiveRuntime } from "../../live-runtime/use-delivery-workspace-live-runtime.ts";
+import { useDeliveryWorkspaceLiveRuntime, type DeliveryOverviewReadFailure } from "../../live-runtime/use-delivery-workspace-live-runtime.ts";
 import { projectCanonicalDeliveryWorkspace } from "../../live-runtime/delivery-workspace-live-projection.ts";
 import {
   resolveConsolePrimaryRecordIsolation,
@@ -95,6 +95,8 @@ export function DeliveryWorkspaceController({
       baseModel={baseModel}
       currentInventoryAvailable={Boolean(selectedBaseModel)}
       operatingReadPending={!live.error}
+      overviewReadFailure={live.error}
+      onRetryOverview={live.refresh}
       allowLocalProjection={primaryRecordIsolation.fixtureAllowed}
       onSourceRefresh={async () => { if (independent) live.invalidate(); else await live.refresh(); }}
       contract={contract}
@@ -109,6 +111,8 @@ function AvailableDeliveryWorkspaceController({
   setActiveWorkspaceSurfaceId,
   currentInventoryAvailable,
   operatingReadPending,
+  overviewReadFailure,
+  onRetryOverview,
   allowLocalProjection,
   onSourceRefresh,
   baseModel,
@@ -120,6 +124,8 @@ function AvailableDeliveryWorkspaceController({
   setActiveWorkspaceSurfaceId: (surface: DeliveryWorkspaceSurfaceId) => void;
   currentInventoryAvailable: boolean;
   operatingReadPending: boolean;
+  overviewReadFailure: DeliveryOverviewReadFailure | null;
+  onRetryOverview: () => Promise<void>;
   allowLocalProjection: boolean;
   onSourceRefresh: () => Promise<void>;
   baseModel: DeliveryReadModel;
@@ -228,6 +234,8 @@ function AvailableDeliveryWorkspaceController({
       activeSurfaceId={activeWorkspaceSurfaceId}
       currentInventoryAvailable={currentInventoryAvailable}
       operatingReadPending={operatingReadPending}
+      overviewReadFailure={overviewReadFailure}
+      onRetryOverview={onRetryOverview}
       contract={contract}
       entryIntent={entryIntent}
       executionCount={executionCount}

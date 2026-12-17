@@ -50,8 +50,8 @@ type Options = Readonly<{
 
 export async function listModelProfileRequestPage(cursor:string|null=null,options:Options={},filters=new URLSearchParams()) {
   if(cursor!==null)assertModelProfileRequestId(cursor);
-  const query=new URLSearchParams(filters);query.set('limit','25');query.set('view','summary');if(cursor)query.set('cursor',cursor);
-  try{return assertModelProfileRequestPage(await request('/v1/model-profile-requests?'+query,{method:'GET'},options),cursor);}
+  const query=new URLSearchParams(filters);if(!query.has('limit'))query.set('limit','25');query.set('view','summary');if(cursor)query.set('cursor',cursor);
+  try{return assertModelProfileRequestPage(await request('/v1/model-profile-requests?'+query,{method:'GET'},options),cursor,Number(query.get('limit')));}
   catch(error){if(error instanceof ModelOperationsOosError)throw error;throw projectionError(error instanceof Error?error.message:'Request history page is invalid.');}
 }
 

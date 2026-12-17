@@ -97,6 +97,16 @@ export function proposalHubStatusProjection({
     };
   }
 
+  if (proposal.status === "waiting-on-repository" && proposal.repoGate.confirmationPending) {
+    return {
+      title: "Repository confirmation pending",
+      description: "The selected repository is recorded. Handoff stays blocked until its confirmation is verified.",
+      facts: baseFacts,
+      pillLabel: proposalStatusPillLabel(proposal),
+      tone: "warn",
+    };
+  }
+
   if (handoffApplied && handoffDraft) {
     const handoffCopy = proposalHandoffResultCopy(handoffDraft.result);
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { pollVisible } from "./poll-visible";
+
 import { useEffect, useRef, useState } from "react";
 import type {
   ResourcePanelTab,
@@ -47,16 +49,23 @@ export function useWslResourceTelemetry({
 
     let cancelled = false;
 
-    async function loadResources() {
+    async function loadResources(signal: AbortSignal) {
       try {
-        const response = await fetch("/api/wsl-resources", { cache: "no-store" });
+        const response = await fetch("/api/wsl-resources", { cache: "no-store", signal });
 
+        if (!cancelled && (response.status === 401 || response.status === 403)) {
+          setLatest(null);
+          setSamples([]);
+          previousCpuCounters.current = null;
+          previousNetworkCounters.current = null;
+        }
         if (!response.ok) {
           throw new Error(`metrics endpoint returned ${response.status}`);
         }
 
         const snapshot = (await response.json()) as WslResourceSnapshot;
 
+        signal.throwIfAborted();
         if (cancelled) {
           return;
         }
@@ -101,12 +110,11 @@ export function useWslResourceTelemetry({
       }
     }
 
-    void loadResources();
-    const interval = window.setInterval(() => void loadResources(), 3000);
+    const stop = pollVisible(loadResources, 3000);
 
     return () => {
       cancelled = true;
-      window.clearInterval(interval);
+      stop();
     };
   }, [activeResourceScenario.samples, usingMockResources]);
 

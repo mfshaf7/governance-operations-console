@@ -23,6 +23,7 @@ import { RegisteredModelInspector } from "./registered-model-inspector.tsx";
 
 type Props = {
   preferredBackendId?:string|null;
+  preferredModel?:string;
   open: boolean;
   onClose: () => void;
   runtime: ReturnType<typeof useModelRuntime>;
@@ -37,7 +38,7 @@ type Props = {
 type ModelRow = ReturnType<typeof registeredModelsForBackend>[number];
 
 export function ModelRegistrationsDialog({
-  open, onClose, preferredBackendId, runtime, registry, connections, backendLabels, changesBlocked, onSubmit, onOpenConnections,
+  open, onClose, preferredBackendId, preferredModel, runtime, registry, connections, backendLabels, changesBlocked, onSubmit, onOpenConnections,
 }: Props) {
   const [backendId, setBackendId] = useState("");
   const [selectedId, setSelectedId] = useState("");
@@ -62,7 +63,7 @@ export function ModelRegistrationsDialog({
   const query = search.trim().toLowerCase();
   const filtered = rows.filter(row => row.model.toLowerCase().includes(query) &&
     (healthFilter === "all" || healthFilter === modelHealth.get(row.id)));
-  const page = useRegisterPage(filtered, JSON.stringify([backend?.backend_id, query, healthFilter, open]), 'Registered models');
+  const page = useRegisterPage(filtered, JSON.stringify([backend?.backend_id, query, healthFilter]), 'Registered models');
   const selected = filtered.find(row => row.id === selectedId) ?? page.rows[0] ?? null;
   const catalogue = runtime.catalogue?.backend_id === backend?.backend_id ? runtime.catalogue : null;
   const candidates = catalogue?.models.filter(item => !rows.some(row => row.model === item.model)) ?? [];
@@ -82,7 +83,14 @@ export function ModelRegistrationsDialog({
     }
   }, [backendId, registry, runtime.clearCatalogue]);
 
-  useEffect(()=>{if(open&&preferredBackendId){setBackendId(preferredBackendId);setSelectedId("");setSearch("");setHealthFilter("all");setCandidate("");setAdding(false);runtime.clearCatalogue();}},[open,preferredBackendId,runtime.clearCatalogue]);
+  useEffect(() => {
+    if (!open || !preferredBackendId) return;
+    setBackendId(preferredBackendId);
+    const target = Object.entries(registry.configuration.configuration.models)
+      .find(([,row]) => row.backend_id === preferredBackendId && row.model === preferredModel);
+    setSelectedId(target?.[0] ?? "");
+    setSearch(""); setHealthFilter("all"); setCandidate(""); setAdding(false); runtime.clearCatalogue();
+  }, [open, preferredBackendId, preferredModel, runtime.clearCatalogue]);
   useEffect(() => { if (!open) { setLocalRuntimeOpen(false); setRemoval(null); } }, [open]);
 
   const submit = (action: ModelAction, input: Record<string, unknown>) => {

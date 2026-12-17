@@ -71,7 +71,7 @@ export function deliveryPackageMatchesWorkflowPhase(deliveryPackage: DeliveryPac
   if (deliveryPackage.backend_status === "parked") return false;
   const navigation = deliveryPackage.execution_navigation;
   if (workflowPhase === "refinement" && navigation) {
-    return Boolean(navigation.refinement_governance_pending || navigation.refinement_work_item_ids.length ||
+    return Boolean(navigation.refinement_governance_pending || navigation.refinement_work_item_ids?.length ||
       (navigation.planning_prepared_work_item_ids === undefined && deliveryPackage.workflow_phase === "refinement"));
   }
   return deliveryPackage.workflow_phase === workflowPhase;
