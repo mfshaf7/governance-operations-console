@@ -7652,7 +7652,7 @@ button.terasSurfaceSummaryStatusPill:focus-visible {
 /* Keep the heavier face out of font matching for the rest of the Console. */
 @font-face {
   font-family: "IBM Plex Mono Timeline";
-  src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-600-normal.woff2") format("woff2");
+  src: url("../../node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-600-normal.woff2") format("woff2");
   font-display: swap;
   font-style: normal;
   font-weight: 600;
