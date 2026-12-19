@@ -8,7 +8,9 @@ on:
 
 jobs:
   repository:
-    runs-on: ubuntu-latest
+    # Playwright 1.60 cannot install the Chromium shell on Ubuntu 26.04.
+    # Recheck the runner when upgrading the locked browser dependency.
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
