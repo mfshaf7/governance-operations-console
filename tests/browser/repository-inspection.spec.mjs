@@ -1,3 +1,4 @@
+import { mockRepositoryRegister } from "../support/repository-register-fixture.mjs";
 import { preparation as instancePreparation, result as instanceResult, bind as bindInstance } from "../support/instance-intake-fixture.mjs";
 import {test,expect} from "@playwright/test";
 import {providerLookupFor,lifecycleAuditFor} from "../support/repository-history-fixture.mjs";
@@ -9,12 +10,14 @@ const fixtures=JSON.parse(execFileSync(process.execPath,["--experimental-strip-t
  "import {repositoryUiFixture} from './tests/support/repository-ui-fixture.mjs'; process.stdout.write(JSON.stringify({own:await repositoryUiFixture(),other:await repositoryUiFixture({proposalId:'idea-852'}),standalone:await repositoryUiFixture({proposalId:null})}));"],{encoding:"utf8"}));
 const fixture=fixtures.own;
 if(fixture.capabilities.mode!=="live")throw new Error("Repository UI fixture must provide complete synthetic runtime configuration.");
-const {projectRepositoryProvisioningResults,projectRepositoryCustodyResults,repositoryProvisionedRecordId}=createRequire(import.meta.url)("../../src/domain-workspaces/repository/live-runtime/repository-custody-live-projection.ts");
+const {projectRepositoryCustodyResults}=createRequire(import.meta.url)("../../src/domain-workspaces/repository/live-runtime/repository-custody-live-projection.ts");
 const {projectRepositoryCurrentInventory}=createRequire(import.meta.url)("../../src/domain-workspaces/repository/live-runtime/repository-inventory-live-projection.ts");
 const {projectCanonicalRepositoryGateRequests,repositoryRequestState}=createRequire(import.meta.url)("../../src/domain-workspaces/operation-integrations/proposal-repository-live-projection.ts");
-const {repositoryMatchesSelection,repositoryRegisterStatuses}=createRequire(import.meta.url)("../../src/domain-workspaces/repository/read-model/repository-register-selection.ts");
+const {repositoryMatchesSelection}=createRequire(import.meta.url)("../../src/domain-workspaces/repository/read-model/repository-register-selection.ts");
 const base=process.env.CONSOLE_TEST_BASE_URL??"http://127.0.0.1:4317";
-test.use({viewport:{width:1700,height:1000},actionTimeout:15000});test.setTimeout(90000);
+test.use({ actionTimeout: 15000 });
+if (!process.env.CONSOLE_BROWSER_SMOKE) test.use({ viewport: { width: 1700, height: 1000 } });
+test.setTimeout(90000);
 
 function custodyPageFor(route, records) {
  const query=new URL(route.request().url()).searchParams;
@@ -61,19 +64,7 @@ async function setup(page,{empty=false,lifecycle="unavailable",posture="active",
   registry.records=f.continuity.inventory.map(row=>({id:row.record_id,name:row.name,kind:row.kind,version:row.record_version,record_digest:row.record_digest,posture:row.posture,maturity:null,owner_refs:[row.name],lineage:row.lineage,last_mutation:{action:row.last_mutation.action,applied_at:row.last_mutation.applied_at,id:row.last_mutation.id,readiness_ref:row.last_mutation.readiness_ref,request_ref:row.last_mutation.request_ref}}));
   return r.fulfill({json:registry});
  });
- await page.route('**/api/repositories/register?*',r=>{
-  if(internalRegistration==='unavailable')return r.fulfill({status:503,json:{error:'Synthetic register source unavailable'}});
-  const q=new URL(r.request().url()).searchParams,selection={query:q.get('q')??'',status:q.get('status')??'all',account:q.get('account')??'all'};
-  const raw=empty?[]:[f.result],projected=projectRepositoryCustodyResults(projectRepositoryProvisioningResults([],Object.fromEntries(raw.map(row=>[row.request.request_id,row]))),Object.fromEntries(raw.map(row=>[repositoryProvisionedRecordId(row),row])));
-  const registrations=internalRegistration?{mode:'current',instanceId:'synthetic-installation',recordIds:projected.map(row=>row.custody.workspaceOwnerRef),records:[{record_id:'repo:synthetic-source',version:7,record_digest:`sha256:${'a'.repeat(64)}`,phase:['proposed','admitted'].includes(internalRegistration)?'intake':'inventory',status:internalRegistration,provider_repository:{provider:'github',provider_repository_id:f.result.provider_readback.repository_identity.provider_repository_id,full_name:`${f.result.provider_readback.canonical_owner}/${f.result.provider_readback.canonical_name}`}}]}:{mode:'not-configured'};
-  const records=projectRepositoryCurrentInventory(projected,inventoryAvailable?f.continuity:null,registrations).filter(row=>repositoryMatchesSelection(row,selection));
-  if(q.get("view")==="summary"){
-    const counts=Object.fromEntries(repositoryRegisterStatuses.map(status=>[status,0]));
-    for(const row of records)counts[row.admissionState]++;
-    return r.fulfill({json:{counts,next_cursor:null}});
-  }
-  return r.fulfill({json:{mode:'live',status:'current',error:null,records,page:{selection,next_cursor:null,total:null}}});
- });
+ await mockRepositoryRegister(page, f, {empty, inventoryAvailable, internalRegistration});
  await page.route("**/api/workspace-continuity",r=>inventoryAvailable?r.fulfill({json:f.continuity}):r.fulfill({status:503,json:{error:"Synthetic inventory unavailable"}}));
  await page.route("**/api/workspace-intake/requests?*",r=>r.fulfill({json:{schema_version:1,workflow_id:"workspace-intake",
   target:{kind:"repo",name:"synthetic-source",record_id:"repo:synthetic-source"},custody_request_id:f.result.request.request_id,
@@ -142,7 +133,7 @@ test("Repository keeps the shared two-panel overview and its register/selected l
  expect(writes).toEqual([]);
 });
 
-test("live registration hands the exact repository from Control to the single Registry onboarding path",async({page})=>{
+test("live registration hands the exact repository from Control to the single Registry onboarding path",{ tag: "@smoke" }, async({page})=>{
  const {writes,result}=await setup(page,{posture:"unregistered"});const journalReads=[];
  page.on("request",r=>{if(new URL(r.url()).pathname==="/api/workspace-intake/requests")journalReads.push(r.url());});
  await page.getByRole('dialog',{name:'Repositories',exact:true}).getByRole('button',{name:'Continue onboarding in Registry',exact:true}).click();
@@ -1746,7 +1737,7 @@ test('onboarding retries failed history, shows loading and restores completed an
  expect(writes).toEqual([]);
 });
 
-test('internal repository registration controls admission and verification without a legacy Git row',async({page})=>{
+test('internal repository registration controls admission and verification without a legacy Git row',{ tag: "@smoke" }, async({page})=>{
  const {writes}=await setup(page,{posture:'unregistered',internalRegistration:'active',requests:'none'});
  const control=page.getByRole('dialog',{name:'Repositories',exact:true});
  await expect(control.getByRole('button',{name:'Review Repository',exact:true})).toBeEnabled();

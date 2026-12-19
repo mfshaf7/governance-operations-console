@@ -36,5 +36,11 @@ jobs:
       - name: Validate approved product baseline
         run: npm run check
 
+      - name: Install Chromium for workflow checks
+        run: node node_modules/playwright/cli.js install --with-deps --only-shell chromium
+
+      - name: Check the built Console in Chromium
+        run: npm run test:browser
+
       - name: Audit production dependencies
         run: npm audit --omit=dev

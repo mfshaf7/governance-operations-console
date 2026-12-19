@@ -172,6 +172,16 @@ service existence and source merge alone do not establish operating readiness.
 Use `npm run check` for the complete architecture, semantic, type, and
 production-build validation.
 
+After the build, install the locked browser once with
+`node node_modules/playwright/cli.js install --only-shell chromium` and run
+`npm run test:browser`. This checks Model Operations, private repository
+creation and linking, onboarding, recovery of pending setup, Proposal paging
+and retry, and Governance Activity.
+It starts its own loopback server on port 4391, uses sample responses and
+stops the server afterward. Keep that port free. This small check runs in CI
+and complements the wider release walkthrough. Mark an additional case with
+`@smoke` and include its file in the smoke configuration when extending it.
+
 The Proposal live adapter is configured through the server-only environment
 boundary documented in
 [`docs/product/proposal-live-integration.md`](docs/product/proposal-live-integration.md).
