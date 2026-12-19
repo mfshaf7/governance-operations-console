@@ -280,7 +280,7 @@ test('Model event inspection keeps recovery and sign-in bound to the latest stat
   expect(h.errors).toEqual([]);
 });
 
-test('Model restoration compares only the selected revision and blocks a stale response', async ({page}) => {
+test('Model restoration compares only the selected revision and blocks a stale response', { tag: "@smoke" }, async ({page}) => {
   const previous = structuredClone(fixture.registry.configuration);
   previous.revision = 0;
   previous.digest = previous.history[0].digest;
@@ -301,19 +301,19 @@ test('Model restoration compares only the selected revision and blocks a stale r
   });
   const setup = page.getByRole('dialog',{name:'Model Operations',exact:true});
   await setup.getByRole('radio',{name:'Models & routing',exact:true}).click();
-  await setup.getByRole('button',{name:'Restore settings',exact:true}).click();
-  const picker = page.getByRole('dialog',{name:'Restore previous settings',exact:true});
-  await picker.getByRole('button',{name:'Previous configuration'}).click();
-  await page.getByRole('option',{name:'Revision 0',exact:true}).click();
+  await setup.getByRole('button',{name:'Versions',exact:true}).click();
+  const picker = page.getByRole('dialog',{name:'Configuration versions',exact:true});
+  await picker.getByRole('button',{name:'Previous version'}).click();
+  await page.getByRole('option',{name:'Version 0',exact:true}).click();
   expect(reads).toEqual([]);
-  await picker.getByRole('button',{name:'Review restoration'}).click();
-  const comparison = page.getByRole('dialog',{name:'Review revision 0',exact:true});
-  const confirm = comparison.getByRole('button',{name:'Restore settings',exact:true});
+  await picker.getByRole('button',{name:'Compare versions'}).click();
+  const comparison = page.getByRole('dialog',{name:'Version 1 → Version 0',exact:true});
+  const confirm = comparison.getByRole('button',{name:'Restore configuration',exact:true});
   await expect(comparison).toContainText('Medium');
   await expect(confirm).toBeEnabled();
-  await comparison.getByRole('button',{name:'Back',exact:true}).click();
+  await comparison.getByRole('button',{name:'Back to versions',exact:true}).click();
   previous.current_revision++;
-  await picker.getByRole('button',{name:'Review restoration'}).click();
+  await picker.getByRole('button',{name:'Compare versions'}).click();
   await expect(comparison).toContainText('Settings changed');
   await expect(confirm).toBeDisabled();
   await expect(comparison).not.toContainText('Medium');

@@ -1,7 +1,8 @@
 import { test, expect } from "../support/filled-surface-layout.mjs";
 
 const base = process.env.CONSOLE_TEST_BASE_URL ?? "http://127.0.0.1:4317";
-test.use({ viewport: { width: 1700, height: 1000 }, actionTimeout: 15000 });
+test.use({ actionTimeout: 15000 });
+if (!process.env.CONSOLE_BROWSER_SMOKE) test.use({ viewport: { width: 1700, height: 1000 } });
 test.setTimeout(90000);
 
 async function open(page, { offline = false, view = "runtime" } = {}) {
@@ -62,7 +63,7 @@ test("read-only preview keeps the shared compact layout, workflow search and sel
   expect(writes).toEqual([]); expect(ownerReads.filter(url => !url.endsWith("/registry"))).toEqual([]);
 });
 
-test("focused sample inspectors preserve saved effort and fallback without creating owner requests", async ({ page }) => {
+test("focused sample inspectors preserve saved effort and fallback without creating owner requests", { tag: "@smoke" }, async ({ page }) => {
   const { control, writes, ownerReads } = await open(page);
   await control.getByRole("button", { name: "Review routing", exact: true }).click();
   const routing = page.getByRole("dialog", { name: "Workflow routing", exact: true });
@@ -81,8 +82,8 @@ test("focused sample inspectors preserve saved effort and fallback without creat
   await registrations.getByRole("button", { name: "Back to Models & routing", exact: true }).click();
   await control.getByRole("button", { name: "Operation history", exact: true }).click();
   const history = page.getByRole("dialog", { name: "Model operation history", exact: true });
-  await expect(history.getByText("Sample operations for inspection.", { exact: true })).toBeVisible();
-  await expect(history.getByRole("button", { name: "Review restoration", exact: true })).toHaveCount(0);
+  await expect(history.getByText(/Sample records\..*Registrations, sign-ins/)).toBeVisible();
+  await expect(history.getByRole("button", { name: "Compare versions", exact: true })).toHaveCount(0);
   const search = history.getByLabel("Search model operations", {exact: true});
   await search.fill("reasoning");
   await expect(history.getByRole("row").filter({hasText:"Save model routing"})).toHaveCount(0);
@@ -101,18 +102,18 @@ test("focused sample inspectors preserve saved effort and fallback without creat
   await expect(history).toContainText("No sample operation matches that reference.");
   await history.getByRole("button", { name: "Back to operations", exact: true }).click();
   await history.getByRole("button", { name: "Back to Models & routing", exact: true }).click();
-  await control.getByRole("button", { name: "Restore settings", exact: true }).click();
-  const settings = page.getByRole("dialog", { name: "Restore previous settings", exact: true });
-  await expect(settings.getByRole("button", { name: "Review restoration" })).toBeDisabled();
-  await settings.getByRole("button", { name: "Previous configuration", exact: true }).click();
-  await page.getByRole("option", { name: "Revision 0", exact: true }).click();
-  await settings.getByRole("button", { name: "Review restoration" }).click();
-  const comparison = page.getByRole("dialog", { name: "Review revision 0", exact: true });
+  await control.getByRole("button", { name: "Versions", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Configuration versions", exact: true });
+  await expect(settings.getByRole("button", { name: "Compare versions" })).toBeDisabled();
+  await settings.getByRole("button", { name: "Previous version", exact: true }).click();
+  await page.getByRole("option", { name: "Version 0", exact: true }).click();
+  await settings.getByRole("button", { name: "Compare versions" }).click();
+  const comparison = page.getByRole("dialog", { name: "Version 1 → Version 0", exact: true });
   await expect(comparison).toContainText("Medium");
   await expect(comparison).toContainText("High");
-  await expect(comparison.getByRole("button", { name: "Restore settings", exact: true })).toBeDisabled();
-  await comparison.getByRole("button", { name: "Back", exact: true }).click();
-  await settings.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(comparison.getByRole("button", { name: "Restore configuration", exact: true })).toBeDisabled();
+  await comparison.getByRole("button", { name: "Back to versions", exact: true }).click();
+  await settings.getByRole("button", { name: "Back to Models & routing", exact: true }).click();
   await control.getByRole("button", { name: "Models & connections", exact: true }).click();
   await expect(registrations.getByRole("button", { name: "Add / manage API connections", exact: true })).toBeEnabled();
   await registrations.getByRole("button", { name: "Back to Models & routing", exact: true }).click();

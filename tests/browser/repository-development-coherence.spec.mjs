@@ -1,10 +1,12 @@
+import { mockRepositoryRegister } from "../support/repository-register-fixture.mjs";
 import {test,expect} from '@playwright/test';
 import {execFileSync} from 'node:child_process';
 import {providerLookupFor} from '../support/repository-history-fixture.mjs';
 const fixtures=JSON.parse(execFileSync(process.execPath,['--experimental-strip-types','--disable-warning=MODULE_TYPELESS_PACKAGE_JSON','--input-type=module','-e',
   "import {repositoryUiFixture} from './tests/support/repository-ui-fixture.mjs';process.stdout.write(JSON.stringify({public:await repositoryUiFixture({proposalId:null,visibility:'public'}),private:await repositoryUiFixture({proposalId:null})}));"],{encoding:'utf8'}));
 const base=process.env.CONSOLE_TEST_BASE_URL??'http://127.0.0.1:4317';
-test.use({viewport:{width:1700,height:1000}});test.setTimeout(90000);
+if (!process.env.CONSOLE_BROWSER_SMOKE) test.use({ viewport: { width: 1700, height: 1000 } });
+test.setTimeout(90000);
 const profile={schema_version:1,profile_id:'synthetic-source-controls',owner_repo:'synthetic-source',commands:[],application_verification:{mode:'unconfigured',manual_checks:[]}};
 const pendingRequest={operation:'bootstrap',requestId:'bootstrap-request:retained-synthetic',ownerRepo:'synthetic-source',state:'existing-controls-inspected',revision:'2026-10-19T01:01:00.000Z',sourceRevision:null,
   sourceStartDigest:'sha256:'+'1'.repeat(64),sessionId:null,sourceIntentRef:null,nextAction:'owner-bootstrap-existing-checkout-recovery-required',draft:null,sourceDelivery:{},
@@ -32,6 +34,7 @@ async function open(page,{visibility='public',eligibility='ready',pending=false}
     if(!['GET','HEAD','OPTIONS'].includes(q.method()))effects.push({path,body:q.postDataJSON()});
     return route.abort();
   });
+  await mockRepositoryRegister(page, f);
   await page.goto(base,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>{const b=document.querySelector('button[title="Open REPOSITORY"]'),k=b&&Object.keys(b).find(k=>k.startsWith('__reactProps$'));return Boolean(k&&b[k].onClick);});
   await page.locator('button[title="Open REPOSITORY"]').click();
@@ -40,29 +43,30 @@ async function open(page,{visibility='public',eligibility='ready',pending=false}
   return {control,calls,effects,release};
 }
 
-test('Creation discloses the private setup limit before submission and never changes visibility automatically',async({page},info)=>{
+test('Creation discloses the private setup limit before submission and never changes visibility automatically',{ tag: "@smoke" }, async({page},info)=>{
   const h=await open(page);
   await h.control.getByRole('button',{name:'Create repository',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'Create a repository',exact:true});
   await expect(dialog.getByRole('button',{name:'Repository visibility',exact:true})).toContainText('Private');
-  await expect(dialog.getByRole('heading',{name:'Private-source setup is not available yet',exact:true})).toBeVisible();
-  await expect(dialog).toContainText('Creation and linking preserve the chosen visibility.');
+  await expect(dialog.getByRole('heading',{name:'Private source requires approved access',exact:true})).toBeVisible();
+  await expect(dialog).toContainText('without changing its visibility.');
+  await expect(dialog).toContainText('require approved access');
   await dialog.screenshot({path:info.outputPath('private-creation.png')});
   await dialog.getByRole('button',{name:'Repository visibility',exact:true}).click();
   await page.getByRole('option',{name:'Public',exact:true}).click();
   await expect(dialog.getByRole('heading',{name:'Current repository setup scope',exact:true})).toBeVisible();
-  await expect(dialog.getByRole('heading',{name:'Private-source setup is not available yet',exact:true})).toHaveCount(0);
+  await expect(dialog.getByRole('heading',{name:'Private source requires approved access',exact:true})).toHaveCount(0);
   expect(h.effects).toEqual([]);expect(h.calls).toEqual([]);
 });
 
-test('Linking a private repository shows its setup scope after lookup without changing its visibility',async({page})=>{
+test('Linking a private repository shows its setup scope after lookup without changing its visibility',{ tag: "@smoke" }, async({page})=>{
   const h=await open(page,{visibility:'private'});
   await h.control.getByRole('button',{name:'Link existing repository',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'Link existing repository',exact:true});
   await dialog.getByRole('textbox',{name:'GitHub repository URL',exact:true}).fill(fixtures.private.result.provider_readback.canonical_url);
   await dialog.getByRole('button',{name:'Check repository',exact:true}).click();
-  await expect(dialog.getByRole('heading',{name:'Private-source setup is not available yet',exact:true})).toBeVisible();
-  await expect(dialog.getByText('private',{exact:true})).toBeVisible();
+  await expect(dialog.getByRole('heading',{name:'Private source requires approved access',exact:true})).toBeVisible();
+  await expect(dialog.getByText('Private',{exact:true})).toBeVisible();
   expect(h.effects).toEqual([]);
 });
 
@@ -94,12 +98,21 @@ for(const eligibility of ['ready','denied','transient','delayed'])test(`Applicat
   expect(h.effects).toEqual([]);
 });
 
-test('An original pending setup resumes without creating a verification preparation or replacement request',async({page})=>{
+test('An original pending setup resumes without creating a verification preparation or replacement request', { tag: "@smoke" }, async({page})=>{
   const h=await open(page,{pending:true});
   await h.control.getByRole('button',{name:'Application verification',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'Application verification',exact:true});
-  await expect(dialog.getByText('Selected request',{exact:true})).toBeVisible();
-  await expect(dialog.getByRole('button',{name:'Recover original owner checkout',exact:true})).toBeVisible();
+  await expect(dialog.getByText('Existing request',{exact:true})).toBeVisible();
   await expect(dialog.getByRole('textbox',{name:'Check 1: action',exact:true})).toHaveCount(0);
+  const original = page.waitForRequest(request =>
+    request.method() === 'GET' &&
+    new URL(request.url()).pathname === '/api/repository-owner-bootstrap/requests/' + encodeURIComponent(pendingRequest.requestId)
+  );
+  await dialog.getByRole('button',{name:'Open repository setup request',exact:true}).click();
+  await original;
+  const setup = page.getByRole('dialog',{name:'Repository setup',exact:true});
+  await expect(setup.getByText('Selected request',{exact:true})).toBeVisible();
+  await expect(setup.getByRole('button',{name:'Continue original checkout',exact:true})).toBeEnabled();
+  await expect(setup.getByRole('textbox',{name:'Check 1: action',exact:true})).toHaveCount(0);
   expect(h.calls).toEqual([]);expect(h.effects).toEqual([]);
 });

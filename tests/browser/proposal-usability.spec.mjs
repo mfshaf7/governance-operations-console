@@ -4,7 +4,9 @@ import {createHash} from 'node:crypto';
 import {proposalCompletionRecord,proposalCompletionRoute} from '../support/proposal-completion-fixture.mjs';
 const base=process.env.CONSOLE_TEST_BASE_URL??'http://127.0.0.1:4317';
 const fixture=JSON.parse(execFileSync(process.execPath,['--experimental-strip-types','--disable-warning=MODULE_TYPELESS_PACKAGE_JSON','--input-type=module','-e',"import {repositoryUiFixture} from './tests/support/repository-ui-fixture.mjs';process.stdout.write(JSON.stringify(await repositoryUiFixture()));"],{encoding:'utf8'}));
-test.use({viewport:{width:1700,height:1000},actionTimeout:15000});test.setTimeout(90000);
+test.use({ actionTimeout: 15000 });
+if (!process.env.CONSOLE_BROWSER_SMOKE) test.use({ viewport: { width: 1700, height: 1000 } });
+test.setTimeout(90000);
 function record(id,title,status='captured') {
  return {...proposalCompletionRecord({proposal_id:`idea-${id}`,record_ref:`openproject://work_packages/${id}`,title,status,triage_summary:status==='captured'?null:'Original review.',decision_notes:null,source:{ingress:'console',surface:'governance-operations-console',native_ref:{},context_ref:{}}}),summaryOnly:false,creationKnown:true};
 }
@@ -302,7 +304,7 @@ test('primary agent includes a visited project only after explicit choice, with 
  expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);
 });
 
-test('register replaces pages, selected records load independently, and sparse search reaches older records',async({page})=>{
+test('register replaces pages, selected records load independently, and sparse search reaches older records',{ tag: "@smoke" }, async({page})=>{
  const h=await open(page);
  await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'})).toBeVisible();
  await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'}).getByRole('cell').first()).toHaveText('01');
@@ -348,7 +350,7 @@ for(const status of [503,403])test(`page failure ${status} preserves readable re
  expect(h.errors).toEqual([]);
 });
 
-test('source error offers retry without substituting preview records',async({page})=>{
+test('source error offers retry without substituting preview records',{ tag: "@smoke" }, async({page})=>{
  const h=await open(page,{registerFailure:503});
  const failedLoad=page.locator('[data-proposal-register]').getByRole('alert');
  await expect(page.getByRole('navigation',{name:'Proposal pages'})).toHaveCount(0);
