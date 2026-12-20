@@ -10,6 +10,11 @@ current and future product changes.
 
 ## Read Order
 
+For a walkthrough, use the [current inventory](walkthrough-inventory.md) to
+locate the last decision, its evidence and any outstanding checks. Before
+finishing a significant workflow, follow the [diagram check](walkthrough-inventory.md#during-every-walkthrough)
+under Verification.
+
 1. `system-design.md`
    - Full system purpose, work-type taxonomy, global boundaries, source of
      truth model, and prototype lifecycle expectations.
@@ -170,8 +175,9 @@ The transfer provenance and approved baseline record live under
 
 After context compaction or restart, resume console work by reading this file,
 then `system-design.md`, then `architecture/README.md`, then the specific domain
-or surface contract being changed. Do not rely on chat memory for accepted
-structure.
+or surface contract being changed. For a walkthrough, resume from the
+[inventory](walkthrough-inventory.md). Verify the revision before reusing
+a pass or resuming an earlier experiment.
 
 ## Phase Discipline
 

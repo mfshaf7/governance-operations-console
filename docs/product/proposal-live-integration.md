@@ -116,7 +116,7 @@ A no-repository decision does not project a fabricated repository-request refere
    history is an unloaded placeholder, not proof that no events exist. A summary
    cannot authorize a submission. Required moves can load an older selected record
    independently of the register page. Opening the Hub waits for verified details
-   or offers **Retry details**. The current selection stays separate from page counts.
+   or offers **Retry** for a temporary failure and **Check access again** for a permissions problem. The current selection stays separate from page counts.
 
 4. Register and counts load independently. The visible register rechecks every
    15 seconds while visible. Counts refresh every minute and after a recorded
@@ -126,17 +126,25 @@ A no-repository decision does not project a fabricated repository-request refere
    confirmation rechecks those details. A page in flight suppresses the timer
    refresh. Obsolete selection responses cannot replace newer ones. Transient refresh failure retains the last
    verified rows as stale/read-only with their original observation time. Identity
-   denial clears retained data, including detail/history reads. **Retry details**
+   denial clears retained data, including detail/history reads. **Check access again**
    rechecks register access first when needed, then reads the exact record. No configured
    failure falls back to preview fixtures.
    When linked Delivery status is unavailable, an affected Proposal shows
    **Needs source** in the unfiltered register. Counts or a selection that
    depend on that status report the failed read with recovery guidance.
-5. Capture first looks up the original Console source identity through the existing
+5. In **Capture Proposal**, use up to 120 characters for the title and 4,096
+   for **Describe your idea**. The small counter under each field shows the
+   current count, limit and remaining space. Typing stops at zero. Only the
+   part of a paste that fits is inserted. Select text to replace it or delete
+   text to make room. Both fields require text. Character counts include
+   spaces while editing. Outer whitespace is trimmed before submission.
+   Capture first looks up the original Console source identity through the existing
    `/v1/ideas/lookup` route. An identical saved capture is reused. A failed precheck
    reports that nothing was sent. After an unconfirmed creation response, retain
    title, context and request ID and use **Check capture result**. Only an explicit
    not-found result offers **Retry original capture**, with identical intent.
+   If the original exceeds today's limits, that verified absence returns its
+   full contents to an editable draft. Shorten the text before submitting again.
    The source lookup does not claim global exactly-once creation under concurrency.
 6. Triage, Disposition, and Handoff send deterministic idempotent command IDs,
    expected record version, and current source status to OOS.
@@ -170,25 +178,83 @@ A no-repository decision does not project a fabricated repository-request refere
 
 ### Repository requests and whole-Console reads
 
-These collection consumers follow the existing summary-page continuation instead
-of treating the first 25 rows as the whole backlog. They verify selector scope,
-total, cursor progression and unique Proposal identities. The primary Console
-uses the same reader for attention and AI context; its proposal count therefore
-describes the collected backlog. In Proposals, the register shows a page of
-matches. Summary cards count across all pages for the selected search and
-source. The status filter only changes which rows appear. For example,
-a retired Delivery link is visible under **All states** or **Delivery retired**
-and excluded from **Total**. If Delivery cannot confirm a linked outcome,
-open History to inspect the existing handoff. An unverified outcome never
-reopens Triage. A recorded implementation remains complete.
+**Checked 20 December 2026 in the local preview.** The [authority map](architecture/views/03-authority-map.md)
+defines the roles of each system. Tests used simulated OpenProject records
+for first use, edits, restart, access loss and recovery. Publication and
+installed verification are pending.
 
-The overview reader reuses the existing 80-second owner-read deadline and 2 MiB
-projection budget. Interrupted or over-budget reads expose partial coverage,
-unknown total attention and an explicit context warning. Authorization failures,
-changed totals and invalid continuations fail closed. These overview budgets are
-not repository or Proposal lifetime limits: normal Proposal pagination/search
-and exact original-record reads remain independent. Broader register-scale work
-must still replace whole-collection scans with suitable owner queries.
+```mermaid
+flowchart TD
+  A["Open the Console"] --> B["Workflow service checks access and changes in OpenProject"]
+  B -->|Access denied| X["Clear the queue and search results"]
+  X --> X1["Close Source and evidence and clear the selection"]
+  B -->|Read failed| Y["Show the failure and offer Retry"]
+  Y -->|Retry the read only| B
+  B -->|First use or full recheck due| C["Read all proposals in pages of 100"]
+  B -->|Edits| D["Include all records tied at the previous update time"]
+  B -->|Unchanged| E["Reuse the verified private summary"]
+  C --> F["Verify counts and save a complete summary"]
+  D --> F
+  F --> E
+  E --> G["Console receives counts, up to two examples and a revision"]
+  G -->|Page revision changed| B
+  G --> H["Focus and Pulse request visible actions"]
+  G --> I["Advisor uses counts and examples"]
+  G --> J["Repo Control reads 25 requests and checks originals"]
+  G --> K["Lifecycle reads one route and compares journal receipts"]
+  A --> L["Proposal register reads rows, filters and exact totals separately"]
+  H -->|Focus| H1["Find the selected action in the new page"]
+  H1 -->|Still listed| H2["Show current details"]
+  H1 -->|Missing| H3["Close old details and select the first available action"]
+  H2 --> M["Inspect the selected original and its history"]
+  H -->|Pulse| M
+  J --> M
+  L --> M
+  M --> N["Original permissions and workflow rules govern every change"]
+```
+
+The Console checks the overview on entry and periodically while visible.
+The service checks access on each request. It rechecks interrupted repository
+confirmations even when the project version stays unchanged. A new version
+invalidates open pages. A denial must clear protected results. Retry a failed
+read without submitting the action again. Each screen can request its own
+page without waiting for someone to open Focus.
+
+**Focus in the 20 December preview.** When the list refreshes, Focus keeps
+the selected action’s ID and checks it against the new page. While the page
+loads, an open **Source and evidence** dialog hides the earlier details.
+If the action is still on the page, its current title and evidence appear
+even if the row moved. On the same page, the list also restores its scroll
+position and keyboard focus if the operator hasn’t moved to another control.
+If the action left the page, the dialog closes and Focus
+selects the first available action, or none if the page is empty.
+A denied read clears protected results and closes the dialog. Renewing
+access does not reopen it. For a temporary page failure, choose **Retry**
+to read the same page with the current search and filters.
+
+On restart the workflow service verifies its saved copy if private storage
+is configured. Missing or damaged copies require a rebuild. An outside edit
+that preserves both the count and the newest update can escape a quick check.
+The service checks the whole list on the next read once the last full check
+is an hour old. The register, original record and history remain separate.
+
+**Focus and Pulse** display up to 100 actions per page. Search checks
+titles, identifiers, sources and action labels across the complete summary.
+Use **Next** and **Previous** for more matches. **Repository requests**
+reads current originals for the page. Searching descriptions and notes still
+uses the full Proposal register. **Lifecycle Transitions** combines current
+handoffs with the loaded journal, counting the same route and receipt once.
+The advisor receives counts and at most two examples from this overview.
+
+**Proposal** opens the ordinary list separately. The status filter affects
+visible rows. Cards count the selected search and source across statuses.
+A retired Delivery link remains under **All states** or **Delivery retired**
+and is excluded from **Total**. History still reads the selected source.
+The derived summary can be rebuilt and cannot authorize an operation.
+
+The first build or a full reconciliation may take longer than the browser
+deadline. The service can finish an authorized build after that deadline.
+Retry to read the completed result. Never treat a timeout as an empty list.
 
 Repository Requests derives completion from the current canonical repository
 gate as well as retained confirmation evidence. A resolved gate with a repository

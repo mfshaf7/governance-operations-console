@@ -21,7 +21,10 @@ import {
   Clock3,
   Info,
 } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { deferredReviews, matchesAttention, priorityPages } from "../read-model/attention-window";
+import { useAttentionWindow } from "./use-attention-window";
+import { AttentionPageControls, AttentionPageState } from "./attention-page-controls";
 
 import {
   ConsoleSurfaceActionGroup,
@@ -148,6 +151,7 @@ function AttentionQueueRow({
   return (
     <button
       aria-pressed={active}
+      data-priority-id={candidate.candidateId}
       className={consoleStatusCardClass(
         tone,
         `${styles.queueRow} ${active ? styles.queueRowActive : ""}`,
@@ -203,9 +207,11 @@ function SourceReferences({ title, references, empty }: {
 
 function SourceDetailsDialog({
   candidate,
+  checking,
   onClose,
 }: {
   candidate: CommandCenterAttentionCandidate | null;
+  checking: boolean;
   onClose: () => void;
 }) {
   const explanation = candidate ? priorityExplanation(candidate) : "";
@@ -218,11 +224,11 @@ function SourceDetailsDialog({
       kicker="Priority source"
       height="content"
       onClose={onClose}
-      open={Boolean(candidate)}
+      open={checking || Boolean(candidate)}
       title="Source and evidence"
       width="standard"
     >
-      {candidate && subject ? (
+      {checking ? <TerasLoadingState label="Checking source details…" /> : candidate && subject ? (
         <TerasFieldStack spacing="normal">
           <TerasContentTray
             kicker="Priority item"
@@ -387,6 +393,37 @@ function PriorityDetail({
   );
 }
 
+// The page unmounts during verification. Save its position, never its rows.
+// A new filter, a different page or a failed read starts from the top.
+function useQueuePosition(pageKey: string, reset: boolean) {
+  const position = useRef<{ key: string; top: number; focused?: string } | null>(null);
+  useEffect(() => {
+    if (reset) position.current = null;
+  }, [reset]);
+  return useCallback((list: HTMLDivElement | null) => {
+    if (!list) return;
+    const saved = position.current;
+    position.current = null;
+    if (saved?.key === pageKey) {
+      list.scrollTop = saved.top;
+      if (saved.focused && document.activeElement === document.body) {
+        const row = Array.from(list.querySelectorAll<HTMLElement>("[data-priority-id]"))
+          .find(item => item.dataset.priorityId === saved.focused);
+        row?.focus({ preventScroll: true });
+        row?.scrollIntoView({ block: "nearest", behavior: "instant" });
+      }
+    }
+    return () => {
+      const active = document.activeElement;
+      position.current = {
+        key: pageKey,
+        top: list.scrollTop,
+        focused: active instanceof HTMLElement && list.contains(active) ? active.dataset.priorityId : undefined,
+      };
+    };
+  }, [pageKey]);
+}
+
 export function CommandCenterFocus({
   onOpenCandidate,
   onSelectCandidate,
@@ -394,13 +431,15 @@ export function CommandCenterFocus({
   snapshot,
 }: {
   onOpenCandidate: (candidate: CommandCenterAttentionCandidate) => void;
-  onSelectCandidate: (candidateId: string) => void;
+  onSelectCandidate: (candidate: CommandCenterAttentionCandidate | null) => void;
   selectedCandidate: CommandCenterAttentionCandidate | null;
   snapshot: CommandCenterAttentionSnapshot;
 }) {
   const [searchValue, setSearchValue] = useState("");
-  const [sourceDialogCandidate, setSourceDialogCandidate] =
-    useState<CommandCenterAttentionCandidate | null>(null);
+  // Keep only identity across a page read. A previous row cannot supply
+  // details or authorize an action while its replacement is being checked.
+  const [preferredId, setPreferredId] = useState(selectedCandidate?.candidateId);
+  const [sourceDialogId, setSourceDialogId] = useState<string>();
   const [urgencyFilter, setUrgencyFilter] =
     useState<AttentionUrgencyFilter>("all");
   const sourceTone = projectionTone(snapshot);
@@ -419,28 +458,25 @@ export function CommandCenterFocus({
         ? `${degradedSourceCount} ${degradedSourceCount === 1 ? "source needs" : "sources need"} review`
         : `${snapshot.sources.length} sources current`;
   const normalizedSearch = searchValue.trim().toLowerCase();
-  const filteredCandidates = snapshot.candidates.filter((candidate) => {
-    if (
-      urgencyFilter !== "all" &&
-      candidate.urgency !== urgencyFilter
-    ) {
-      return false;
-    }
-
-    if (!normalizedSearch) {
-      return true;
-    }
-
-    return [
-      candidate.attentionClass,
-      candidate.owner.label,
-      candidate.requiredMove.label,
-      candidate.source.authority,
-      candidate.subject.ref,
-      candidate.subject.title,
-    ].some((value) => value.toLowerCase().includes(normalizedSearch));
-  });
-
+  const paged = Boolean(priorityPages(snapshot)) || deferredReviews(snapshot).length > 0;
+  const filter = {query:normalizedSearch,urgency:urgencyFilter};
+  const priorities = useAttentionWindow(paged ? snapshot : undefined, filter);
+  const filteredCandidates = paged ? priorities.value?.rows ?? [] : snapshot.candidates.filter(item=>matchesAttention(item,filter));
+  const count = priorities.value?.total ?? filteredCandidates.length;
+  const checking = paged && !priorities.value && !priorities.failed;
+  const active = filteredCandidates.find(item => item.candidateId === preferredId)
+    ?? filteredCandidates[0] ?? null;
+  const pageKey = JSON.stringify([normalizedSearch, urgencyFilter, priorities.value?.offset ?? 0]);
+  const queueRef = useQueuePosition(pageKey, !checking && !active);
+  const activeId = active?.candidateId;
+  useEffect(() => {
+    if (checking) return;
+    setPreferredId(activeId);
+    if (sourceDialogId !== activeId) setSourceDialogId(undefined);
+  }, [checking, activeId, sourceDialogId]);
+  useEffect(() => {
+    if (activeId !== selectedCandidate?.candidateId) onSelectCandidate(active);
+  }, [active, activeId, selectedCandidate, onSelectCandidate]);
   return (
     <div className={styles.root} role="region" aria-label="Operator priority">
       <header className={styles.header}>
@@ -478,35 +514,45 @@ export function CommandCenterFocus({
           />
         </div>
 
-        <section className={`${styles.view} ${styles.attentionView}`}>
+        <section
+          className={`${styles.view} ${styles.attentionView}`}
+          aria-label="Priority list"
+          data-page-failed={priorities.failed}
+          ref={priorities.panel}
+          tabIndex={-1}
+        >
           <header className={styles.viewHeader}>
             <div>
               <p>Needs attention</p>
-              <h3>{filteredCandidates.length} matching priorities</h3>
+              <h3>{paged && !priorities.value ? "Priorities" : count === 1 ? "1 matching priority" : count + " matching priorities"}</h3>
               <span>
                 Ordered by urgency, observation freshness and responsible component.
               </span>
             </div>
-            <span className={styles.visibleCount}>
-              {filteredCandidates.length} listed
-            </span>
+            {paged && !priorities.value ? null : <span className={styles.visibleCount}>
+              {paged && priorities.value && count > filteredCandidates.length
+                ? (priorities.value.offset+1) + "–" + (priorities.value.offset+filteredCandidates.length) + " of " + count
+                : count + " listed"}
+            </span>}
           </header>
-          {loadingSourceCount > 0 && !snapshot.candidates.length ? <TerasLoadingState label="Checking required actions…" /> : filteredCandidates.length > 0 ? (
-            <div className={styles.queueViewport}>
+          {paged && !priorities.value ? <AttentionPageState page={priorities} /> : loadingSourceCount > 0 && !snapshot.candidates.length && !paged ? <TerasLoadingState label="Checking required actions…" /> : filteredCandidates.length > 0 ? (
+            <div className={styles.queueViewport} key={pageKey} ref={queueRef}>
               {filteredCandidates.map((candidate, index) => (
                 <AttentionQueueRow
                   active={
                     candidate.candidateId ===
-                    selectedCandidate?.candidateId
+                    active?.candidateId
                   }
                   candidate={candidate}
-                  index={index}
+                  index={(priorities.value?.offset ?? 0) + index}
                   key={candidate.candidateId}
-                  onSelect={() =>
-                    onSelectCandidate(candidate.candidateId)
-                  }
+                  onSelect={() => {
+                    setPreferredId(candidate.candidateId);
+                    onSelectCandidate(candidate);
+                  }}
                 />
               ))}
+              <AttentionPageControls page={priorities} />
             </div>
           ) : (
             <ConsoleSurfaceEmptyState
@@ -516,16 +562,19 @@ export function CommandCenterFocus({
           )}
         </section>
 
-        <PriorityDetail
-          candidate={filteredCandidates.find(candidate => candidate.candidateId === selectedCandidate?.candidateId) ?? filteredCandidates[0] ?? null}
-          onOpen={onOpenCandidate}
-          onOpenSource={setSourceDialogCandidate}
-        />
+        {!priorities.failed && (
+          <PriorityDetail
+            candidate={active}
+            onOpen={onOpenCandidate}
+            onOpenSource={item => setSourceDialogId(item.candidateId)}
+          />
+        )}
       </div>
 
       <SourceDetailsDialog
-        candidate={sourceDialogCandidate}
-        onClose={() => setSourceDialogCandidate(null)}
+        candidate={sourceDialogId === activeId ? active : null}
+        checking={checking && sourceDialogId !== undefined}
+        onClose={() => setSourceDialogId(undefined)}
       />
     </div>
   );

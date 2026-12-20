@@ -16,6 +16,11 @@ const proposalStatusGroups = {
 
 export type ProposalStatusFilter = ProposalWorkspaceScenarioStatus | "all" | keyof typeof proposalStatusGroups;
 
+export function proposalMatchCount(counts: Record<string,number>, status: ProposalStatusFilter) {
+  const group = (proposalStatusGroups as Partial<Record<ProposalStatusFilter, readonly ProposalWorkspaceScenarioStatus[]>>)[status];
+  return (status === "all" ? proposalRegisterStatuses : group ?? [status]).reduce((n,key)=>n+counts[key],0);
+}
+
 export const proposalSummaryFilters: Readonly<Record<string, ProposalStatusFilter>> = {
   total: "non-retired", review: "review", waiting: "waiting", parked: "parked", done: "done",
 };
@@ -204,7 +209,7 @@ export function proposalFilterRegisterRows({
   search: string;
   statusFilter: ProposalStatusFilter;
 }) {
-  const normalizedSearch = search.trim().toLowerCase();
+  const normalizedSearch = search.trim().toLowerCase().replace(/\s+/g, " ");
 
   return proposals.filter((proposal) => {
     const matchesIngress =
@@ -217,6 +222,9 @@ export function proposalFilterRegisterRows({
           proposal.bodyPreview,
           proposal.id,
           proposal.ingress,
+          proposalIngressLabel(proposal.ingress),
+          proposal.recordedTriage?.summary,
+          proposal.routeTarget === "Workspace Proposals" ? "Not decided" : "",
           proposal.lastEvent,
           proposal.owner,
           proposal.recordVersion,
@@ -230,9 +238,7 @@ export function proposalFilterRegisterRows({
           proposalStatusPillLabel(proposal),
           proposal.title,
         ]
-          .join(" ")
-          .toLowerCase()
-          .includes(normalizedSearch)
+          .some(field => field?.toLowerCase().replace(/\s+/g, " ").includes(normalizedSearch))
       : true;
 
     return matchesIngress && matchesStatus && matchesSearch;

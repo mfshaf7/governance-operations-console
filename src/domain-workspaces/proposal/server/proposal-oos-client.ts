@@ -1,3 +1,5 @@
+import { proposalDescriptionLimit, proposalDescriptionValid, proposalTitleLimit, proposalTitleValid } from "../work-model/proposal-text-limits.ts";
+import { readTargetResult } from "../live-runtime/proposal-target-read.ts";
 import {
   consoleOosModeSelected,
   resolveConsoleOosOperatorConfiguration,
@@ -117,25 +119,40 @@ export async function resolveProposalRepositoryGate(
   return result;
 }
 
+export async function readProposalOverview(query:URLSearchParams,fetchImpl:typeof fetch=fetch) {
+  const value=await proposalOosRequest(resolveProposalOosConfig(process.env),"/v1/proposals/overview?"+query,{method:"GET"},fetchImpl,{
+    authority:"operator-orchestration-service",sourceOwner:"workspace-proposals",recordRef:"openproject://projects/workspace-proposals",
+  });
+  if (!isRecord(value)||value.schema_version!==1||value.view!==query.get("view")||typeof value.revision!=="string"||
+      (query.has("revision") && value.revision!==query.get("revision")))
+    throw new ProposalOosError("Proposal summary could not be verified.","proposal_overview_invalid",502);
+  return value;
+}
+
 export async function listProposalRegister(
   selection: ProposalRegisterSelection = { query: "", status: "all", ingress: "all" }, cursor: string | null = null,
-  { env = process.env, fetchImpl = fetch, overview = false, summary = false }: {
-    env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; overview?: boolean; summary?: boolean;
+  { env = process.env, fetchImpl = fetch, overview = false, summary = false, digest = false, search = false }: {
+    env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; overview?: boolean; summary?: boolean; digest?: boolean; search?: boolean;
   } = {},
 ) {
   const config = resolveProposalOosConfig(env), query = new URLSearchParams(selection);
   if (cursor) query.set("cursor", cursor);
   if (overview) query.set("view", "overview");
   if (summary) query.set("view", "summary");
+  if (digest) query.set("view", "digest");
+  if (search) query.set("view", "search");
   const value = await proposalOosRequest(config, `/v1/proposals/register?${query}`, {method: "GET"}, fetchImpl, {
     authority: "operator-orchestration-service", sourceOwner: "workspace-proposals", recordRef: "openproject://projects/workspace-proposals",
   });
   if (!isRecord(value) || value.schema_version !== 1 || value.workflow_id !== "proposal-register" || !Array.isArray(value.records) ||
-      value.records.length > 25 || !isRecord(value.selector) || value.selector.query !== selection.query.trim().toLowerCase() ||
+      value.records.length > (digest || search ? 100 : 25) || !isRecord(value.selector) || value.selector.query !== selection.query.trim().toLowerCase() ||
       value.selector.status !== selection.status || value.selector.ingress !== selection.ingress ||
       !Number.isSafeInteger(value.source_total) || Number(value.source_total) < 0 ||
       (value.next_cursor !== null && (typeof value.next_cursor !== "string" || value.next_cursor.length > 600))) {
     throw new ProposalOosError("Proposal page could not be verified. Refresh the list.", "proposal_register_invalid", 502);
+  }
+  if (search && (value.counts === undefined) !== (value.counts_unavailable === true)) {
+    throw new ProposalOosError("Search counts could not be confirmed.", "proposal_summary_invalid", 502);
   }
   const records = value.records as ProposalLiveRecord[];
   const ids = new Set<string>();
@@ -146,25 +163,25 @@ export async function listProposalRegister(
         ids.has(record.projection.proposal_id)) throw new ProposalOosError("Proposal list contains conflicting identities.", "proposal_register_invalid", 502);
     ids.add(record.projection.proposal_id);
   }
-  return { records, ...(summary ? { counts: value.counts } : {}), page: { selector: {...selection,query:selection.query.trim().toLowerCase()}, source_total: Number(value.source_total), next_cursor: value.next_cursor as string | null } };
+  return { records, recheck: value.recheck_required === true, ...(summary || search ? { counts: value.counts } : {}), lifecycle: value.lifecycle, page: { selector: {...selection,query:selection.query.trim().toLowerCase()}, source_total: Number(value.source_total), next_cursor: value.next_cursor as string | null } };
 }
 
 export async function readProposalLiveRecord(proposalId: string, {env = process.env, fetchImpl = fetch}: {env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch} = {}): Promise<ProposalLiveRecord> {
   const config = resolveProposalOosConfig(env);
   if (!/^idea-[1-9][0-9]*$/.test(proposalId)) throw new ProposalOosError("Select a proposal.", "proposal_identity_invalid", 400);
-  const value = await proposalOosRequest(config, `/v1/proposals/${proposalId}/projection?include_history=true`, {method: "GET"}, fetchImpl, proposalSourceExpectation(proposalId));
+  const value = await proposalOosRequest(config, `/v1/proposals/${proposalId}/projection?include_history=true`, {method: "GET", headers: {"X-Proposal-History":"snapshot"}}, fetchImpl, proposalSourceExpectation(proposalId));
   if (!isRecord(value) || value.workflow_id !== "proposal-read-snapshot") throw new ProposalOosError("Proposal details could not be verified.", "proposal_snapshot_invalid", 502);
   const projection = assertProposalOosProjection(value.projection), history = assertProposalOosHistory(value.history);
-  if (projection.proposal_id !== proposalId || history.proposal_id !== proposalId || history.record_version !== projection.record_version) throw new ProposalOosError("Proposal details changed while loading. Refresh this record.", "proposal_snapshot_invalid", 502);
+  if (history.events.length > 100 || projection.proposal_id !== proposalId || history.proposal_id !== proposalId || history.record_version !== projection.record_version) throw new ProposalOosError("Proposal details changed while loading. Refresh this record.", "proposal_snapshot_invalid", 502);
   return {createdAt: typeof value.created_at === "string" ? value.created_at : projection.updated_at, creationKnown:typeof value.created_at === "string", projection, history, summaryOnly: false};
 }
 
 export async function readProposalHistoryPage(proposalId: string, cursor: string | null, options: {env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch} = {}) {
-  if (!/^idea-[1-9][0-9]*$/.test(proposalId) || (cursor !== null && !/^activity-page:[1-9][0-9]*$/.test(cursor))) throw new ProposalOosError("Select a valid history page.", "proposal_history_query_invalid", 400);
+  if (!/^idea-[1-9][0-9]*$/.test(proposalId) || (cursor !== null && !/^activity-page:[1-9][0-9]*(?::[a-f0-9]{64})?$/.test(cursor))) throw new ProposalOosError("Select a valid history page.", "proposal_history_query_invalid", 400);
   const config = resolveProposalOosConfig(options.env ?? process.env);
-  const value = await proposalOosRequest(config, `/v1/proposals/${proposalId}/history${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`, {method:"GET"}, options.fetchImpl ?? fetch, proposalSourceExpectation(proposalId));
+  const value = await proposalOosRequest(config, `/v1/proposals/${proposalId}/history${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`, {method:"GET", headers: {"X-Proposal-History":"snapshot"}}, options.fetchImpl ?? fetch, proposalSourceExpectation(proposalId));
   const history = assertProposalOosHistory(value);
-  if (history.proposal_id !== proposalId) throw new ProposalOosError("History belongs to another proposal.", "proposal_history_invalid", 502);
+  if (history.events.length > 100 || history.proposal_id !== proposalId) throw new ProposalOosError("History belongs to another proposal.", "proposal_history_invalid", 502);
   return history;
 }
 
@@ -189,6 +206,13 @@ export async function captureProposal(
     fetchImpl = fetch,
   }: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch } = {},
 ) {
+  if (!proposalTitleValid(request.title)) {
+    throw new ProposalOosError(`Use a proposal title of 1 to ${proposalTitleLimit} characters. Put details in the description.`, "proposal_title_invalid", 400);
+  }
+  if (!proposalDescriptionValid(request.body)) {
+    throw new ProposalOosError(`Use a description of 1 to ${proposalDescriptionLimit} characters.`, "proposal_description_invalid", 400);
+  }
+  request = { ...request, title: request.title.trim() };
   const config = resolveProposalOosConfig(env);
   let original;
   try {original = await lookupCapturedProposal(request, {env,fetchImpl});}
@@ -408,9 +432,9 @@ export async function readProposalTargetApplication(
 ) {
   const config = resolveProposalOosConfig(env);
   const id = proposalTargetApplicationId(proposalId);
-  const result = assertProposalTargetApplicationResult(await proposalOosRequest(
+  const result = readTargetResult(await proposalOosRequest(
     config,
-    `/v1/proposal-target-applications/${encodeURIComponent(id)}`,
+    `/v1/proposal-target-applications/${encodeURIComponent(id)}?check=proposal`,
     { method: "GET" },
     fetchImpl,
     {
@@ -418,15 +442,7 @@ export async function readProposalTargetApplication(
       recordRef: `oos://proposal-target-applications/${id}`,
       sourceOwner: "operator-orchestration-service",
     },
-  ));
-  if (result.application_id !== id || result.proposal_id !== proposalId ||
-      result.prototype_id !== proposalTargetPrototypeId(proposalId)) {
-    throw new ProposalOosError(
-      "The owner returned a different Prototype handoff.",
-      "proposal_target_projection_invalid",
-      502,
-    );
-  }
+  ), proposalId);
   return result;
 }
 
@@ -557,6 +573,12 @@ function proposalOosRoute(
     },
     target,
   };
+}
+
+// Process-local namespace only. Never return credential material to a reader.
+export function proposalPriorityScope(version: string) {
+  const {baseUrl,callerId,callerSecret,operatorId} = resolveProposalOosConfig(process.env);
+  return createHash("sha256").update(JSON.stringify([baseUrl,callerId,callerSecret,operatorId,version])).digest("hex");
 }
 
 function resolveProposalOosConfig(env: NodeJS.ProcessEnv): ProposalOosConfig {
@@ -709,7 +731,7 @@ async function proposalOosRequest(
   fetchImpl: typeof fetch,
   sourceExpectation?: ConsoleSourceAuthorityExpectation,
 ) {
-  const signal = AbortSignal.timeout(proposalOosTimeoutMs);
+  const signal = AbortSignal.timeout(path.startsWith("/v1/proposals/overview?") ? 75_000 : proposalOosTimeoutMs);
   let response: Response;
   try {
     response = await fetchImpl(`${config.baseUrl}${path}`, {

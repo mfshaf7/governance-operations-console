@@ -2256,6 +2256,12 @@ button.terasSummaryCard:focus-visible {
   border-radius: 0.82rem;
 }
 
+.terasMetadataWithTrailing {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  overflow-wrap: anywhere;
+}
+
 .terasDialogMetadataCompact {
   border-radius: 0.8rem;
   padding-inline: 0.62rem;
@@ -2308,6 +2314,12 @@ button.terasSummaryCard:focus-visible {
 .terasWorkReference {
   color: var(--teras-readout-accent, var(--amber));
   white-space: nowrap;
+}
+
+.terasMetadataWithTrailing .terasWorkReference {
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
 }
 
 .recordTableShell[data-profile="inventory"] .recordTable {

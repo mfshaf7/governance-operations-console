@@ -1,4 +1,5 @@
 "use client";
+import { proposalDescriptionValid, proposalTitleValid } from "../../work-model/proposal-text-limits.ts";
 import { useWorkspaceViewState } from "../../../../console-integration/registers/workspace-view-state.ts";
 import { useRegisterSummary } from "../../../../console-integration/registers/use-register-summary.ts";
 import { proposalRegisterStatuses } from "../../domain/proposal-types.ts";
@@ -40,6 +41,7 @@ import {
   proposalFilterRegisterRows,
   proposalWorkspaceSummaryMetrics,
   proposalSummaryMetricsFromCounts,
+  proposalMatchCount,
   type ProposalIngressFilter,
   type ProposalStatusFilter,
 } from "../shared/proposal-display-model.ts";
@@ -87,12 +89,22 @@ export function useProposalControlController({
     { query: proposalSearch, status: proposalStatusFilter, ingress: proposalIngressFilter },
     selectedProposalId,
     hubProposalId ?? inspectedProposalId ?? linkedProposalId,
+    hubProposalId !== null || inspectedProposalId !== null,
   );
   const { snapshot: liveSnapshot, sourceSnapshot } = proposalLiveRuntime;
   const previewMode = sourceSnapshot?.mode === "disconnected-preview";
-  const summaryCounts = useRegisterSummary(!previewMode && !proposalLiveRuntime.sourceAccessDenied
+  // On later search pages the visible cursor no longer starts at the first
+  // record. Keep the completed search totals until a refresh or a write.
+  const laterSearch = proposalLiveRuntime.combined && proposalLiveRuntime.hasPrevious;
+  const separateCounts = useRegisterSummary((!proposalLiveRuntime.combined || laterSearch) && proposalLiveRuntime.summaryReady && !previewMode && !proposalLiveRuntime.sourceAccessDenied
     ? `/api/proposals?${new URLSearchParams({view:"summary",query:proposalSearch.trim().toLowerCase(),ingress:proposalIngressFilter})}`
-    : null, proposalRegisterStatuses, proposalLiveRuntime.summaryRevision, proposalLiveRuntime.denySummary);
+    : null, proposalRegisterStatuses, proposalLiveRuntime.summaryRevision, proposalLiveRuntime.denySummary,
+    laterSearch && proposalLiveRuntime.searchCounts ? 60_000 : 0);
+  const summaryCounts = proposalLiveRuntime.combined && (!laterSearch || separateCounts === undefined)
+    ? proposalLiveRuntime.searchCounts : separateCounts;
+  const confirmedEnd = proposalLiveRuntime.combined && summaryCounts && liveSnapshot?.page &&
+    proposalLiveRuntime.pageOffset + liveSnapshot.records.filter(row => !row.selectedOnly).length ===
+      proposalMatchCount(summaryCounts,proposalStatusFilter);
   const runtimeCapabilities = getProposalRuntimeCapabilities();
   const proposalRuntimeProjection = useSyncExternalStore(
     subscribeProposalRuntimeProjection,
@@ -401,8 +413,9 @@ export function useProposalControlController({
     (previewMode
       ? runtimeCapabilities.canSubmit
       : liveSnapshot?.status === "current" && captureRecoveryReady) &&
-    captureTitle.trim().length > 0 &&
-    captureContext.trim().length > 0;
+    (captureOutcomeUnknown && !captureCanRetry
+      ? Boolean(captureTitle.trim() && captureContext.trim())
+      : proposalTitleValid(captureTitle) && proposalDescriptionValid(captureContext));
   const selectedProposalHubProjection = selectedProposal
     ? proposalHubProjection(
         selectedProposal,
@@ -460,6 +473,15 @@ export function useProposalControlController({
         const result = await proposalLiveRuntime.checkCapture(request);
         recoveredCaptureId = result.proposalId;
         if (result.status === "not-found") {
+          if (!proposalTitleValid(request.title) || !proposalDescriptionValid(request.body)) {
+            // Older interrupted attempts are still looked up with the exact
+            // original details. Only a confirmed miss can become a new draft.
+            clear(request.requestId);
+            setCaptureOutcomeUnknown(false);
+            setCaptureRequestId(createProposalCaptureRequestId());
+            setCaptureError("No saved proposal was found. Shorten the highlighted text before creating a new proposal.");
+            return;
+          }
           setCaptureCanRetry(true);
           setCaptureError("No saved proposal was found for this capture. You can retry with the same details.");
           return;
@@ -544,7 +566,7 @@ export function useProposalControlController({
       },
     },
     source: { loading: liveSnapshot === null, hasRead: sourceSnapshot !== null, accessDenied: proposalLiveRuntime.sourceAccessDenied, error: liveSnapshot?.error ?? null,
-      page: liveSnapshot?.page ?? null, pagePending: proposalLiveRuntime.pagePending, pageError: proposalLiveRuntime.pageError,
+      page: confirmedEnd && liveSnapshot?.page ? {...liveSnapshot.page,next_cursor:null} : liveSnapshot?.page ?? null, pagePending: proposalLiveRuntime.pagePending, pageError: proposalLiveRuntime.pageError,
       pageRecovery: proposalLiveRuntime.pageRecovery,
       hasPrevious:proposalLiveRuntime.hasPrevious,onNext:proposalLiveRuntime.loadMore,onPrevious:proposalLiveRuntime.previousPage,
       pageOffset:proposalLiveRuntime.pageOffset,pageNumber:proposalLiveRuntime.pageNumber,
@@ -630,9 +652,8 @@ export function useProposalControlController({
         ? (routeSelectionDrafts[hubProposal.id] ?? null)
         : null,
       triageDraft: hubProposal ? (triageDrafts[hubProposal.id] ?? null) : null,
-      targetApplication: hubProposal
-        ? (proposalLiveRuntime.targetApplications[hubProposal.id] ?? null)
-        : null,
+      targetApplication: proposalLiveRuntime.targetApplication,
+      targetCheck: proposalLiveRuntime.targetCheck,
       targetApplicationError: hubProposal
         ? (proposalLiveRuntime.targetApplicationErrors[hubProposal.id] ?? null)
         : null,
@@ -664,7 +685,7 @@ async function applyLivePrototypeHandoff(
     ReturnType<typeof useProposalLiveRuntime>,
     | "continueTargetApplication"
     | "startTargetApplication"
-    | "targetApplications"
+    | "verifyTargetApplication"
   >,
   projection: NonNullable<
     ReturnType<typeof useProposalLiveRuntime>["snapshot"]
@@ -681,7 +702,7 @@ async function applyLivePrototypeHandoff(
       "Canonical Proposal state is not ready for Prototype target application.",
     );
   }
-  const current = runtime.targetApplications[projection.proposal_id];
+  const current = await runtime.verifyTargetApplication(projection);
   const result = current
     ? await runtime.continueTargetApplication(projection.proposal_id)
     : await runtime.startTargetApplication({

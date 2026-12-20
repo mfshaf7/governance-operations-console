@@ -1,8 +1,7 @@
 "use client";
 import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import type {ProposalLiveRecord,ProposalLiveSnapshot} from "./proposal-live-types.ts";
-import { conditionalRegisterRead } from "../../../console-integration/registers/conditional-register-read.ts";
-import {proposalCollectionComplete, readProposalCollection} from "./proposal-collection-read.ts";
+import {readWorkspaceProposals} from "./workspace-proposals.ts";
 import {assertProposalOosProjection,assertProposalOosHistory} from "./proposal-live-contract.ts";
 
 export function useProposalCollectionRead() {
@@ -12,7 +11,6 @@ export function useProposalCollectionRead() {
   const sourceRef=useRef(source),inspectionSequence=useRef(0);sourceRef.current=source;
   const alive=useRef(false),flight=useRef<Promise<ProposalLiveSnapshot>|null>(null),lifetime=useRef<AbortController|null>(null);
   const generation=useRef(0);
-  const check=useRef(conditionalRegisterRead<ProposalLiveSnapshot>());
   const inspect=useCallback(async(id:string, force = false)=>{
     const token=++inspectionSequence.current,ticket=generation.current;
     const valid=()=>alive.current&&ticket===generation.current&&token===inspectionSequence.current;
@@ -34,7 +32,7 @@ export function useProposalCollectionRead() {
         return selected;
       }
     }catch(error){if(valid()){
-      if([401,403].includes(Number((error as {status?:number}).status))){inspectionSequence.current++;generation.current++;check.current=conditionalRegisterRead();setDetails({});setSnapshot(null);setReading(false);}
+      if([401,403].includes(Number((error as {status?:number}).status))){inspectionSequence.current++;generation.current++;setDetails({});setSnapshot(null);setReading(false);}
       setInspection({id,state:"unavailable",error:error instanceof Error?error.message:"Original Proposal source unavailable."});
     }}
     return null;
@@ -46,11 +44,33 @@ export function useProposalCollectionRead() {
     const operation=(async()=>{
       try {
         const signal = lifetime.current!.signal;
-        const verified = await check.current(fetch, signal, transport =>
-          readProposalCollection(transport, { overview: true, signal }), proposalCollectionComplete, afterMutation);
-        const next = verified.mode === "live" && proposalCollectionComplete(verified)
-          ? { ...verified, observedAt: new Date().toISOString() } : verified;
-        if(current())setSnapshot(next);return next;
+        const next = await readWorkspaceProposals(fetch, signal);
+        if (next.indexed && current()) {
+          // Rechecking a title is another protected source read. A denial
+          // invalidates all retained rows. A mismatch needs a fresh overview.
+          const protect = async <T>(signal: AbortSignal, read: () => Promise<T>) => {
+            try { return await read(); }
+            catch (error) {
+              const status = Number((error as {status?:number}).status);
+              if (current() && !signal.aborted &&
+                  ([401,403].includes(status) || (status===409 && (error as {code?:string}).code!=="proposal_journal_changed" && sourceRef.current===next))) {
+                generation.current++;
+                inspectionSequence.current++;
+                setDetails({});
+                setInspection(null);
+                setReading(false);
+                setSnapshot({mode:"live",status:"offline",records:[],observedAt:new Date().toISOString(),
+                  error:"Proposal actions changed or access expired. Refresh to retry."});
+                if (status === 409) void refresh(true);
+              }
+              throw error;
+            }
+          };
+          const read=next.indexed.read;
+          next.indexed.read=(params,signal)=>protect(signal,()=>read(params,signal));
+        }
+        if(current()) setSnapshot(next);
+        return next;
       } catch (error) {
         const next:ProposalLiveSnapshot={mode:"live",status:"offline",records:[],observedAt:new Date().toISOString(),error:"Proposal requests could not be confirmed. Refresh to retry."};
         if(current()){
@@ -68,7 +88,7 @@ export function useProposalCollectionRead() {
     try{return await operation;}finally{if(flight.current===operation)flight.current=null;}
   },[]);
   useEffect(()=>{
-    alive.current=true;generation.current++;check.current=conditionalRegisterRead();lifetime.current=new AbortController();if(!document.hidden)void refresh();
+    alive.current=true;generation.current++;lifetime.current=new AbortController();if(!document.hidden)void refresh();
     const refreshVisible=()=>{
       if(document.visibilityState==="visible" && (!sourceRef.current || Date.now()-Date.parse(sourceRef.current.observedAt)>60_000))void refresh();
     };
@@ -94,7 +114,7 @@ export function useProposalCollectionRead() {
       const version = (record:ProposalLiveRecord) => Number(record.projection.record_version.match(/^version-([0-9]+)$/)?.[1]);
       return selected===original && version(selected)>version(row)?original:row;
     }),...extra];
-    return {...source,records,...(extra.length?{coverage:{...(source.coverage??{loaded:source.records.length,total:source.records.length,next_cursor:null}),complete:false,detail:"The selected original was read separately. Refresh the collection to confirm its complete coverage."}}:{})};
+    return {...source,records,...(extra.length&&!source.indexed?{coverage:{...(source.coverage??{loaded:source.records.length,total:source.records.length,next_cursor:null}),complete:false,detail:"The selected original was read separately. Refresh the collection to confirm its complete coverage."}}:{})};
   },[source,details,inspection]);
   return useMemo(()=>({collection:source,snapshot,reading,refresh,inspect,inspection}),[source,snapshot,reading,refresh,inspect,inspection]);
 }

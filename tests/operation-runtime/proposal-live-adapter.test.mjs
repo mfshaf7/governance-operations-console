@@ -20,6 +20,7 @@ import {
   applyProposalDeliveryHandoff,
   listProposalRegister,
   readProposalLiveRecord,
+  readProposalTargetApplication,
   readProposalHistoryPage,
   captureProposal,
   lookupCapturedProposal,
@@ -1036,4 +1037,63 @@ test("original event decisions accept the owner Unicode character limit and reje
  const event={schema_version:1,event_id:"event:original-decision",proposal_id:record.projection.proposal_id,record_version:record.projection.record_version,event_type:"disposition-recorded",status_before:"triaged",status_after:"accepted",actor:{kind:"operator",id:"original-reviewer"},receipt_refs:[],command_id:"command:original",summary:"Original summary",occurred_at:"2026-06-21T08:00:00Z",decision:{type:"disposition",outcome:"accepted",notes:"😀".repeat(2000),route}};
  const history={...record.history,events:[event]};assert.equal(assertProposalOosHistory(history),history);
  for(const corrupt of [value=>{value.events[0].decision.notes+="x";},value=>{value.events[0].actor=null;},value=>{value.events[0].proposal_id="idea-852";},value=>{value.events.push(value.events[0]);},value=>{value.next_cursor="not-history";},value=>{value.events[0].decision.route.target="unknown";}]){const value=structuredClone(history);corrupt(value);assert.throws(()=>assertProposalOosHistory(value));}
+});
+
+test("only verified caller-bound Proposal responses distinguish a new handoff from a retained review", async () => {
+  const id = proposalTargetApplicationId("idea-851");
+  const { record_version, record_ref, handoff_packet_ref } = proposalTargetPreparation().proposal;
+  const empty = {schema_version:1, workflow_id:"proposal-target-application", status:"not-started",
+    application_id:id, proposal_id:"idea-851", record_ref, record_version, handoff_packet_ref};
+  function read(value) {
+    return readProposalTargetApplication("idea-851", {env, fetchImpl: async (url, init) => {
+      assert.equal(init.method, "GET");
+      assert.equal(new URL(url).search, "?check=proposal");
+      assert.equal(new URL(url).pathname, "/v1/proposal-target-applications/" + encodeURIComponent(id));
+      return value instanceof Response ? value : canonicalSourceResponse(value, {
+        recordRef:"oos://proposal-target-applications/" + id, sourceOwner:"operator-orchestration-service",
+      });
+    }});
+  }
+  const prior = proposalTargetResult({status:"review-required"});
+  assert.deepEqual(await read(empty),empty);
+  assert.deepEqual(await read(prior),prior);
+  for (const value of [
+    {...empty, application_id:id+"7"}, {...empty, handoff_packet_ref:""}, {...empty, extra:true},
+    {...prior, proposal:{...prior.proposal, proposal_id:"idea-853"}}, {...prior, history:[]},
+  ]) await assert.rejects(read(value), /could not be matched to this proposal/);
+  await assert.rejects(read(jsonResponse(empty)), {status:502,code:"source_authority_invalid"});
+  await assert.rejects(read(jsonResponse({code:"proposal_target_not_found"},404)), {status:404,code:"proposal_target_not_found"});
+});
+
+test("new capture cannot bypass the title limit, but an existing original remains recoverable", async () => {
+  const title = "📌".repeat(120);
+  const request = {requestId:"proposal-capture:limit", title: title + "x", body:"Keep this full description."};
+  const writes = [];
+  const fetchImpl = async (url, init) => {
+    if (new URL(url).pathname === "/v1/ideas/lookup") return jsonResponse({error:"idea_not_found"},404);
+    writes.push(JSON.parse(init.body));
+    return jsonResponse({idea_id:"idea-852"},201);
+  };
+  await assert.rejects(captureProposal(request,{env,fetchImpl}), e => e.status === 400 && e.code === "proposal_title_invalid" && /120/.test(e.message));
+  assert.deepEqual(writes, []);
+  const found = await lookupCapturedProposal(request, {env,fetchImpl:async()=>jsonResponse({...request,idea_id:"idea-851"})});
+  assert.equal(found.proposalId, "idea-851");
+  assert.equal(await captureProposal({...request,title},{env,fetchImpl}), "idea-852");
+  assert.deepEqual(writes.map(row=>[row.title,row.body]), [[title, request.body]]);
+});
+
+test("capture checks the description before contacting the service and allows lookup of a longer original", async () => {
+  const body = "🌱".repeat(4096);
+  const request = {requestId:"proposal-capture:description", title:"Weekly review", body: body + "x"};
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push(JSON.parse(init.body));
+    if (new URL(url).pathname === "/v1/ideas/lookup") return jsonResponse({error:"idea_not_found"},404);
+    return jsonResponse({idea_id:"idea-852"},201);
+  };
+  await assert.rejects(captureProposal(request,{env,fetchImpl}), {status:400,code:"proposal_description_invalid"});
+  assert.deepEqual(calls, []);
+  assert.equal((await lookupCapturedProposal(request, {env,fetchImpl:async()=>jsonResponse({...request,idea_id:"idea-851"})})).proposalId, "idea-851");
+  assert.equal(await captureProposal({...request,body},{env,fetchImpl}), "idea-852");
+  assert.equal(calls[1].body, body);
 });

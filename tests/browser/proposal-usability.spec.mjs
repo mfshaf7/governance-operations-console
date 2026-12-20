@@ -26,6 +26,12 @@ async function open(page,options={}) {
   if(request.method()==='POST'){
    const body=request.postDataJSON();writes.push({path,body});
    if(path.endsWith('/commands')){await commandGate;
+    if(options.commandConflict){
+      const row=records.find(record=>record.projection.proposal_id===body.proposalId);
+      row.projection={...row.projection,title:'Revised proposal from another session',record_version:'version-18'};
+      row.history={...row.history,record_version:'version-18'};
+      return route.fulfill({status:409,json:{mode:'live',status:'offline',code:'proposal_version_stale',error:'Proposal source state changed. Refresh before submitting the command.'}});
+    }
     if(options.commandSuccess){
       const row=records.find(record=>record.projection.proposal_id===body.proposalId);
       row.projection={...row.projection,status:'triaged',record_version:'version-18',triage_summary:body.payload.summary};
@@ -345,7 +351,7 @@ for(const status of [503,403])test(`page failure ${status} preserves readable re
  if(status===403)await expect(page.getByRole('navigation',{name:'Proposal pages'})).toHaveCount(0);
  if(status===403)await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'})).toHaveCount(0);
  else await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'})).toBeVisible();
- h.recoverPage();await page.getByRole('button',{name:status===403?'Check access again':'Retry',exact:true}).click();
+ h.recoverPage();await notice.getByRole('button',{name:status===403?'Check access again':'Retry',exact:true}).click();
  await expect(page.getByRole('row').filter({hasText:status===403?'Plan a useful tool':'Older backlog idea'})).toBeVisible();
  expect(h.errors).toEqual([]);
 });
@@ -444,7 +450,7 @@ test('selected detail failure blocks workflow until an exact-source retry succee
  const h=await open(page,{detailFailure:503});await hub(page);
  const dialog=page.getByRole('dialog',{name:'Proposal Hub',exact:true});await expect(dialog).toContainText('The selected proposal could not be loaded.');
  await expect(dialog.locator('[data-proposal-hub-primary-action="true"]')).toHaveCount(0);
- h.recoverDetails();await dialog.getByRole('button',{name:'Retry details',exact:true}).click();
+ h.recoverDetails();await dialog.getByRole('button',{name:'Retry',exact:true}).click();
  await expect(dialog.locator('[data-proposal-hub-primary-action="true"]')).toBeVisible();expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);
 });
 
@@ -495,10 +501,10 @@ test('a linked status outage and Retry preserve the selected register filter',as
   const option=page.getByRole('option',{name:status==='Retired'?'Delivery retired':status,exact:true});
   await expect(option).toBeVisible();
   await option.click();
-  await expect(register.getByText('Couldn’t load proposals.',{exact:true})).toBeVisible();
+  await expect(register.getByRole('alert')).toContainText('Proposal source is unavailable.');
   linkedRead.unavailable=false;
   const observedBefore=h.reads.filter(x=>x.path==='/api/proposals'&&x.query.status===status.toLowerCase()).length;
-  await page.getByRole('button',{name:'Retry',exact:true}).click();
+  await register.getByRole('button',{name:'Retry',exact:true}).click();
   await expect(register.getByRole('row').filter({hasText:'Plan a useful tool'})).toBeVisible();
   expect(h.reads.filter(x=>x.path==='/api/proposals'&&x.query.status===status.toLowerCase()).length).toBeGreaterThan(observedBefore);
  }
@@ -515,7 +521,7 @@ test('Inspect can recover after access returns without exposing a denied record'
  await expect(row).toHaveCount(0);
  await expect(dialog).not.toContainText('Plan a useful tool');
  h.recoverDetails();
- await dialog.getByRole('button',{name:'Retry details',exact:true}).click();
+ await dialog.getByRole('button',{name:'Check access again',exact:true}).click();
  await expect(dialog).toContainText('Plan a useful tool',{timeout:5000});
  expect(h.reads.filter(r=>r.path==='/api/proposals/idea-851')).toHaveLength(2);
  expect(h.writes).toEqual([]);
@@ -547,7 +553,7 @@ test("a delayed count continuation leaves the list useful and a denial clears th
  await expect(dialog).not.toContainText("Plan a useful tool");
  await expect(row).toHaveCount(0);
  denied=false;
- await dialog.getByRole("button",{name:"Retry details",exact:true}).click();
+ await dialog.getByRole("button",{name:'Retry',exact:true}).click();
  await expect(dialog).toContainText("Plan a useful tool");
  await expect(summary.locator("[data-teras-summary-value]").first()).toHaveText("26");
  expect(h.writes).toEqual([]);
@@ -595,4 +601,47 @@ test('register recovery retries the same proposal page after a failed refresh',a
  await expect(retry).toHaveCount(0);
  expect(h.writes).toEqual([]);
  expect(h.errors).toEqual([]);
+});
+
+test('a version conflict retains the draft and opens the current proposal without resubmitting',{ tag: "@smoke" },async({page})=>{
+ const h=await open(page,{commandConflict:true}),dialog=await workflow(page);
+ const draft='Retain my review while another session updates the proposal.';
+ await dialog.getByRole('textbox',{name:'Summary',exact:true}).fill(draft);
+ await dialog.getByRole('button',{name:'Record review',exact:true}).click();
+ const conflict=page.getByRole('dialog',{name:'Proposal changed',exact:true});
+ await expect(conflict).toBeVisible();
+ await expect(conflict).toContainText(draft);
+ await expect(conflict.getByRole('button',{name:/Retry original update|Back to draft/})).toHaveCount(0);
+ await conflict.getByRole('button',{name:'Review current proposal',exact:true}).click();
+ const record=page.getByRole('dialog',{name:'Proposal Record',exact:true});
+ await expect(record).toContainText('Revised proposal from another session');
+ expect(h.writes.map(write=>write.path)).toEqual(['/api/proposals/idea-851/commands']);
+ expect(h.errors).toEqual([]);
+});
+
+for (const outcome of ["found","not-found"])test("Interrupted capture from before the field limits keeps its full text, result " + outcome,async({page})=>{
+ const original={title:"X".repeat(200),body:"🌱".repeat(4500),requestId:"proposal-capture:legacy-limit-check"};
+ await page.addInitScript(request=>sessionStorage.setItem('console:proposal:capture-recovery:operator:proposal-browser-test',JSON.stringify(request)),original);
+ const h=await open(page,{captureResult:outcome});
+ const dialog=page.getByRole("dialog",{name:"Capture Proposal",exact:true});
+ const title=dialog.getByLabel("Proposal title",{exact:true});
+ const body=dialog.getByLabel("Proposal context",{exact:true});
+ await expect(title).toHaveValue(original.title);
+ await expect(body).toHaveValue(original.body);
+ await expect(title).toBeDisabled();
+ await dialog.getByRole('button',{name:'Check capture result',exact:true}).click();
+ if(outcome==="found") await expect(dialog).toHaveCount(0);
+ else {
+  await expect(title).toBeEditable();
+  await expect(title).toHaveValue(original.title);
+  await expect(body).toHaveValue(original.body);
+  const create=dialog.getByRole("button",{name:"Create proposal",exact:true});
+  await expect(create).toBeDisabled();
+  await title.fill("Updated");
+  await expect(create).toBeDisabled();
+  await body.fill("Shorter description");
+  await expect(create).toBeEnabled();
+ }
+ expect(h.writes.filter(r=>r.path==='/api/proposals')).toHaveLength(0);
+ expect(h.writes.find(r=>r.path==='/api/proposals/capture-result').body).toEqual(original);
 });

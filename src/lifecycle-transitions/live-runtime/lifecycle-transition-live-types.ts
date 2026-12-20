@@ -3,6 +3,8 @@ import type { LifecycleTransitionProjection } from "../read-model/lifecycle-tran
 export type LifecycleTransitionLiveMode = "disconnected-preview" | "live";
 
 export type LifecycleTransitionLiveSnapshot = Readonly<{
+  proposalPages?: import("../../console-integration/native-lifecycle-outcome.ts").NativeProposalPages;
+  journalVersion?:string;
   sourceScope?: "owner-readbacks-and-journal";
   error: string | null;
   mode: LifecycleTransitionLiveMode;
@@ -14,7 +16,7 @@ export type LifecycleTransitionLiveSnapshot = Readonly<{
 
 export type LifecycleTransitionRuntimePosture = Pick<
   LifecycleTransitionLiveSnapshot,
-  "error" | "mode" | "observedAt" | "status" | "truncated" | "sourceScope"
+  "error" | "mode" | "observedAt" | "status" | "truncated" | "sourceScope" | "proposalPages" | "journalVersion"
 >;
 
 export type LifecycleTransitionLiveApiError = Readonly<{

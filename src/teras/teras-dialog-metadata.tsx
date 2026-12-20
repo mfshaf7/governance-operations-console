@@ -36,7 +36,11 @@ type TerasDialogMetadataProps =
 
 function renderMetadataValue(item: TerasDialogMetadataFact) {
   const text = <TerasRecordCellText title={renderTerasWorkReferences(item.value)} description={renderTerasWorkReferences(item.detail)} />;
-  return item.trailing ? <TerasActionRow layout="split" end={item.trailing}>{text}</TerasActionRow> : text;
+  return item.trailing ? (
+    <TerasActionRow className={styles.terasMetadataWithTrailing} layout="split" end={item.trailing}>
+      {text}
+    </TerasActionRow>
+  ) : text;
 }
 
 const columns: TerasRecordTableColumn<TerasDialogMetadataFact>[] = [

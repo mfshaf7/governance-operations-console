@@ -179,9 +179,12 @@ function dateOrder(value: string | null) {
   return value ? Date.parse(value) : Number.POSITIVE_INFINITY;
 }
 
+export type AttentionRank = Pick<CommandCenterAttentionCandidate,
+  "candidateId"|"urgency"|"attentionClass"|"dueAt"|"reviewAt"|"ownerRank">;
+
 export function compareCommandCenterAttention(
-  left: CommandCenterAttentionCandidate,
-  right: CommandCenterAttentionCandidate,
+  left: AttentionRank,
+  right: AttentionRank,
 ) {
   return (
     urgencyOrder[left.urgency] - urgencyOrder[right.urgency] ||
@@ -300,6 +303,7 @@ export function normalizeCommandCenterAttentionSourceForRuntime(
   return {
     ...snapshot,
     candidates: [],
+    reviews: undefined,
     source: {
       ...snapshot.source,
       freshness: "unavailable",

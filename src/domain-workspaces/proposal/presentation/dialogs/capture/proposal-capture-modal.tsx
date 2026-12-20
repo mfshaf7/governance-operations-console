@@ -1,6 +1,9 @@
 "use client";
 
 import {
+  limitProposalEdit, proposalCaptureHint, proposalDescriptionLimit, proposalTitleLimit,
+} from "../../../work-model/proposal-text-limits.ts";
+import {
   TerasActionButton,
   TerasFieldStack,
   TerasContentTray,
@@ -42,6 +45,13 @@ export function ProposalCaptureModal({
     return null;
   }
 
+  const counter = (value: string, limit: number) => (
+    <small role="status" aria-atomic="true">
+      {outcomeUnknown && Array.from(value).length > limit
+        ? "Checking the original text as submitted."
+        : proposalCaptureHint(value, limit)}
+    </small>
+  );
   return (
     <TerasModalShell
       busy={pending}
@@ -70,7 +80,9 @@ export function ProposalCaptureModal({
           disabled={pending || outcomeUnknown}
           aria-label="Proposal title"
           label="Proposal title"
-          onValueChange={onTitleChange}
+          aria-invalid={!outcomeUnknown && Array.from(title).length > proposalTitleLimit}
+          helper={counter(title, proposalTitleLimit)}
+          onValueChange={next => onTitleChange(limitProposalEdit(title, next, proposalTitleLimit))}
           placeholder="New workspace proposal"
           value={title}
         />
@@ -78,7 +90,9 @@ export function ProposalCaptureModal({
           disabled={pending || outcomeUnknown}
           aria-label="Proposal context"
           label="Describe your idea"
-          onValueChange={onContextChange}
+          aria-invalid={!outcomeUnknown && Array.from(context).length > proposalDescriptionLimit}
+          helper={counter(context, proposalDescriptionLimit)}
+          onValueChange={next => onContextChange(limitProposalEdit(context, next, proposalDescriptionLimit))}
           placeholder="What is the idea or problem? What outcome do you want?"
           value={context}
         />

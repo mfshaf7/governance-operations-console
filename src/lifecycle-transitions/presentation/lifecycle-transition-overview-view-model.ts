@@ -185,6 +185,7 @@ const closedStates = new Set<LifecycleTransitionState>([
 
 export function buildLifecycleTransitionRouteOverviews(
   transitions: readonly LifecycleTransitionProjection[],
+  counts?:{prototype:number;delivery:number},
 ): LifecycleTransitionRouteOverview[] {
   return routeOrder.map((routeId) => {
     const route = LIFECYCLE_TRANSITION_ROUTES[routeId];
@@ -192,14 +193,15 @@ export function buildLifecycleTransitionRouteOverviews(
       .filter((transition) => transition.route.routeId === routeId)
       .map(buildLifecycleTransitionOverviewItem)
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
-    const appliedCount = countStates(items, new Set(["applied"]));
+    const extra=routeId==="proposal-to-prototype"?counts?.prototype??0:routeId==="proposal-to-delivery"?counts?.delivery??0:0;
+    const appliedCount = extra+countStates(items, new Set(["applied"]));
     const activeCount = countStates(items, activeStates);
     const attentionCount = countStates(items, attentionStates);
     const closedCount = countStates(items, closedStates);
     const nextOwnerCount = items.filter(
       (item) => item.nextAction !== null,
     ).length;
-    const tone = routeOverviewTone(items);
+    const tone = routeOverviewTone(items,extra);
 
     return {
       activeCount,
@@ -215,18 +217,18 @@ export function buildLifecycleTransitionRouteOverviews(
         appliedCount,
         closedCount,
         tone,
-        totalCount: items.length,
+        totalCount: items.length+extra,
       }),
       summaryLabel: routeSummaryLabel({
         activeCount,
         appliedCount,
         attentionCount,
         closedCount,
-        totalCount: items.length,
+        totalCount: items.length+extra,
       }),
       targetLabel: domainLabel(route.target.domain),
       tone,
-      totalCount: items.length,
+      totalCount: items.length+extra,
     };
   });
 }
@@ -374,6 +376,7 @@ function transitionAttentionDetail(
 
 function routeOverviewTone(
   items: readonly LifecycleTransitionOverviewItem[],
+  extra=0,
 ): LifecycleTransitionOverviewTone {
   if (items.some((item) => item.tone === "danger")) {
     return "danger";
@@ -385,14 +388,14 @@ function routeOverviewTone(
     return "info";
   }
   if (
-    items.length > 0 &&
+    items.length+extra > 0 &&
     items.every(
       (item) =>
         item.state === "applied" ||
         item.state === "cancelled" ||
         item.state === "superseded",
     ) &&
-    items.some((item) => item.state === "applied")
+    (extra>0||items.some((item) => item.state === "applied"))
   ) {
     return "ok";
   }

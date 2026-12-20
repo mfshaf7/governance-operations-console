@@ -1,3 +1,4 @@
+import type { TargetCheck } from "../../live-runtime/use-proposal-target-read.ts";
 import type {
   ProposalDecisionDraft,
   ProposalRouteSelectionDraft,
@@ -89,6 +90,7 @@ export type ProposalControlController = {
     routeSelectionDraft: ProposalRouteSelectionDraft | null;
     triageDraft: ProposalTriageDraft | null;
     targetApplication: ProposalTargetApplicationResult | null;
+    targetCheck?: TargetCheck | null;
     targetApplicationError: string | null;
     targetApplicationPending: boolean;
     workflowReceipts: ProposalWorkflowLocalReceipt[];

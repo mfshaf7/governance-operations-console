@@ -8,7 +8,8 @@ const desktop = { width: 2560, height: 1440 };
 
 module.exports = defineConfig({
   testDir: "tests/browser",
-  testMatch: /\/(model-operations-inspection|primary-console-maintenance|proposal-usability|remaining-register-navigation|repository-development-coherence|repository-inspection)\.spec\.mjs$/,
+  // The tag selects routine checks, including cases added in a new spec.
+  testMatch: "**/*.spec.mjs",
   grep: /@smoke\b/,
   forbidOnly: true,
   workers: 1,

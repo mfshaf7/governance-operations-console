@@ -22,8 +22,11 @@ export function projectNativeTransition(fact: NativeLifecycleOutcome): Lifecycle
   };
 }
 
-export function composeLifecycleTransitionSnapshot(journal: LifecycleTransitionLiveSnapshot | null, reads: ConsoleOwnerReads, projectors: Readonly<Record<"proposals" | "prototypes", (payload: unknown) => NativeLifecycleOutcome[]>>): LifecycleTransitionLiveSnapshot | null {
+export function composeLifecycleTransitionSnapshot(journal: LifecycleTransitionLiveSnapshot | null, reads: ConsoleOwnerReads, projectors: Readonly<Record<"proposals" | "prototypes", (payload: unknown) => NativeLifecycleOutcome[]>> & {
+    proposalPages?:(payload:unknown)=>LifecycleTransitionLiveSnapshot["proposalPages"];
+  }): LifecycleTransitionLiveSnapshot | null {
   if (journal?.mode === "disconnected-preview") return journal;
+  let proposalPages:LifecycleTransitionLiveSnapshot["proposalPages"];
   const native: LifecycleTransitionProjection[] = [], missing: string[] = [];
   for (const key of ["proposals", "prototypes"] as const) {
     const project = projectors[key];
@@ -31,12 +34,13 @@ export function composeLifecycleTransitionSnapshot(journal: LifecycleTransitionL
     if (!currentOwnerRead(read)) { missing.push(key); continue; }
     try {
       native.push(...project(read!.payload).map(projectNativeTransition));
+      if(key==="proposals")proposalPages=projectors.proposalPages?.(read!.payload);
       const payload=read!.payload as {coverage?:{complete?:boolean};projection?:{coverage?:{complete?:boolean}}};
       if(payload?.coverage?.complete===false||payload?.projection?.coverage?.complete===false)missing.push(key);
     }
     catch { missing.push(key); }
   }
-  if (!journal && native.length === 0) return null;
+  if (!journal && !proposalPages && native.length === 0) return null;
   const currentJournal = journal?.status === "current";
   const rows = currentJournal ? [...journal.transitions] : [];
   for (const transition of native) {
@@ -45,7 +49,7 @@ export function composeLifecycleTransitionSnapshot(journal: LifecycleTransitionL
     rows.push(transition);
   }
   rows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.transitionId.localeCompare(b.transitionId));
-  return { mode: "live", sourceScope: "owner-readbacks-and-journal", status: currentJournal || native.length ? "current" : "offline", observedAt: new Date().toISOString(), transitions: rows,
+  return { mode: "live", ...(proposalPages?{proposalPages,journalVersion:currentJournal?journal.journalVersion:undefined}:{}), sourceScope: "owner-readbacks-and-journal", status: currentJournal || native.length || proposalPages ? "current" : "offline", observedAt: new Date().toISOString(), transitions: rows,
     truncated: Boolean(journal?.truncated || !currentJournal || missing.length),
     error: missing.length || !currentJournal ? "Partial coordination coverage: one or more current journal/native source reads are unavailable. Native readbacks are not a complete historical journal." : null,
   };

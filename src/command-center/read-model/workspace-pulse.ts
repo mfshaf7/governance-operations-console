@@ -1,3 +1,4 @@
+import { deferredReviews, priorityPages } from "./attention-window.ts";
 import { attentionCandidateTone, attentionClassTone } from "./attention-tone.ts";
 import type { ConsoleEntryIntent, ConsoleNavigationTarget } from "../../console-architecture";
 import type {
@@ -67,6 +68,8 @@ export type WorkspacePulseRecord = Readonly<{
 }>;
 
 export type WorkspacePulseSignal = Readonly<{
+  reviewQueue?: CommandCenterAttentionSnapshot;
+  recordCount?: number;
   description: string;
   detail: string;
   id: WorkspacePulseSignalId;
@@ -101,6 +104,7 @@ export type WorkspacePosture = Readonly<{
 }>;
 
 export type WorkspacePulseSnapshotInput = Readonly<{
+  reviewQueue?: CommandCenterAttentionSnapshot;
   projectionAuthority: string;
   projectedAt: string | null;
   projectionMode: WorkspacePulseProjectionMode;
@@ -185,23 +189,29 @@ function operationalSignal(
     : signalId !== "blocked-operations" && records.some(record => record.tone === "danger") ? "danger" : null;
   const incomplete = input.sources.some((source) => source.state !== "current");
   const coverage = incomplete ? " Source coverage is incomplete or still loading; this is not a workspace total." : "";
-  const value = `${records.length}${incomplete ? "+" : ""}`;
+  const group=signalId==="required-decisions"?"review":signalId==="blocked-operations"?"confirmation":"repository";
+  const remote=input.reviewQueue && priorityPages(input.reviewQueue);
+  const extended=remote?.counts[group]??0;
+  const queue = (extended || (group==="review" && !remote)) ? input.reviewQueue : undefined;
+  const count = records.length + extended + (queue && group==="review" ? deferredReviews(queue).reduce((n,source)=>n+source.ids.length,0) : 0);
+  const value = `${count}${incomplete ? "+" : ""}`;
 
   if (signalId === "required-decisions") {
     return {
       ...definition,
+      ...(queue ? {reviewQueue:queue,recordCount:count} : {}),
       detail:
-        records.length === 0
+        count === 0
           ? `No decision is projected by current sources.${coverage}`
-          : `${records.length} projected operator ${records.length === 1 ? "decision needs" : "decisions need"} review.${coverage}`,
+          : `${count} projected operator ${count === 1 ? "decision needs" : "decisions need"} review.${coverage}`,
       id: signalId,
       projectionAuthority: input.projectionAuthority,
       projectionLabel,
       projectionMode: input.projectionMode,
       records,
       sourceSummary,
-      stateLabel: incomplete ? "INCOMPLETE" : records.length === 0 ? "CLEAR" : "WAITING",
-      tone: recordWarning ?? (incomplete || records.length > 0 ? attentionClassTone("decision") : "ok"),
+      stateLabel: incomplete ? "INCOMPLETE" : count === 0 ? "CLEAR" : "WAITING",
+      tone: recordWarning ?? (incomplete || count > 0 ? attentionClassTone("decision") : "ok"),
       value,
     };
   }
@@ -209,36 +219,38 @@ function operationalSignal(
   if (signalId === "blocked-operations") {
     return {
       ...definition,
+      ...(queue ? {reviewQueue:queue,recordCount:count} : {}),
       detail:
-        records.length === 0
+        count === 0
           ? `No blocker is projected by current sources.${coverage}`
-          : `${records.length} projected ${records.length === 1 ? "operation cannot" : "operations cannot"} progress.${coverage}`,
+          : `${count} projected ${count === 1 ? "operation cannot" : "operations cannot"} progress.${coverage}`,
       id: signalId,
       projectionAuthority: input.projectionAuthority,
       projectionLabel,
       projectionMode: input.projectionMode,
       records,
       sourceSummary,
-      stateLabel: records.length > 0 ? "BLOCKED" : incomplete ? "INCOMPLETE" : "CLEAR",
-      tone: recordWarning ?? (records.length > 0 ? attentionClassTone("recovery") : incomplete ? "warn" : "ok"),
+      stateLabel: count > 0 ? "BLOCKED" : incomplete ? "INCOMPLETE" : "CLEAR",
+      tone: recordWarning ?? (count > 0 ? attentionClassTone("recovery") : incomplete ? "warn" : "ok"),
       value,
     };
   }
 
   return {
     ...definition,
+      ...(queue ? {reviewQueue:queue,recordCount:count} : {}),
     detail:
-      records.length === 0
+      count === 0
         ? `No required action is projected by current sources.${coverage}`
-        : `${records.length} projected ${records.length === 1 ? "action needs" : "actions need"} attention.${coverage}`,
+        : `${count} projected ${count === 1 ? "action needs" : "actions need"} attention.${coverage}`,
     id: signalId,
     projectionAuthority: input.projectionAuthority,
     projectionLabel,
     projectionMode: input.projectionMode,
     records,
     sourceSummary,
-    stateLabel: incomplete ? "INCOMPLETE" : records.length === 0 ? "QUIET" : "ACTION NEEDED",
-    tone: recordWarning ?? (records.length > 0 ? attentionClassTone("required-action") : incomplete ? "warn" : "muted"),
+    stateLabel: incomplete ? "INCOMPLETE" : count === 0 ? "QUIET" : "ACTION NEEDED",
+    tone: recordWarning ?? (count > 0 ? attentionClassTone("required-action") : incomplete ? "warn" : "muted"),
     value,
   };
 }
@@ -502,6 +514,7 @@ export function projectWorkspacePulseFromAttention(
   const projectionMode = attentionProjectionMode(attention);
 
   return projectWorkspacePulseSnapshot({
+    ...(priorityPages(attention)||deferredReviews(attention).length ? {reviewQueue:attention} : {}),
     projectionAuthority: "command-center-attention-composition",
     projectedAt: attention.projectedAt,
     projectionMode,
@@ -536,7 +549,7 @@ function attentionProjectionMode(
   return "synthetic";
 }
 
-function attentionCandidatePulseRecord(
+export function attentionCandidatePulseRecord(
   candidate: CommandCenterAttentionCandidate,
   sourceId: string,
 ): WorkspacePulseRecord {

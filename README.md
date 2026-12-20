@@ -176,11 +176,15 @@ After the build, install the locked browser once with
 `node node_modules/playwright/cli.js install --only-shell chromium` and run
 `npm run test:browser`. This checks Model Operations, private repository
 creation and linking, onboarding, recovery of pending setup, Proposal paging
-and retry, and Governance Activity.
+and retry, capture limits, metadata layout, focus and scroll on refresh,
+access loss with source details open, Pulse and Focus paging, Lifecycle
+handoff recovery and Governance Activity.
 It starts its own loopback server on port 4391, uses sample responses and
 stops the server afterward. Keep that port free. This small check runs in CI
 and complements the wider release walkthrough. Mark an additional case with
-`@smoke` and include its file in the smoke configuration when extending it.
+`@smoke` in a browser spec. Check discovery with
+`npm run test:browser -- --list` and run the suite to confirm behavior.
+Keep test setup inside fixtures and hooks so discovery has no side effects.
 
 The Proposal live adapter is configured through the server-only environment
 boundary documented in

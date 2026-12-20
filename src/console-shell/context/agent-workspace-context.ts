@@ -64,7 +64,9 @@ export function projectAgentOwnerSnapshot(source: AgentContextSource, value: unk
       const coverage=object(body.coverage),page=object(body.page);
       partial=coverage.complete===false || Boolean(page.next_cursor);
       const total=typeof coverage.total==='number'?coverage.total:typeof page.source_total==='number'?page.source_total:rows.length;
-      detail = `${partial?`Partial: ${rows.length} of ${total}`:total} proposals (${tally(rows.map(r => object(r).projection), "status")}); ${examples(rows.map(r => object(r).projection), "proposal_id", "title")}`;
+      const counts = body.lifecycle ? Object.entries(object(body.lifecycle)).filter(([,n]) => Number(n)>0)
+        .sort(([a],[b])=>a.localeCompare(b)).map(([key,n])=>key+"="+n).join(", ") : tally(rows.map(r=>object(r).projection),"status");
+      detail = `${partial?`Partial: ${coverage.loaded ?? rows.length} of ${total}`:total} proposals (${counts}); ${examples(body.indexed ? list(object(body.indexed).examples) : rows.map(r => object(r).projection), "proposal_id", "title")}`;
     } else if (source === "prototypes") {
       const projection = object(body.projection); const rows = list(object(projection.readModel).records);
       partial=object(body.coverage).complete===false || object(projection.coverage).complete===false || Boolean(object(body.page).next_cursor || object(projection.ownerPage).next_cursor);

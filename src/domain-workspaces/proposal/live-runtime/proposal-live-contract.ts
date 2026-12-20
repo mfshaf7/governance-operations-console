@@ -1,4 +1,5 @@
 import type {
+  ProposalAction,
   ProposalLiveApiError,
   ProposalLiveSnapshot,
   ProposalOosCommandResult,
@@ -8,6 +9,7 @@ import type {
   ProposalOosProjection,
   ProposalTargetApplicationResult,
 } from "./proposal-live-types.ts";
+import { isRegisterSummaryCounts } from "../../../console-integration/registers/register-summary-counts.ts";
 import type { ProposalRepositoryResolutionRecord } from "../../operation-contracts/proposal-repository-live.ts";
 
 export function assertProposalRepositoryResolutionRecord(value: unknown): ProposalRepositoryResolutionRecord {
@@ -20,6 +22,13 @@ export function assertProposalRepositoryResolutionRecord(value: unknown): Propos
     throw new Error("Repository resolution receipt does not satisfy the owner contract.");
   }
   return value as unknown as ProposalRepositoryResolutionRecord;
+}
+
+export function isProposalActionList(actions: unknown): actions is ProposalAction[] {
+  return Array.isArray(actions) && !actions.some(action => !isRecord(action) || typeof action.id !== "string" || !/^idea-[1-9][0-9]*$/.test(action.id) ||
+        typeof action.version !== "string" || !/^version-[0-9]+$/.test(action.version) ||
+        typeof action.title !== "string" || !action.title.trim() || typeof action.updatedAt !== "string" || !Number.isFinite(Date.parse(action.updatedAt)) ||
+        !["captured", "triaged", "ready-to-route"].includes(String(action.status)));
 }
 
 export function assertProposalLiveSnapshot(value: unknown): ProposalLiveSnapshot {
@@ -36,8 +45,30 @@ export function assertProposalLiveSnapshot(value: unknown): ProposalLiveSnapshot
     throw new Error("Proposal live response does not contain records.");
   }
 
+  if (value.lifecycle !== undefined && !isRegisterSummaryCounts(value.lifecycle,
+      ["captured","accepted","implemented","triaged","parked","rejected"])) throw Error("Proposal counts are incomplete.");
+  const scanned = value.lifecycle ? Object.values(value.lifecycle).reduce((sum, n) => sum+n, 0) : null;
+  if (value.actions !== undefined && (scanned === null || !isProposalActionList(value.actions))) {
+    throw Error("Proposal actions are invalid.");
+  }
+  const index = value.actionIndex;
+  if (index !== undefined && (scanned === null || value.actions !== undefined || !isRecord(index) ||
+      typeof index.digest !== "string" || !/^[a-f0-9]{64}$/.test(index.digest) || !Array.isArray(index.items) ||
+      !index.items.length || index.items.length + value.records.length > scanned ||
+      index.items.some(item => !isRecord(item) || typeof item.id !== "string" || !/^idea-[1-9][0-9]*$/.test(item.id) ||
+        !["captured","triaged","ready-to-route"].includes(String(item.status))))) {
+    throw Error("Proposal action index is invalid.");
+  }
+  if (value.actionPages !== undefined && (!isRecord(value.actionPages) || typeof value.actionPages.read !== "function" ||
+      !Array.isArray(value.actionPages.index) || value.actionPages.index.length !== value.actionPages.total ||
+      !Array.isArray(value.actionPages.starts) || scanned === null || value.actionPages.total + value.records.length > scanned)) {
+    throw Error("Proposal review pages are invalid.");
+  }
+  const rows = value.records.filter(row=>!isRecord(row)||row.selectedOnly!==true).length;
+  if (scanned !== null && (scanned < rows + (Array.isArray(value.actions) ? value.actions.length : 0) ||
+      !Number.isSafeInteger(scanned))) throw Error("Proposal totals do not cover the supplied records.");
   if (value.coverage !== undefined && (!isRecord(value.coverage) || typeof value.coverage.complete !== "boolean" ||
-      !Number.isSafeInteger(value.coverage.loaded) || Number(value.coverage.loaded) !== value.records.filter(row=>!isRecord(row)||row.selectedOnly!==true).length ||
+      !Number.isSafeInteger(value.coverage.loaded) || Number(value.coverage.loaded) !== (scanned ?? rows) ||
       !Number.isSafeInteger(value.coverage.total) || Number(value.coverage.total) < Number(value.coverage.loaded) ||
       (value.coverage.next_cursor !== null && (typeof value.coverage.next_cursor !== "string" || value.coverage.next_cursor.length > 600)) ||
       (value.coverage.detail !== null && typeof value.coverage.detail !== "string") ||
@@ -259,7 +290,7 @@ export function assertProposalOosHistory(value: unknown): ProposalOosHistory {
     value.schema_version !== 1 ||
     typeof value.proposal_id !== "string" ||
     typeof value.record_version !== "string" || !value.record_version ||
-    (value.next_cursor !== null && (typeof value.next_cursor !== "string" || !/^activity-page:[1-9][0-9]*$/.test(value.next_cursor))) ||
+    (value.next_cursor !== null && (typeof value.next_cursor !== "string" || !/^activity-page:[1-9][0-9]*(?::[a-f0-9]{64})?$/.test(value.next_cursor))) ||
     !Array.isArray(value.events)
   ) {
     throw new Error("Proposal history does not satisfy the live contract.");

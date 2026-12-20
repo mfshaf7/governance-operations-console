@@ -16,12 +16,15 @@ first populated page, next page, search, selection and refresh independently.
 
 ## Compare the existing consumers
 
-- Proposals keeps retired records searchable outside Total. Summary and page
+- Proposal keeps retired records searchable outside Total. Summary and page
   reads are separate. The full source remains available for exact inspection
   and search. An unknown Delivery outcome cannot reopen a completed step.
   A linked repository still awaiting confirmation uses the existing request.
   The Hub keeps its current action, History panel and footer. Counting and
-  sparse searches may still scan the full backlog.
+  sparse searches may still scan the full backlog. The separate
+  [shared overview](proposal-live-integration.md#repository-requests-and-whole-console-reads)
+  serves counts and requested pages to other screens. Verify the current
+  source and journal before reuse. Only open the selected record for detail.
 - Repository Control counts by search and account across all matching pages.
   The selected status and page affect the rows only. Exclude other accounts
   using the verified provider identity before reading registration evidence.
@@ -77,9 +80,9 @@ Keep preview measurements separate from deployed measurements.
 
 ## Walkthrough checklist
 
-Apply these checks to each surface and its nested views. Record the evidence
-beside the walkthrough. Mark untested paths explicitly. A fast repeat read
-does not establish the cost of first use.
+Apply these checks to each surface and its nested views. Record dated results
+and untested paths in the [walkthrough inventory](walkthrough-inventory.md).
+Measure first use separately from repeat reads.
 
 1. Follow one real operator task from entry through selection, detail, action,
    result and return. Include dialogs, handoffs, history, recovery and any
@@ -109,10 +112,30 @@ does not establish the cost of first use.
    retained data. Record test conditions and any missing measurements.
    Set a repeatable expectation for that workload before extending the pattern.
    Recheck with representative data and contention before making live claims.
+   Include overlapping reads and a cold rebuild when derived data is stored.
+   Test missing or damaged summaries and an update during recovery.
+7. Apply the [walkthrough diagram check](walkthrough-inventory.md#during-every-walkthrough)
+   to significant reads. Trace a first opening, a change and a failed read on
+   the same diagram. Check the shared result against each screen that uses
+   it. Identify which details still require the original record.
+
+### Refresh and connected screens
+
+List every affected consumer before changing a shared read. Include summary
+cards, filtered lists, dialogs, links into other workflows and advisor context.
+For each, compare counts with the same source, scope and permissions. A
+partial result must keep its limitations when another screen consumes it.
+
+On an unchanged refresh preserve the valid selection by identity, query,
+position, scroll and keyboard focus. Ignore late results from an earlier
+selection or revision. If the item disappears, clear its details and explain
+the fallback. Verify that a background update cannot move a user who has
+already navigated away. Recheck access before revealing protected details.
+Exercise failure and retry on a later page and with a dialog already open.
 
 ## Measured operating expectations
 
-These examples are regression checks for specific inputs in the unpublished
+These examples are regression checks for specific inputs in a controlled
 preview. Their request counts are reproducible. They do not set a common
 response-time requirement for unrelated views.
 

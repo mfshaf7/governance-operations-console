@@ -51,7 +51,7 @@ import { resolveConsoleAgentContextCandidate } from "./context/agent-context-can
 import { consoleWorkbenchTargetId } from "./navigation/console-entry-model";
 import { useConsoleShellSelection } from "./use-console-shell-selection";
 import { useAgentWorkspaceContext } from "./context/use-agent-workspace-context";
-import { projectProposalLifecycleOutcomes } from "../domain-workspaces/proposal";
+import { projectProposalLifecycleOutcomes, proposalHandoffPages } from "../domain-workspaces/proposal";
 import { projectPrototypeLifecycleOutcomes } from "../domain-workspaces/prototype";
 
 export function useConsoleShellController() {
@@ -65,8 +65,8 @@ export function useConsoleShellController() {
   const [componentScenarioId, setComponentScenarioId] = useState(
     componentStatusScenarios[0].id,
   );
-  const [selectedAttentionCandidateId, setSelectedAttentionCandidateId] =
-    useState<string | null>(null);
+  const [chosenAttention, setSelectedAttentionCandidate] =
+    useState<CommandCenterAttentionCandidate | null>(null);
   const [pulseScenarioSelections, setPulseScenarioSelections] = useState<
     WorkspacePulseScenarioSelections
   >({});
@@ -79,7 +79,7 @@ export function useConsoleShellController() {
     consoleDevMode,
     scenarioId: componentScenarioId,
   });
-  const lifecycleTransitionSnapshot = useMemo(() => composeLifecycleTransitionSnapshot(lifecycleTransitionRuntime.snapshot, liveAgentContext.ownerReads, { proposals: projectProposalLifecycleOutcomes, prototypes: projectPrototypeLifecycleOutcomes }), [lifecycleTransitionRuntime.snapshot, liveAgentContext.ownerReads, liveAgentContext.ownerReadAt]);
+  const lifecycleTransitionSnapshot = useMemo(() => composeLifecycleTransitionSnapshot(lifecycleTransitionRuntime.snapshot, liveAgentContext.ownerReads, { proposals: projectProposalLifecycleOutcomes, proposalPages:proposalHandoffPages, prototypes: projectPrototypeLifecycleOutcomes }), [lifecycleTransitionRuntime.snapshot, liveAgentContext.ownerReads, liveAgentContext.ownerReadAt]);
   const lifecycleFixtureIsolation = resolveConsoleFixtureIsolation({
     mode: lifecycleTransitionSnapshot?.mode ?? null,
     status: lifecycleTransitionSnapshot?.status ?? "loading",
@@ -119,16 +119,16 @@ export function useConsoleShellController() {
   );
   const pulseSignals = workspacePulseSnapshot.signals;
   const systemMood = workspacePulseSnapshot.posture;
-  const selectedAttentionCandidate = useMemo(
-    () =>
-      attentionSnapshot.candidates.find(
-        (candidate) =>
-          candidate.candidateId === selectedAttentionCandidateId,
-      ) ??
-      attentionSnapshot.candidates[0] ??
-      null,
-    [attentionSnapshot.candidates, selectedAttentionCandidateId],
-  );
+  const selectedAttentionCandidate = useMemo(() => {
+    const current = attentionSnapshot.candidates.find(item => item.candidateId === chosenAttention?.candidateId);
+    if (current) return current;
+    if (attentionSnapshot.sources.some(source => source.reviews||source.priorities)) {
+      return chosenAttention && attentionSnapshot.sources.some(source =>
+        source.source.observedAt === chosenAttention.source.observedAt &&
+        (source.reviews?.ids.includes(chosenAttention.candidateId) || (source.priorities && chosenAttention.candidateId.startsWith("proposal:")))) ? chosenAttention : null;
+    }
+    return attentionSnapshot.candidates[0] ?? null;
+  }, [attentionSnapshot,chosenAttention]);
   const {
     clearComponentScenarioSelection,
     clearResourceScenarioSelection,
@@ -362,6 +362,8 @@ export function useConsoleShellController() {
           status: lifecycleTransitionSnapshot.status,
           truncated: lifecycleTransitionSnapshot.truncated,
           sourceScope: lifecycleTransitionSnapshot.sourceScope,
+          proposalPages:lifecycleTransitionSnapshot.proposalPages,
+          journalVersion:lifecycleTransitionSnapshot.journalVersion,
         }
       : null,
     lifecycleTransitions,
@@ -384,7 +386,7 @@ export function useConsoleShellController() {
     selectedResourceMetric,
     selectedWorkbenchSurface,
     setComponentScenario,
-    setSelectedAttentionCandidateId,
+    setSelectedAttentionCandidate,
     setPulseSignalSelection,
     setPulseScenario,
     setResourceScenario,
