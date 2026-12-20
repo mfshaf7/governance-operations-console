@@ -564,12 +564,18 @@ continuation action. They do not replace in-content readiness/action panels.
 Inspect both single-line inputs and multiline text areas, including later
 steps, edit dialogs and advisor drafts. Identify the field's real limit,
 counting unit and whitespace rule at its receiving service. Avoid arbitrary
-limits on searches or editors. A character limit needs a character count.
-Only count words when the underlying requirement is a word limit.
+limits on searches or editors. Decide whether the user is writing content
+for a record or using a temporary control.
 
-- Keep the label stable. Below each limited field, use its helper slot for a
+- Search boxes, filters and temporary lookups enforce their real limits
+  without a visible limit, character count, countdown or empty helper row.
+  Keep the label, search controls and results aligned. Check the empty,
+  populated and full field. A result total describes the matches and may stay.
+- For text users save or submit as record content, keep the label stable.
+  Below each limited field, use its helper slot for a
   small, accessible count such as **85 / 120 characters (35 remaining)**.
-  Show it from empty to full. Associate the helper with the field and update
+  Count words only for word limits. Show the count from empty to full.
+  Associate the helper with the field and update
   it on edits, paste, replacement, deletion and accepted suggestions.
 - For new text stop at the limit. Insert only the part of a paste that fits,
   preserve text outside the selection and allow correction at the limit.

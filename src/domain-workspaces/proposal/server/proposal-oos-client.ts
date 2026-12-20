@@ -131,8 +131,8 @@ export async function readProposalOverview(query:URLSearchParams,fetchImpl:typeo
 
 export async function listProposalRegister(
   selection: ProposalRegisterSelection = { query: "", status: "all", ingress: "all" }, cursor: string | null = null,
-  { env = process.env, fetchImpl = fetch, overview = false, summary = false, digest = false, search = false }: {
-    env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; overview?: boolean; summary?: boolean; digest?: boolean; search?: boolean;
+  { env = process.env, fetchImpl = fetch, overview = false, summary = false, digest = false, search = false, first = null, includeCounts = false }: {
+    env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; overview?: boolean; summary?: boolean; digest?: boolean; search?: boolean; first?: string | null; includeCounts?: boolean;
   } = {},
 ) {
   const config = resolveProposalOosConfig(env), query = new URLSearchParams(selection);
@@ -141,17 +141,27 @@ export async function listProposalRegister(
   if (summary) query.set("view", "summary");
   if (digest) query.set("view", "digest");
   if (search) query.set("view", "search");
+  if (first) query.set("first", first);
   const value = await proposalOosRequest(config, `/v1/proposals/register?${query}`, {method: "GET"}, fetchImpl, {
     authority: "operator-orchestration-service", sourceOwner: "workspace-proposals", recordRef: "openproject://projects/workspace-proposals",
   });
   if (!isRecord(value) || value.schema_version !== 1 || value.workflow_id !== "proposal-register" || !Array.isArray(value.records) ||
-      value.records.length > (digest || search ? 100 : 25) || !isRecord(value.selector) || value.selector.query !== selection.query.trim().toLowerCase() ||
+      value.records.length > (digest || search ? 100 : first ? Number(first) : 25) || !isRecord(value.selector) || value.selector.query !== selection.query.trim().toLowerCase() ||
       value.selector.status !== selection.status || value.selector.ingress !== selection.ingress ||
       !Number.isSafeInteger(value.source_total) || Number(value.source_total) < 0 ||
       (value.next_cursor !== null && (typeof value.next_cursor !== "string" || value.next_cursor.length > 600))) {
     throw new ProposalOosError("Proposal page could not be verified. Refresh the list.", "proposal_register_invalid", 502);
   }
-  if (search && (value.counts === undefined) !== (value.counts_unavailable === true)) {
+  if (first && (value.first_size !== Number(first) || value.records.length !== Math.min(Number(first),Number(value.source_total)) ||
+      Boolean(value.next_cursor) !== (Number(value.source_total) > Number(first)))) {
+    throw new ProposalOosError("The first Proposal page was incomplete.", "proposal_register_invalid", 502);
+  }
+  if (includeCounts && value.counts !== undefined && (Number(value.source_total) > 100
+      ? typeof value.counts_next_cursor !== "string" || !/^[A-Za-z0-9_-]{1,600}$/.test(value.counts_next_cursor)
+      : value.counts_next_cursor !== null)) {
+    throw new ProposalOosError("Proposal totals could not be verified.", "proposal_summary_invalid", 502);
+  }
+  if ((search || includeCounts) && (value.counts === undefined) !== (value.counts_unavailable === true)) {
     throw new ProposalOosError("Search counts could not be confirmed.", "proposal_summary_invalid", 502);
   }
   const records = value.records as ProposalLiveRecord[];
@@ -163,7 +173,7 @@ export async function listProposalRegister(
         ids.has(record.projection.proposal_id)) throw new ProposalOosError("Proposal list contains conflicting identities.", "proposal_register_invalid", 502);
     ids.add(record.projection.proposal_id);
   }
-  return { records, recheck: value.recheck_required === true, ...(summary || search ? { counts: value.counts } : {}), lifecycle: value.lifecycle, page: { selector: {...selection,query:selection.query.trim().toLowerCase()}, source_total: Number(value.source_total), next_cursor: value.next_cursor as string | null } };
+  return { records, recheck: value.recheck_required === true, counts: summary || search || includeCounts ? value.counts : undefined, countsCursor: value.counts_next_cursor, lifecycle: value.lifecycle, page: { selector: {...selection,query:selection.query.trim().toLowerCase()}, source_total: Number(value.source_total), next_cursor: value.next_cursor as string | null } };
 }
 
 export async function readProposalLiveRecord(proposalId: string, {env = process.env, fetchImpl = fetch}: {env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch} = {}): Promise<ProposalLiveRecord> {

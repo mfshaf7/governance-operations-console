@@ -51,6 +51,7 @@ export function useProposalExistingRepositories(selectedRef: string) {
     refresh: async () => { search.refresh(); if (checked) { exact.refresh(); registration.retry(); } },
     search: {
       query: search.query,
+      maxLength: search.maxLength,
       onQueryChange: search.onQueryChange,
       more: search.result?.more ?? false,
       empty: Boolean(search.result && !search.result.more && !search.result.options.length),

@@ -1,3 +1,4 @@
+import { checkProposalNote } from "../support/proposal-note-check.mjs";
 import {test,expect} from '@playwright/test';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -44,7 +45,7 @@ async function open(page,options={}) {
    if(path==='/api/proposals')return route.fulfill({status:502,json:{mode:'live',status:'offline',code:'proposal_capture_unknown',error:'The response was interrupted.'}});
    return route.fulfill({status:503,json:{mode:'live',status:'offline',code:'synthetic_source_unavailable',error:'Synthetic write not configured.'}});
   }
-  reads.push({path,query:Object.fromEntries(url.searchParams)});
+  reads.push({path,query:Object.fromEntries(url.searchParams),counts:request.headers()["x-proposal-counts"]});
   if(path==='/api/console/operator-identity')return route.fulfill({json:{mode:'live',identity:{
     principal:{reference:'operator:proposal-browser-test',displayName:'Proposal tester'},
     session:{authenticationState:'authenticated',expiresAt:'2030-01-01T00:00:00Z'},
@@ -80,7 +81,9 @@ async function open(page,options={}) {
    if(second&&nextFailure)return route.fulfill({status:nextFailure,json:{mode:'live',status:'offline',code:'synthetic_source_unavailable',error:'The next page is unavailable.'}});
    const noMatches=query==='no-match';
    const found=noMatches?[]:query==='older'?(second?[records.at(-1)]:[]):second?[records.at(-1)]:records.slice(0,-1);
-   return route.fulfill({json:{mode:'live',status:'current',observedAt:new Date().toISOString(),records:found.map(r=>({...r,summaryOnly:true,history:{...r.history,events:[],next_cursor:null}})),page:{source_total:noMatches?0:records.length,selector:{query,status:url.searchParams.get('status')??'all',ingress:url.searchParams.get('ingress')??'all'},next_cursor:second||noMatches?null:'page:2'}}});
+   const opening=options.openingSummary && request.headers()["x-proposal-counts"]==="include" ?
+    {openingSummary:options.openingSummary()} : {};
+   return route.fulfill({json:{...opening,mode:'live',status:'current',observedAt:new Date().toISOString(),records:found.map(r=>({...r,summaryOnly:true,history:{...r.history,events:[],next_cursor:null}})),page:{source_total:noMatches?0:options.sourceTotal??records.length,selector:{query,status:url.searchParams.get('status')??'all',ingress:url.searchParams.get('ingress')??'all'},next_cursor:second||noMatches?null:'page:2'}}});
   }
   if(path==='/api/proposals/idea-851/history'){
    if(historyFailure)return route.fulfill({status:historyFailure,json:{mode:'live',status:'offline',code:'synthetic_source_unavailable',error:'History is temporarily unavailable.'}});
@@ -454,11 +457,15 @@ test('selected detail failure blocks workflow until an exact-source retry succee
  await expect(dialog.locator('[data-proposal-hub-primary-action="true"]')).toBeVisible();expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);
 });
 
-test('oversize triage text is preserved and keeps the review action disabled',async({page})=>{
- const h=await open(page),dialog=await workflow(page),field=dialog.getByRole('textbox',{name:'Summary',exact:true});
- await field.fill('a'.repeat(2001));await expect(field).toHaveValue('a'.repeat(2001));await expect(dialog).toContainText('shorten before submitting');
- const action=dialog.getByRole('button',{name:'Record review',exact:true});await expect(action).toHaveCount(1);await expect(action).toBeDisabled();
- await field.fill('a'.repeat(2000));await expect(dialog.getByRole('button',{name:'Record review',exact:true})).toBeEnabled();expect(h.writes).toEqual([]);
+test("Triage applies the submitted character limit below Summary", { tag: "@smoke" }, async ({page}) => {
+  const h = await open(page);
+  const dialog = await workflow(page);
+  await checkProposalNote(dialog, "Summary");
+  const action = dialog.getByRole("button", {name:"Record review", exact:true});
+  await expect(action).toBeEnabled();
+  await dialog.getByRole("textbox", {name:"Summary", exact:true}).fill("   ");
+  await expect(action).toBeDisabled();
+  expect(h.writes).toEqual([]);
 });
 
 for(const outcome of ['found','not-found'])test(`capture interruption ${outcome} reuses the original capture identity`,async({page})=>{
@@ -531,20 +538,22 @@ test('Inspect can recover after access returns without exposing a denied record'
 const capturedCounts = captured => ({captured,triaged:0,parked:0,done:0,retired:0,
  "ready-to-route":0,"waiting-on-repository":0,"waiting-on-source":0});
 
-test("a delayed count continuation leaves the list useful and a denial clears the open record", async ({page}) => {
+for (const combined of [false,true]) test("a delayed count continuation leaves the list useful and a denial clears the open record " + (combined ? "with opening totals" : "with separate totals"), async ({page}) => {
  let release;
  const held = new Promise(resolve => {release=resolve;});
  let denied = true;
- const h = await open(page,{summaryRead:async (route, query)=>{
-   if (!query.has("cursor")) return route.fulfill({json:{counts:capturedCounts(25),next_cursor:"counts:2"}});
+ const h = await open(page,{
+   ...(combined ? {sourceTotal:101, openingSummary:()=>({counts:capturedCounts(100),total:101,next_cursor:"counts2"})} : {}),
+   summaryRead:async (route, query)=>{
+   if (!query.has("cursor")) return route.fulfill({json:{counts:capturedCounts(25),next_cursor:"counts2"}});
    await held;
    if (denied) return route.fulfill({status:403,json:{error:"Access denied"}});
    return route.fulfill({json:{counts:capturedCounts(1),next_cursor:null}});
  }});
  const summary=page.locator("[data-teras-record-control-summary-panel]");
  const row=page.getByRole("row").filter({hasText:"Plan a useful tool"});
- await expect.poll(()=>h.reads.some(read=>read.query.cursor==="counts:2")).toBe(true);
- await expect(summary.getByRole("button",{name:"Review 25"})).toHaveCount(0);
+ await expect.poll(()=>h.reads.some(read=>read.query.cursor==="counts2")).toBe(true);
+ await expect(summary.getByRole("button",{name:combined ? "Review 100" : "Review 25"})).toHaveCount(0);
  await row.getByRole("button",{name:"Inspect",exact:true}).click();
  const dialog=page.getByRole("dialog",{name:"Proposal Record",exact:true});
  await expect(dialog).toContainText("Plan a useful tool");
@@ -555,7 +564,7 @@ test("a delayed count continuation leaves the list useful and a denial clears th
  denied=false;
  await dialog.getByRole("button",{name:'Retry',exact:true}).click();
  await expect(dialog).toContainText("Plan a useful tool");
- await expect(summary.locator("[data-teras-summary-value]").first()).toHaveText("26");
+ await expect(summary.locator("[data-teras-summary-value]").first()).toHaveText(combined ? "101" : "26");
  expect(h.writes).toEqual([]);
  expect(h.errors).toEqual([]);
 });
@@ -644,4 +653,66 @@ for (const outcome of ["found","not-found"])test("Interrupted capture from befor
  }
  expect(h.writes.filter(r=>r.path==='/api/proposals')).toHaveLength(0);
  expect(h.writes.find(r=>r.path==='/api/proposals/capture-result').body).toEqual(original);
+});
+
+test('Proposal search stays within the service limit on typing, replacement and long input',async({page})=>{
+ const h=await open(page);
+ const search=page.getByRole('searchbox',{name:'Search proposals',exact:true});
+ await expect(search).toHaveAttribute("maxlength", "200");
+ const label = search.locator("xpath=ancestor::label[1]");
+ await expect(label).toHaveText("Search proposals");
+ const full='x'.repeat(198)+'🌱';
+ await search.fill(full+'extra');
+ await expect(search).toHaveValue(full);
+ await expect(label).toHaveText("Search proposals");
+ await expect(search).not.toHaveAccessibleDescription(/remaining|characters/i);
+ await search.press('End');
+ await search.press('a');
+ await expect(search).toHaveValue(full);
+ await expect.poll(()=>h.reads.some(r=>r.query.query===full)).toBe(true);
+ await search.fill('y'.repeat(199)+'🌱');
+ await expect(search).toHaveValue('y'.repeat(199));
+ await search.press('End');
+ await search.press('a');
+ await expect(search).toHaveValue('y'.repeat(199)+'a');
+ await search.fill('older');
+ await expect(page.getByRole('row').filter({hasText:'Older backlog idea'})).toBeVisible();
+ expect(h.reads.some(r=>r.query.query?.length>200)).toBe(false);
+ expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);
+});
+
+test("opening Proposal shows the first page and complete totals together, then checks just visible rows",async({page})=>{
+ await page.clock.install();
+ const h=await open(page,{openingSummary:()=>({counts:capturedCounts(26),total:26,next_cursor:null}),
+   summaryCounts:capturedCounts(26)});
+ const reads=()=>h.reads.filter(r=>r.path==='/api/proposals' && !r.query.view);
+ const totals=()=>h.reads.filter(r=>r.path==='/api/proposals' && r.query.view==='summary');
+ const total=page.locator('[data-teras-summary-value]').first();
+ await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'})).toBeVisible();
+ await expect(total).toHaveText('26');
+ expect(reads().map(r=>[r.query.first,r.counts])).toEqual([['25','include']]);
+ expect(totals()).toHaveLength(0);
+ await page.clock.fastForward(16_000);
+ await expect.poll(()=>reads().length).toBe(2);
+ expect(reads()[1].counts).toBeUndefined();
+ await expect(total).toHaveText('26');
+ expect(totals()).toHaveLength(0);
+ await page.clock.fastForward(46_000);
+ await expect.poll(()=>totals().length).toBe(1);
+ expect(h.errors).toEqual([]);
+});
+
+test("large Proposal registers continue only the unseen counts and never display a partial total",async({page})=>{
+ const held=Promise.withResolvers();
+ const h=await open(page,{sourceTotal:103,openingSummary:()=>({counts:capturedCounts(100),total:103,next_cursor:'next100'}),
+  summaryRead:async route=>{await held.promise;return route.fulfill({json:{counts:capturedCounts(3),next_cursor:null}});}});
+ const summary=page.locator('[data-teras-record-control-summary-panel]');
+ try {
+   await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'})).toBeVisible();
+   await expect.poll(()=>h.reads.filter(r=>r.query.view==='summary').map(r=>r.query.cursor)).toEqual(['next100']);
+   await expect(summary.getByRole('button',{name:'Review 100'})).toHaveCount(0);
+   await expect(summary).toContainText('Loading totals');
+ } finally {held.resolve();}
+ await expect(summary.locator('[data-teras-summary-value]').first()).toHaveText('103');
+ expect(h.errors).toEqual([]);
 });

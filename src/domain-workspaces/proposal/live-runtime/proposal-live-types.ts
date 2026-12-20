@@ -150,6 +150,7 @@ export type ProposalLiveSnapshot = {
   // Local read handle only. Neither actions nor continuation tokens are persisted.
   actionPages?: ProposalActionPages;
   counts?: Record<string, number>;
+  openingSummary?: {counts:Record<string,number>; next_cursor:string|null; total:number} | null;
   page?: ProposalRegisterPage;
   coverage?: { complete: boolean; loaded: number; total: number; next_cursor: string | null; detail: string | null };
   error: string | null;

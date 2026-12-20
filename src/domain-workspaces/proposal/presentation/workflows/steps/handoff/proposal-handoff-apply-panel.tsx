@@ -7,7 +7,6 @@ import {
   TerasContentTray,
   TerasDialog,
   TerasDocument,
-  TerasNoteField,
   TerasPanel,
   TerasPanelHeader,
   TerasPanelStack,
@@ -16,7 +15,7 @@ import {
 import type { PreparedProposalHandoff, ProposalTargetApplicationResult } from "../../../../live-runtime/proposal-live-types.ts";
 import type { ProposalRouteSelectionDraft } from "../../../../work-model/proposal-disposition-model.ts";
 import type { ProposalHandoffDraft } from "../../../../work-model/proposal-handoff-model.ts";
-import { proposalWorkflowTextLabel, proposalWorkflowTextLength, proposalWorkflowTextLimit } from "../../../../work-model/proposal-text-limits.ts";
+import { ProposalWorkflowNote } from "../../session/proposal-workflow-note.tsx";
 import type { ProposalHandoffStepProjection } from "./proposal-handoff-step-view-model.ts";
 
 export function ProposalHandoffApplyPanel({
@@ -50,7 +49,6 @@ export function ProposalHandoffApplyPanel({
   const noteLabel = preparedHandoff?.excerpt ? "Handoff note excerpt" : "Handoff notes";
   const notes = preparedHandoff ? preparedHandoff.notes : handoffRecorded && !previewMode ? null : draft.notes;
   const reviewOpen = review?.state === "open" && review.repository === "workspace-prototype-studio";
-  const invalidNotes = proposalWorkflowTextLength(draft.notes) > proposalWorkflowTextLimit;
   const guidance = routeSelectionDraft.routeTarget === "Delivery"
     ? "Delivery records Intake automatically. Continue in Work Design."
     : previewMode ? "Preview records the handoff locally." : "This opens a pull request for review in Prototype Studio.";
@@ -79,15 +77,12 @@ export function ProposalHandoffApplyPanel({
               value={notes?.trim() ? <TerasDocument ariaLabel={noteLabel} content={notes} /> : "No handoff notes are available in this record."}
             />
           ) : (
-            <TerasNoteField
+            <ProposalWorkflowNote
               fill
-              aria-label="Handoff notes"
-              aria-invalid={invalidNotes}
+              label="Handoff notes"
               density="compact"
-              label={proposalWorkflowTextLabel("Handoff notes", draft.notes)}
               onValueChange={onNotesChange}
               placeholder="Record any context the receiving workspace should know."
-              status={invalidNotes ? "Over limit" : undefined}
               value={draft.notes}
             />
           )}

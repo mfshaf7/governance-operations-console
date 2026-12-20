@@ -20,6 +20,7 @@ import {
 import type { ConfirmedProposalHandoff } from "../../live-runtime/proposal-live-types.ts";
 import type { ConsoleSurfaceEntryIntent } from "../../../../console-architecture.ts";
 import { proposalWorkflowClosed } from "../../domain/proposal-types.ts";
+import { proposalSearchLimit } from "../../work-model/proposal-text-limits.ts";
 import { ProposalCaptureModal } from "../dialogs/capture/proposal-capture-modal.tsx";
 import { ProposalDetailModal } from "../dialogs/details/proposal-detail-modal.tsx";
 import { ProposalHubModal } from "../hub/proposal-hub-modal.tsx";
@@ -132,6 +133,7 @@ export function ProposalControlSurface({
                 ]}
                 search={{
                   ariaLabel: "Search proposals",
+                  maxLength: proposalSearchLimit,
                   onValueChange: controller.filters.onSearchChange,
                   placeholder: "Search ideas, routes or repositories…",
                   value: controller.filters.search,

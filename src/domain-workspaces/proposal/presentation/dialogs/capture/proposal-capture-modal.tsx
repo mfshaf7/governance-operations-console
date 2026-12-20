@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  limitProposalEdit, proposalCaptureHint, proposalDescriptionLimit, proposalTitleLimit,
+  limitProposalEdit, proposalTextHint, proposalDescriptionLimit, proposalTitleLimit,
 } from "../../../work-model/proposal-text-limits.ts";
 import {
   TerasActionButton,
@@ -49,7 +49,7 @@ export function ProposalCaptureModal({
     <small role="status" aria-atomic="true">
       {outcomeUnknown && Array.from(value).length > limit
         ? "Checking the original text as submitted."
-        : proposalCaptureHint(value, limit)}
+        : proposalTextHint(value, limit)}
     </small>
   );
   return (

@@ -1,4 +1,4 @@
-import { proposalWorkflowTextLabel, proposalWorkflowTextLength, proposalWorkflowTextLimit } from "../../../../work-model/proposal-text-limits.ts";
+import { ProposalWorkflowNote } from "../../session/proposal-workflow-note.tsx";
 import {
   TerasActionButton,
   TerasChoiceGroup,
@@ -6,7 +6,6 @@ import {
   TerasEmptyState,
   TerasContentRegion,
   TerasContentTray,
-  TerasNoteField,
   TerasLoadingState,
   TerasPanel,
   TerasPanelHeader,
@@ -58,7 +57,7 @@ export function ProposalDispositionRoutePanel({
   routeSupportsRepository: boolean;
   selectedRepo: ProposalRegisteredRepoOption | null;
   registeredRepositories?: ProposalRegisteredRepoOption[];
-  repositorySearch?: {query: string; onQueryChange: (value: string) => void; more: boolean; empty: boolean; error: string | null};
+  repositorySearch?: {query: string; maxLength: number; onQueryChange: (value: string) => void; more: boolean; empty: boolean; error: string | null};
   repositoriesCurrent?: boolean;
   repositoriesLoading?: boolean;
   selectedRepositoryReady?: boolean;
@@ -134,7 +133,13 @@ export function ProposalDispositionRoutePanel({
                 ? <TerasActionButton emphasis="secondary" onClick={onRefreshRepositories}>Refresh repository list</TerasActionButton> : undefined} /> : routeHasRepositoryGate &&
             routeSelectionDraft.repoMode === "existing" ? (
               dispositionCompleted ? <TerasReadoutField label={routeSelectionDraft.routeTarget === "Prototype" ? "Incubation repository" : "Main implementation repository"} value={routeSelectionDraft.repoRef} /> : <>
-              {repositorySearch ? <TerasTextField label="Search onboarded repositories" value={repositorySearch.query} onValueChange={repositorySearch.onQueryChange} placeholder="Search by repository name" /> : null}
+              {repositorySearch ? <TerasTextField
+                label="Search onboarded repositories"
+                value={repositorySearch.query}
+                maxLength={repositorySearch.maxLength}
+                onValueChange={repositorySearch.onQueryChange}
+                placeholder="Search by repository name"
+              /> : null}
               {repositoriesLoading ? <TerasLoadingState inline label="Searching registered repositories…" /> : null}
               {selectedRepositoryLoading ? <TerasLoadingState inline label="Checking the selected repository…" /> : null}
               {selectedRepositoryError ? <TerasContentTray kicker="Selected repository could not be verified" description={selectedRepositoryError} /> : null}
@@ -174,11 +179,10 @@ export function ProposalDispositionRoutePanel({
               />
             )}
 
-            <TerasNoteField
+            <ProposalWorkflowNote
               fill
-              aria-label="Route rationale"
-            aria-invalid={proposalWorkflowTextLength(routeSelectionDraft.rationale) > proposalWorkflowTextLimit}
-            label={proposalWorkflowTextLabel("Route rationale", routeSelectionDraft.rationale)}
+              checkingRepository={selectedRepositoryLoading || (!studio && repositoriesLoading)}
+              label="Route rationale"
               onValueChange={(rationale) => onRouteDraftPatch({ rationale })}
               placeholder="Why is this the right destination, and what repository arrangement does it need?"
               readOnly={dispositionCompleted}

@@ -115,3 +115,17 @@ test('an abandoned search cannot replace the next search totals or reuse its pre
   assert.equal(next.records.length,0);
   assert.deepEqual(counts,[tally(0)]);
 });
+
+test('clearing search to spaces uses the unfiltered opening for all page sizes',async()=>{
+  for (const size of [25,50,100]) {
+    const calls=[];
+    const response=await proposalPageReader().read({...selection,query:'  \u00a0  '},size,null,signal(),false,assert.fail,assert.fail,
+      async (url,{headers})=>{
+        calls.push([url,headers.get("X-Proposal-Counts")]);
+        return Response.json({...result([item(1)],null,1,{...selection,query:''}),
+          openingSummary:{counts:tally(1),next_cursor:null,total:1}});
+      },true);
+    assert.deepEqual(calls,[[`/api/proposals?first=${size}`,'include']]);
+    assert.equal(response.records[0].projection.proposal_id,'idea-1');
+  }
+});

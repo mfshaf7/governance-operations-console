@@ -1,5 +1,5 @@
-import { proposalWorkflowTextLabel, proposalWorkflowTextLength, proposalWorkflowTextLimit } from "../../../../work-model/proposal-text-limits.ts";
-import { TerasChoiceGroup, TerasFieldStack, TerasNoteField, TerasPanel, TerasPanelHeader, type TerasTone } from "@/teras";
+import { ProposalWorkflowNote } from "../../session/proposal-workflow-note.tsx";
+import { TerasChoiceGroup, TerasFieldStack, TerasPanel, TerasPanelHeader, type TerasTone } from "@/teras";
 import type { ProposalDecisionDraft, ProposalDecisionOutcome } from "../../../../work-model/proposal-disposition-model.ts";
 import { proposalDispositionOutcomeChoiceOptions } from "./proposal-disposition-step-view-model.ts";
 
@@ -37,10 +37,8 @@ export function ProposalDispositionDecisionPanel({
           selectedId={outcomeChosen ? decisionDraft.outcome : ""}
         />
         {outcomeChosen ? (
-          <TerasNoteField
-            aria-label="Decision notes"
-            aria-invalid={proposalWorkflowTextLength(decisionDraft.notes) > proposalWorkflowTextLimit}
-            label={proposalWorkflowTextLabel("Decision notes", decisionDraft.notes)}
+          <ProposalWorkflowNote
+            label="Decision notes"
             onValueChange={onNotesChange}
             placeholder={"Explain your decision."}
             readOnly={dispositionCompleted}

@@ -29,7 +29,7 @@ async function openProposalRow(page, record, titleOverride) {
     return route.abort();
   });
   if (record) {
-    await page.route("**/api/proposals", route => route.fulfill({json: {
+    await page.route(url => url.pathname === "/api/proposals" && !url.searchParams.has("view"), route => route.fulfill({json: {
       mode: "live", status: "current", error: null, observedAt: new Date().toISOString(), records: [record],
     }}));
     await page.route(`**/api/proposals/${record.projection.proposal_id}`, route =>
