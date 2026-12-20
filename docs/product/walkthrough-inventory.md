@@ -1,8 +1,8 @@
 # Console walkthrough inventory
 
-**Inventory updated 20 December 2026 · Next review — [Proposal](#proposal)**
+**Inventory updated 20 December 2026 · Next review — [Repository Control](#repository-control)**
 
-The original [Proposal](#proposal) update is installed. The operator accepted the layout, five connected views and the revised search boxes. The [follow-up](#preview-repairs) changes how the register opens and keeps the reviewed design. The paired Console and service changes await installation and verification. The [future release inventory](#future-release-inventory) tracks product qualification separately.
+All eight [Proposal](#proposal) checks passed on the local desktop. The register now returns the first page and counts together for up to 100 proposals. The [future release inventory](#future-release-inventory) tracks clean installation and product qualification separately.
 
 ## Review status
 
@@ -11,7 +11,7 @@ Dates in these tables are from **2026**. Each cell dates the evidence behind its
 | Surface | Design | Usability | Workflow | Accuracy | Data loading | Performance | Recovery | Verification |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [Primary Console](#primary-console) | Passed · 06 Dec | Passed · 06 Dec | Partial · 19 Dec | Open · 20 Dec | Open · 20 Dec | Open · 20 Dec | Preview · 20 Dec | Partial · 19 Dec |
-| [Proposal](#proposal) | Preview · 20 Dec | Preview · 20 Dec | Passed · 20 Dec | Preview · 20 Dec | Preview · 20 Dec | Preview · 20 Dec | Passed · 20 Dec | Partial · 20 Dec |
+| [Proposal](#proposal) | Passed · 20 Dec | Passed · 20 Dec | Passed · 20 Dec | Passed · 20 Dec | Passed · 20 Dec | Passed · 20 Dec | Passed · 20 Dec | Passed · 20 Dec |
 | [Repository Control](#repository-control) | Passed · 11 Dec | Passed · 11 Dec | Partial · 19 Dec | Open · 20 Dec | Open · 20 Dec | Partial · 19 Dec | Open · 19 Dec | Partial · 19 Dec |
 | [Model Operations](#model-operations) | Passed · 18 Dec | Reopened · 19 Dec | Partial · 19 Dec | Open · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Open · 19 Dec | Partial · 19 Dec |
 | [Delivery](#delivery) | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Open · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Open · 19 Dec | Partial · 19 Dec |
@@ -137,20 +137,20 @@ The first walkthrough focused on design and task usability. The subsequent read 
 
 ### Proposal
 
-**Installed check · 20 December 2026 · 09:12 MYT.** The [published update](https://github.com/mfshaf7/governance-operations-console/pull/227) matches Console `6e530f9`, workflow service `dd6a710` and security review `551546d`. The normal desktop check saw only reads and no browser or API errors. It covered Pulse, Focus, governance activity, the register, capture, a closed proposal, its five events, return to Hub, repository requests and the Delivery list. Later boundary tests exposed the two search failures below.
+**Installed check · 20 December 2026 · 11:50 MYT.** The [published update](https://github.com/mfshaf7/governance-operations-console/pull/228) was verified on Console `e41312b`, workflow service `3c2a580` (#466) and security review `9e63298` (#545). These identify the software tested before this evidence was published.
 
-**Walkthrough results · 20 December 2026.** The scope is one local desktop at 2560 × 1440. The follow-up is in local review on `maintenance/proposal-close-1220` based on those installed revisions. The matrix includes the new work. The previously accepted screens retain their approval.
+**Walkthrough results · 20 December 2026.** Completed for one local operator at 2560 × 1440. The ordinary browser run used reads only and recorded no browser or API errors. It included Pulse, Focus, governance activity, capture and the paths below. Tests of submissions and failures used controlled conditions.
 
 | Check | Dated result | Evidence and remaining work |
 | --- | --- | --- |
-| Design | Preview · 20 Dec | The four workflow counters remain below the fields. The operator requested a change only to search. The register and repository picker now keep their original height without a counter. |
-| Usability | Preview · 20 Dec | Both search boxes enforce their limits with no count or countdown. The four workflow fields keep their editing guidance and preserve longer drafts for correction. |
-| Workflow | Passed · 20 Dec | Controlled browser and service checks covered accept, park, reject, repository choices, Studio, direct Delivery, recovery and duplicate prevention. Installed reads verified both handoff lists, History and return to Hub. No new live handoff was created. |
-| Accuracy | Preview · 20 Dec | Both full reads agreed on order and 48 distinct proposals. Three retired explain the displayed 45. A valid 200-character search could fail after conversion to lowercase. Search and counts passed together in the paired preview. Repeat after publication. |
-| Data loading | Preview · 20 Dec | Opening uses one source read for 48 records. With 10,000, counts continue after 100 and row navigation after the chosen page. Unchanged checks transferred no rows. Recheck against the installation. |
-| Performance | Preview · 20 Dec | Two six-opening runs per version with 48 simulated records. Median time to rows and totals fell from 849 to 591 ms and from 855 to 582 ms. Repeat from the same click on the installation. |
-| Recovery | Passed · 20 Dec | Browser-only denial cleared protected rows and the title. Retry recovered the original from the installed API. Controlled checks covered a damaged summary, changed version, late results, interrupted capture and both handoffs. |
-| Verification | Partial · 20 Dec | The operator accepted the revised search boxes. Publish service before Console, then verify access, search, first rows, totals, paging, retry and the diagram against the installation. |
+| Design | Passed · 20 Dec | The operator accepted the Hub, capture, workflow fields, connected views and both revised searches. Checked the installed desktop at 2560 × 1440. Both searches keep their space without a counter. |
+| Usability | Passed · 20 Dec | The title and context show counts below the fields. The four workflow fields warn about oversized drafts. Search stops at 200 in the register and 128 in the repository picker. Neither search shows a countdown. The picker check used controlled data on the installed interface. |
+| Workflow | Passed · 20 Dec | Controlled browser and service checks covered accept, park, reject, repository choices, Studio, direct Delivery, recovery and duplicate prevention. Installed reads covered repository requests, the Delivery list, closed History and return to Hub. No new live handoff was created. |
+| Accuracy | Passed · 20 Dec | Two complete reads agreed on the order of 48 distinct proposals. Three retired explain the displayed 45. The installed service accepted valid 200-unit searches including a lowercase expansion and rejected 201. Clearing to spaces restored the first page. |
+| Data loading | Passed · 20 Dec | Each of five openings on the installation used one register request. Paging at 25, 50 and 100 matched the source. Unchanged pages sent no rows. Controlled checks covered counting after 100 records and navigation from the last visible row. |
+| Performance | Passed · 20 Dec | Five openings per installed version, measured from the same click. Median time to rows changed from 1,028 to 1,286 ms and to verified totals from 2,045 to 1,286 ms. See the separate 10,000-record comparison below. |
+| Recovery | Passed · 20 Dec | A denial simulated in the browser cleared the protected list and title. Retry read the original from the installed service. Controlled checks covered damaged summaries, concurrent changes, late responses, interrupted capture and lost access. |
+| Verification | Passed · 20 Dec | Checked the shared read diagram below against the installed revisions on 20 December. Verified the active versions, scheduled checks, private search index, both backup copies and the live browser paths. The release scope below distinguishes the remaining qualification work. |
 
 **Release scope · 20 December 2026 · Local installation verified for reads.**
 Include capture, triage, review, search, history and handoff. The Console
@@ -165,9 +165,11 @@ changes, representative concurrent load, restore and both handoff routes
 on a clean installation. The diagram linked below covers the
 shared read used by the Primary Console, Lifecycle and repository requests.
 
-**Shared read diagram · 20 December 2026.** [How the Console reads proposals](proposal-live-integration.md#repository-requests-and-whole-console-reads) shows the new register opening in preview. The shared summary, original, history, repository requests and handoff lists retain the installed paths. Advisor inputs, edit detection, failure handling and restart were checked under controlled conditions.
+**Shared read diagram · 20 December 2026.** [How the Console reads proposals](proposal-live-integration.md#repository-requests-and-whole-console-reads) matches the installed opening, shared summary, original, history, repository requests and handoff lists. Tests of advisor inputs, edit detection, large counts, failure handling and restart used controlled conditions.
 
-**Register opening · 20 December 2026.** Five installed openings showed rows at 1.03 seconds and totals at 2.05 seconds by median. The installed version waited for the page or 1.5 seconds before starting a second request over the same records. The earlier comparison timed individual responses. It missed the wait between them.
+**Register opening · 20 December 2026.** On the previous installation (Console #227 and service #465), the register waited for the first page or 1.5 seconds before asking for counts over the same records. On #228, each opening returned 25 rows and complete counts for all 48 records together. Median time to both fell from 2,045 ms to 1,286 ms. Both measurements start at the click and include rendering. These are five openings each on one desktop, with no guarantee for larger installations.
+
+**First rows and complete counts.** The first 25 rows took 258 ms longer by median. In eight more pairs of requests on the same installed build, alternating their order, the page alone took 542 ms and the page with counts took 764 ms by median. Both returned the same first 25 IDs. Counting the rest of the first 100 can delay the rows. It also removed a second request and the wait before it. These request timings exclude rendering.
 
 **Paired desktop check · 20 December 2026.** Both local builds used the same workflow service and simulated records at 2560 × 1440. The earlier build used separate requests. The new build asks once for rows and the first counts. With 48 proposals, including three retired, and 300 ms added per source list request, all six openings showed 25 rows and a total of 45 together. Response bodies grew from 27,245 to 27,274 bytes. The main gain was removing the second wait. The first comparison showed rows after 593 and 591 ms. After the space-only search repair the repeat showed rows after 601 and 582 ms. The complete screen took 855 and 582 ms in that repeat.
 
@@ -175,7 +177,7 @@ With 10,000 simulated proposals and no added delay, eight openings per version g
 
 **Boundaries and recovery.** Empty, 25, 48 and 101 records passed with all three page sizes. The 10,000-record run used 25. At 131 records we switched from 25 to 100 to 50 and back, checked the exact IDs after Next and Previous and confirmed a single continuation for totals. Clearing search to spaces originally failed with HTTP 400. Ordinary and nonbreaking spaces now request the unfiltered page. Search preserves spaces around a nonempty term. Unchanged first pages returned 204 with no response body. Tests rejected changes to Proposal or Delivery during counts even with unchanged record IDs and totals. Missing off-page evidence withheld the total. Denial cleared the selected original and list, and Retry restored them. The AI activity test now checks the completed record in read-only History and returns to the same activity page.
 
-**Installed comparison · 20 December 2026.** Repeated the earlier local desktop sequence with 48 source records. First 25 rows appeared in 1.214 s versus 2.076 s, reopening in 1.051 s versus 1.524 s. The separate totals request took 1.182 s versus 1.988 s after it began. An absent search used one response in 1.090 s versus two taking 1.948 s and 1.679 s in parallel. The original took 162 ms versus 176 ms and History took 202 ms versus 179 ms. These single observations are not a guarantee. Exclude the earlier expired session's rejected requests. Two overlapping reads returned all 48 records in order, including the last title when searched. The two summary responses took 448 ms and 433 ms.
+**Earlier installed comparison · Console #227 · 20 December 2026.** Repeated the earlier local desktop sequence with 48 source records. First 25 rows appeared in 1.214 s versus 2.076 s, reopening in 1.051 s versus 1.524 s. The separate totals request took 1.182 s versus 1.988 s after it began. An absent search used one response in 1.090 s versus two taking 1.948 s and 1.679 s in parallel. The original took 162 ms versus 176 ms and History took 202 ms versus 179 ms. These single observations are not a guarantee. Exclude the earlier expired session's rejected requests. Two overlapping reads returned all 48 records in order, including the last title when searched. The two summary responses took 448 ms and 433 ms.
 
 **Work saved and remaining cost.** Four idle reads and two under Inspect previously sent 308,274 bytes of repeated list data. Over 62 seconds idle and 34 seconds inspecting, four list checks returned 204 and none ran under Inspect. Primary entry now reads a small summary and visible actions instead of two full overview pages. It can still make more requests. A controlled clock advanced past one hour. Two callers shared a single full check, recovering an edit missed by the unchanged timestamp and count. At 48 examples it read one page in 50 ms. At 10,000 it read 100 pages in 457 ms. These use simulated data without network cost. An external edit preserving both indicators can remain hidden until the first read after that interval. Inspect the original before acting.
 
@@ -195,7 +197,7 @@ With 10,000 simulated proposals and no added delay, eight openings per version g
 | Record and History | 20 Dec 2026 | Both routes originally failed when the source returned 101 or 500 visible events together. Both local routes now open. With 1,000 events, all were returned once using either source format. A new opening checks activity even when the record version is unchanged. Access loss and a changed version block continuation. Full reads still have a 20-provider-page limit. |
 | Capture Proposal | 20 Dec 2026 | Local desktop preview. Small counters below both fields show usage and remaining space. The title stops at 120 and the description at 4,096. Checked typing, paste, replacement, deletion, Unicode, interrupted submissions and server limits. The comparison is in Proposal preview checks. |
 | Workflow text areas | 20 Dec 2026 | Summary, Decision notes, Route rationale and Handoff notes now use the 2,000-character rule below the field in preview. Tested correction of an oversized draft and a delayed repository reply. |
-| Search limits | 20 Dec 2026 | Installed search accepted 201 units and returned 400. A valid term of 200 capital dotted I letters also returned 400 after lowercasing. Preview preserves the original query for counts and allows the longer response only. The register enforces 200 units and the repository picker 128. Both keep those limits out of the interface. |
+| Search limits | 20 Dec 2026 | Before #228 the register let 201 units reach the service, which rejected them with 400. A valid term of 200 capital dotted I letters also returned 400 after lowercasing. The installed repair preserves the original query for counts and allows the longer response only. The register enforces 200 units and the repository picker 128. Both keep those limits out of the interface. |
 | Focus priority search | 20 Dec 2026 | Preview. One request after opening for a late title among 10,000, with one access check and no repeat source rows. One visible page can include all three categories of Proposal action in a single page request, including when other work appears between them. Checked interrupted reads, access loss, literal matches, page boundaries and order. |
 | Overview consumers | 20 Dec 2026 | Preview. All 6,667 actions matched their original links and evidence for 10,000 mixed proposals. Checked Pulse, advisor context, requests and handoffs. At 100,000 mixed proposals the old preview stopped at 2,700. The new summary counted all 100,000. Inspect, History and register totals still have separate reads. |
 | Summary cost and recovery | 20 Dec 2026 | Preview with simulated records. At 100,000 the initial summary took 7.93 s and a repeat took 9 ms. Five simultaneous requests shared one build at 10,000. A new process reused the saved file after checking access. One edit read 100 rows with distinct times and 100,000 with tied times. An outside edit that preserves the total and newest update can escape the quick check until a full recheck. At 48 mixed proposals the median first summary and Focus page took 58.9 ms versus 11.6 ms before. See the installed comparison and controlled one-hour check above. |
@@ -209,7 +211,7 @@ With 10,000 simulated proposals and no added delay, eight openings per version g
 
 **Initial follow-up verification · 20 December 2026.** All 64 Proposal browser cases passed at 2560 × 1440, including a delayed repository check while editing. Two additional checks intercepted Park and Reject submissions and confirmed neither sent a handoff route. The Console passed 1,280 local checks, type checks, architecture checks and build. The service passed 105 focused tests. Both draft components together returned valid rows and counts for three boundary searches. The response-only adjustment permits the longer lowercase representation of a valid search. No change to who can read or submit.
 
-**Next.** Review only the revised register and existing repository searches in examples 5 and 6. Keep the approved Hub and workflow fields. After acceptance, publish the service correction before the Console. Repeat the boundary reads and text checks on the installed pair. Check this row and both reading copies again.
+**Closure · 20 December 2026.** The operator accepted examples 5 and 6. The follow-up passed 1,281 Console checks, 22 desktop browser checks and 2,244 service tests. The installed checks above supersede the earlier preview instructions. Reopen only an affected check if the behavior changes or new evidence appears.
 
 ### Repository Control
 
@@ -357,11 +359,10 @@ With 10,000 simulated proposals and no added delay, eight openings per version g
 
 ## Preview repairs
 
-**20 December 2026 · Proposal follow-up in review.** The accepted layout and connected repairs were published in Console #227. The two connected rows below track unverified failure paths on the installed version.
+**20 December 2026 · Connected views.** The Proposal walkthrough passed. These two rows track failure paths to check in the wider Primary Console and Lifecycle reviews.
 
 | Area | Observed before | Verified in preview | Still required |
 | --- | --- | --- | --- |
-| Proposal | The earlier preview showed character counts under search controls. | Workflow fields keep their counts. Both search boxes retain their limits without a count, countdown or extra row. | Examples 5 and 6 accepted. Verify the search limits and opening times again after publication. |
 | Primary Console | The new priority pages had poor contrast in Focus and crowded Retry in both panels. | Page numbers match, failure messages have a separate action and Retry keeps focus inside the panel. | Installed opening passed. Repeat the controlled failure and Retry on the installed version. Revisit the old empty selection prompt in the Primary Console walkthrough. |
 | Lifecycle Transitions | The new handoff search retained an empty footer on failure. The totals error occupied a narrow strip. | Both messages and actions are grouped. Retry restores the search or navigation with focus in the register or dialog. | Installed opening passed. Repeat the controlled failure and Retry on the installed version. Check the older Workflow journal separately. |
 
