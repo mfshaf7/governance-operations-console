@@ -16,8 +16,10 @@ first populated page, next page, search, selection and refresh independently.
 
 ## Compare the existing consumers
 
-- Proposal keeps retired records searchable outside Total. Summary and page
-  reads are separate. The full source remains available for exact inspection
+- Proposal keeps retired records searchable outside Total. The unfiltered
+  opening counts up to 100 source records and returns the selected page
+  from the same read. Remaining counts and subsequent pages advance
+  independently. Refresh visible rows without recounting the backlog. The full source remains available for exact inspection
   and search. An unknown Delivery outcome cannot reopen a completed step.
   A linked repository still awaiting confirmation uses the existing request.
   The Hub keeps its current action, History panel and footer. Counting and
@@ -106,8 +108,9 @@ Measure first use separately from repeat reads.
    during a read and successful recovery. Check the distinction between
    loading, zero matches, more to inspect, incomplete coverage and failure.
    Retry the read without repeating the operation.
-6. Compare at small and growing volumes. Report time to first useful rows
-   separately from time to complete counts or search. Include requests at
+6. Compare at small and growing volumes. Time the first useful rows and
+   the complete counts or search from the same click. Include any delay
+   before requests start. Check again on reopening. Include requests at
    each layer, records examined, payload size, peak simultaneous work and
    retained data. Record test conditions and any missing measurements.
    Set a repeatable expectation for that workload before extending the pattern.
@@ -145,7 +148,7 @@ response-time requirement for unrelated views.
 | Workflow activity | With 500 distinctly dated completed runs in descending order and three events per run, the first 25 events need five membership pages and nine results. An unchanged repeat still checks membership and can reuse all nine results. Ties or missing times may require all 500. Never assume visibility order. |
 | Activity search | History makes up to four rounds per request. Each service returns at most 100 candidates per round. Workflow activity can examine 400 events per round for a necessary search term. Database history retains its 100-row seek. Preserve continuation whenever more data remains. Check the oldest match, missing term, common term and display-only wording separately. |
 | Delivery Intake | With 1,000 records, ten overlapping opens by the same caller share a single build of 20 source pages. Later pages at sizes 25, 50 and 100 reuse it while valid. Verify a changed record and recheck access. |
-| Proposal | Keep the native page position when excluding an ingress. For 251 items with 51 matching the selected source, verify all 51 including the last match. Only matching items need linked evidence. Count windows cover up to 100 items. |
+| Proposal | Keep the native page position when excluding an ingress. For 251 items with 51 matching the selected source, verify all 51 including the last match. Only matching items need linked evidence. Count windows cover up to 100 items. For an unfiltered opening, verify one source list read up to 100 and independent row and count positions beyond 100. Include 25, 50 and 100 rows, space-only searches and access loss during counts. |
 | Repository Control | At 1,000 matches, expect ten count requests covering 40 custody pages. A row response still contains up to 25 matches. With a valid private lookup, restart rechecks file metadata and reads 25 originals for the first page. A new or damaged lookup requires a full verification. Measure these separately. |
 | Status or journal | Verify that observation stays fresh on return. An unchanged journal may reuse its ordered selection. Measure first build and changed revision separately. A bounded prefix cannot establish a complete history. |
 

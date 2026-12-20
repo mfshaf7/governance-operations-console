@@ -1,6 +1,7 @@
 "use client";
 
-import { proposalWorkflowTextLabel, proposalWorkflowTextLength, proposalWorkflowTextLimit } from "../../../../work-model/proposal-text-limits.ts";
+import { proposalWorkflowTextLimit } from "../../../../work-model/proposal-text-limits.ts";
+import { ProposalWorkflowNote } from "../../session/proposal-workflow-note.tsx";
 
 import { useRef, type FormEvent } from "react";
 import { useDraftAdvisor, advisorWorkContext } from "@/agent-console";
@@ -9,7 +10,6 @@ import {
   TerasAdvisorPanel,
   TerasFieldStack,
   TerasContentFrame,
-  TerasNoteField,
   TerasPanel,
   TerasPanelHeader,
   TerasReadoutField,
@@ -159,11 +159,9 @@ export function ProposalTriageStep({
                 treatment="quote"
                 value={proposal.bodyPreview}
               />
-              <TerasNoteField
+              <ProposalWorkflowNote
                 fill
-                aria-label="Summary"
-            aria-invalid={proposalWorkflowTextLength(draft.summary) > proposalWorkflowTextLimit}
-            label={proposalWorkflowTextLabel("Summary", draft.summary)}
+                label="Summary"
                 onValueChange={(value) => updateDraft({ summary: value })}
                 placeholder="What is the idea trying to achieve? What is clear, missing or worth checking?"
                 readOnly={triageLocked}

@@ -20,7 +20,7 @@ export function proposalPageReader() {
   function clear() { active?.abort(); saved.clear(); completed = undefined; }
   async function read(q: ProposalRegisterSelection, pageSize: number, cursor: string | null,
     lifetime: AbortSignal, force: boolean, onCounts: (value: Counts | null) => void,
-    onDenied: () => void, fetchImpl: typeof fetch = fetch) {
+    onDenied: () => void, fetchImpl: typeof fetch = fetch, includeCounts = false) {
     const combined = searchesWithCounts(q);
     const initial = combined && !cursor;
     const scope = JSON.stringify([q,pageSize]);
@@ -50,14 +50,17 @@ export function proposalPageReader() {
       if (visited.has(native)) throw new RegisterWindowPositionError("The list did not advance. Refresh the first page.");
       visited.add(native);
       const params = new URLSearchParams();
+      const first = !combined && q.status === "all" && !native;
+      if (first) params.set("first", String(pageSize));
       if (combined) params.set("view", "search");
-      if (q.query) params.set("query", q.query);
+      if (q.query.trim()) params.set("query", q.query);
       if (q.status !== "all") params.set("status", q.status);
       if (q.ingress !== "all") params.set("ingress", q.ingress);
       if (native) params.set("cursor", native);
       const url = "/api/proposals" + (params.size ? "?" + params : "");
       const prior = !combined && !force ? previous.get(url) : undefined;
       const headers = new Headers();
+      if (first && includeCounts) headers.set("X-Proposal-Counts","include");
       if (collecting) headers.set("X-Proposal-Counts", "only");
       if (!combined || initial) headers.set("X-Proposal-Version",prior?.tag ?? tag ?? previousSearch?.tag ?? "check");
       const response = await fetchImpl(url, {headers, cache:"no-store", signal});
@@ -68,7 +71,7 @@ export function proposalPageReader() {
         unchanged = previousSearch;
         throw sameSearch;
       }
-      if (response.status === 204 && prior && version === prior.tag) {
+      if (response.status === 204 && prior && version === prior.tag && !(first && includeCounts)) {
         visible.set(url, prior);
         last = prior.value;
         return prior.value;
@@ -91,7 +94,9 @@ export function proposalPageReader() {
       if (combined && !native) tag = version;
       if (!combined && version && /^sha256:[a-f0-9]{64}$/.test(version) &&
           next.status === "current" && response.headers.get("X-Proposal-Recheck") !== "required" && visible.size < 6) {
-        visible.set(url, {tag:version,value:next});
+        // Row validators say nothing about totals outside the visible page.
+        const {openingSummary, ...rows} = next;
+        visible.set(url, {tag:version,value:rows});
       }
       if (countable && next.mode === "live" && page) {
         total = page.source_total;

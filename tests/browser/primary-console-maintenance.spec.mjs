@@ -458,7 +458,7 @@ test("a long live Proposal keeps its next action visible and its full body in th
  const body="Synthetic proposal context that should remain complete in the owner workflow. ".repeat(70)+"END OF ORIGINAL CONTEXT";
  const projection={schema_version:1,proposal_id:"idea-851",title:"Synthetic long proposal",body,status:"captured",projection_state:"current",record_project:"workspace-proposals",record_ref:"openproject://work_packages/851",record_system:"openproject",record_version:"version-17",decision_notes:null,triage_summary:null,route:null,last_event_ref:null,updated_at:at,handoff:{packet_ref:null,state:"not-requested",target_receipt_ref:null,target_record_ref:null},source:{context_ref:{request_id:"synthetic-851"},native_ref:{request_id:"synthetic-851"},ingress:"console",surface:"governance-operations-console"}};
  const detail={createdAt:at,projection,summaryOnly:false,history:{schema_version:1,proposal_id:"idea-851",record_version:"version-17",events:[],next_cursor:null}};
- await page.route("**/api/proposals",r=>r.fulfill({json:{mode:"live",status:"current",error:null,observedAt:at,records:[{...detail,summaryOnly:true}]}}));
+ await page.route(url => url.pathname === "/api/proposals" && !url.searchParams.has("view"),r=>r.fulfill({json:{mode:"live",status:"current",error:null,observedAt:at,records:[{...detail,summaryOnly:true}]}}));
  await page.route("**/api/proposals/idea-851",r=>r.fulfill({json:detail}));
  await ready(page);
  await page.getByRole("navigation",{name:"Console navigation",exact:true}).locator('button[title="Open PROPOSAL"]').click();
@@ -484,7 +484,7 @@ test("a long live Proposal keeps its next action visible and its full body in th
 });
 
 test("disconnected Proposal capture describes local preview persistence",async({page})=>{
- await page.route("**/api/proposals",r=>r.fulfill({json:{mode:"disconnected-preview",status:"current",error:null,observedAt:new Date().toISOString(),records:[]}}));
+ await page.route(url => url.pathname === "/api/proposals" && !url.searchParams.has("view"),r=>r.fulfill({json:{mode:"disconnected-preview",status:"current",error:null,observedAt:new Date().toISOString(),records:[]}}));
  await ready(page);
  await page.getByRole("navigation",{name:"Console navigation",exact:true}).locator('button[title="Open PROPOSAL"]').click();
  await expect(page.getByText("Console capture adds a local proposal to this disconnected preview.",{exact:false})).toBeVisible();

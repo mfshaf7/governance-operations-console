@@ -4,6 +4,7 @@ import { ownerQueryFetch } from "../../../console-integration/server/owner-query
 import { priorityIndex } from "./proposal-priority-index.ts";
 import { actionDigest } from "../live-runtime/proposal-action-pages.ts";
 import { proposalOverviewWindow } from "../live-runtime/proposal-overview-window.ts";
+import { proposalSearchLimit } from "../work-model/proposal-text-limits.ts";
 import { proposalRegisterStatuses } from "../domain/proposal-types.ts";
 
 import type {
@@ -77,12 +78,15 @@ export async function listProposalsRoute(request?: NextRequest) {
       return NextResponse.json(result,{headers:noStoreHeaders});
     }
     if (request && query.get("view") === "priorities") return await readPriorities(request);
+    const first = query.get("first");
+    const includeCounts = request?.headers?.get("X-Proposal-Counts") === "include";
     const digest = query.get("view") === "digest";
     const search = query.get("view") === "search";
     const overview = query.get("view") === "overview" || digest;
     const summary = query.get("view") === "summary";
-    if ([...query.keys()].some(key => !["query", "status", "ingress", "cursor", "view"].includes(key) || query.getAll(key).length !== 1) ||
-        (query.get("query")?.length ?? 0) > 200 || query.has("view") && !overview && !summary && !search ||
+    if ([...query.keys()].some(key => !["query", "status", "ingress", "cursor", "view", "first"].includes(key) || query.getAll(key).length !== 1) ||
+        first !== null && (query.size !== 1 || !["25","50","100"].includes(first)) || includeCounts && !first ||
+        (query.get("query")?.length ?? 0) > proposalSearchLimit || query.has("view") && !overview && !summary && !search ||
         overview && ["query", "status", "ingress"].some(key => query.has(key)) || summary && query.has("status")) {
       throw new ProposalOosError("Review the proposal search and filters.", "proposal_query_invalid", 400);
     }
@@ -92,21 +96,22 @@ export async function listProposalsRoute(request?: NextRequest) {
     const headers: Record<string, string> = { ...noStoreHeaders };
     const transport: typeof fetch = async (input, init) => {
       const countsOnly = search && query.has("cursor") && request?.headers.get("X-Proposal-Counts") === "only";
-      if (!probe && !countsOnly) return owner.fetchImpl(input, init);
+      if (!probe && !countsOnly && !includeCounts) return owner.fetchImpl(input, init);
       const outgoing = new Headers(init?.headers);
       if (probe) outgoing.set("X-Proposal-Version", probe);
       if (countsOnly) outgoing.set("X-Proposal-Counts", "only");
+      if (includeCounts) outgoing.set("X-Proposal-Counts", "include");
       const response = await owner.fetchImpl(input, { ...init, headers: outgoing });
       const tag = response.headers.get("X-Proposal-Version");
       if (tag && /^sha256:[a-f0-9]{64}$/.test(tag)) headers["X-Proposal-Version"] = tag;
-      if ((!query.has("cursor") || !query.has("view")) && response.status === 204 && tag && tag === probe && probe !== "check") {
+      if (!includeCounts && (!query.has("cursor") || !query.has("view")) && response.status === 204 && tag && tag === probe && probe !== "check") {
         throw new ProposalUnchanged(tag);
       }
       return response;
     };
-    const {records, counts, page, recheck, lifecycle} = await listProposalRegister(
+    const {records, counts, countsCursor, page, recheck, lifecycle} = await listProposalRegister(
       {query: query.get("query") ?? "", status: query.get("status") ?? "all", ingress: query.get("ingress") ?? "all"},
-      query.get("cursor"), { overview, summary, digest, search, fetchImpl: transport },
+      query.get("cursor"), { overview, summary, digest, search, first, includeCounts, fetchImpl: transport },
     );
     if (recheck) headers["X-Proposal-Recheck"] = "required";
     if (digest) {
@@ -118,10 +123,13 @@ export async function listProposalsRoute(request?: NextRequest) {
         throw new ProposalOosError("Proposal coverage changed.", "proposal_digest_invalid", 502);
       }
     }
-    if (summary || (search && counts !== undefined)) {
+    if (summary || ((search || includeCounts) && counts !== undefined)) {
       if ((summary && records.length) || !isRegisterSummaryCounts(counts, proposalRegisterStatuses) ||
           Object.values(counts).reduce((total, count) => total + count, 0) > page.source_total) {
         throw new ProposalOosError("Proposal counts could not be verified.", "proposal_summary_invalid", 502);
+      }
+      if (includeCounts && Object.values(counts).reduce((sum,n)=>sum+n,0) !== Math.min(100,page.source_total)) {
+        throw new ProposalOosError("Proposal totals are incomplete.", "proposal_summary_invalid", 502);
       }
       if (summary) return NextResponse.json({ counts, next_cursor: page.next_cursor }, { headers });
     }
@@ -145,6 +153,7 @@ export async function listProposalsRoute(request?: NextRequest) {
         observedAt: new Date().toISOString(),
         ...(digest ? { lifecycle } : {}),
         ...(search ? { counts } : {}),
+        ...(includeCounts ? {openingSummary: counts ? {counts, next_cursor:countsCursor, total:page.source_total} : null} : {}),
         ...projection,
         page,
         status: "current",

@@ -5,11 +5,6 @@ export function proposalWorkflowTextValid(value: string) {
   const length = proposalWorkflowTextLength(value);
   return length > 0 && length <= proposalWorkflowTextLimit;
 }
-export function proposalWorkflowTextLabel(label: string, value: string) {
-  const length = proposalWorkflowTextLength(value);
-  return `${label} · ${length.toLocaleString("en-US")} / 2,000 characters${length > proposalWorkflowTextLimit ? " — shorten before submitting" : ""}`;
-}
-
 export const proposalTitleLimit = 120;
 export const proposalDescriptionLimit = 4_096;
 
@@ -21,7 +16,10 @@ export function proposalDescriptionValid(value: string) {
   return Boolean(value.trim()) && Array.from(value).length <= proposalDescriptionLimit;
 }
 
-export function proposalCaptureHint(value: string, limit: number) {
+// The register API and native search input both count UTF-16 units.
+export const proposalSearchLimit = 200;
+
+export function proposalTextHint(value: string, limit: number) {
   const used = Array.from(value).length;
   const count = (n: number) => n.toLocaleString("en-US");
   const left = limit - used;
@@ -56,4 +54,17 @@ export function limitProposalEdit(previous: string, next: string, limit: number)
     added += char;
   }
   return prefix + added + suffix;
+}
+
+// Workflow commands strip surrounding whitespace. Keep those spaces in the
+// draft while applying the same code-point boundary to the submitted text.
+export function limitProposalNoteEdit(previous: string, next: string) {
+  const used = proposalWorkflowTextLength(next);
+  if (used <= proposalWorkflowTextLimit) return next;
+  const prior = proposalWorkflowTextLength(previous);
+  if (prior > proposalWorkflowTextLimit) return used < prior ? next : previous;
+  const leading = next.length - next.trimStart().length;
+  const trailing = next.trimEnd().length;
+  const edit = limitProposalEdit(previous.trim(), next.trim(), proposalWorkflowTextLimit);
+  return next.slice(0, leading) + edit + next.slice(trailing);
 }

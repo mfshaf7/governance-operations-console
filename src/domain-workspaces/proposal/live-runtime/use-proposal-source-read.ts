@@ -23,6 +23,7 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
   const [settledPageKey, setSettledPageKey] = useState<string | null>(null);
   const [sourceMode, setSourceMode] = useState<ProposalLiveSnapshot["mode"] | null>(null);
   const [summaryRevision, setSummaryRevision] = useState(0);
+  const [openingSummary, setOpeningSummary] = useState<ProposalLiveSnapshot["openingSummary"]>();
   const [sourceAccessDenied, setSourceAccessDenied] = useState(false);
   const [details, setDetails] = useState<ProposalLiveRecord | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
@@ -68,6 +69,7 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
     detailSequence.current++;
     reading.current = null;
     reader.current.clear();
+    setOpeningSummary(undefined);
     setSearchCounts(null);
     lastDetailRequest.current = null;
     setDetails(null);
@@ -84,26 +86,14 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
     Object.assign(new Error("Proposal access could not be verified. Check your access and retry."), {status:403}),
   ), [clearDeniedSource]);
 
-  // Counts cover all statuses and page sizes for this search. Give the
-  // register's first response priority, but don't wait on a stalled list.
-  const summaryKey = JSON.stringify([selection.query.trim().toLowerCase(), selection.ingress]);
-  const [readySummary, setReadySummary] = useState<string | null>(null);
-  useEffect(() => {
-    // Keep the count source mounted across status and page-size changes.
-    // Its scope is only text and ingress, independent of the visible page.
-    if (snapshot || readySummary === summaryKey) {
-      setReadySummary(summaryKey);
-      return;
-    }
-    const timer = window.setTimeout(() => setReadySummary(summaryKey), 1500);
-    return () => window.clearTimeout(timer);
-  }, [summaryKey, Boolean(snapshot), readySummary]);
-
-  const readPage = useCallback(async (cursor: string | null = null, force = false) => {
+  // The default list and status filters share one count scope, irrespective of
+  // display size. Only opening, writes and retries request a fresh first window.
+  const summaryStarted = useRef(false);
+  const readPage = useCallback(async (cursor: string | null = null, force = false, includeCounts = false) => {
     const scope = keyRef.current;
     return reader.current.read(selectionRef.current,pageSize,cursor,pageRead.current!.signal,force,
       value => { if (scope === keyRef.current && mounted.current) setSearchCounts({key:scope,value}); },
-      denySummary);
+      denySummary, fetch, includeCounts);
   }, [pageSize,denySummary]);
 
   const readRegister = useCallback(async (resetPage = false, force = false): Promise<ProposalLiveSnapshot> => {
@@ -117,9 +107,15 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
     const token = ++sequence.current;
     const operation = (async () => {
       try {
-        const next = await readPage(resetPage ? null : cursorRef.current, force);
+        const cursor = resetPage ? null : cursorRef.current;
+        const current = selectionRef.current;
+        const includeCounts = !cursor && !searchesWithCounts(current) && current.status === "all" &&
+          (force || !summaryStarted.current);
+        const next = await readPage(cursor, force, includeCounts);
         if (mounted.current && token === sequence.current && boundKey === keyRef.current) {
           if(resetPage){cursorRef.current=null;setPreviousPages([]);setPageOffset(0);}
+          if (includeCounts || force) setOpeningSummary(includeCounts ? next.openingSummary : undefined);
+          if (!searchesWithCounts(current)) summaryStarted.current = true;
           setSourceMode(next.mode);
           deniedKey.current = null;
           setSourceAccessDenied(false);
@@ -129,6 +125,7 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
       } catch(error) {
         const offline:ProposalLiveSnapshot = {mode:"live",status:"offline",observedAt:new Date().toISOString(),records:[],error:message(error)};
         if (mounted.current && token === sequence.current && boundKey === keyRef.current) {
+          if (force) setOpeningSummary(undefined);
           if (denied(error)) {
             clearDeniedSource(error);
             return offline;
@@ -174,6 +171,10 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
     const controller = new AbortController();
     pageRead.current = controller;
     reader.current = proposalPageReader();
+    if (searchesWithCounts(sourceSelection)) {
+      summaryStarted.current = false;
+      setOpeningSummary(undefined);
+    }
     setSearchCounts(null);
     reading.current = null;
     mounted.current = true;
@@ -358,5 +359,5 @@ export function useProposalSourceRead(selection: ProposalRegisterSelection, sele
     if(!row && currentId===details.projection.proposal_id)return {...snapshot,records:[...snapshot.records,{...details,selectedOnly:true}]};
     return snapshot;
   },[snapshot,details,currentId]);
-  return {combined,searchCounts:searchCounts?.key===key ? searchCounts.value : undefined,summaryReady:readySummary === summaryKey || Boolean(snapshot),snapshot:effectiveSnapshot,sourceSnapshot,sourceMode,sourceAccessDenied,denySummary,summaryRevision,refresh,refreshSelected,detailLoading,detailError,loadMore,previousPage,hasPrevious:previousPages.length>0,pageOffset,pageNumber:previousPages.length+1,pagePending:pagePending || retryPending,retryRegister,pageError,pageRecovery,loadHistory,historyPending,historyError};
+  return {combined,searchCounts:searchCounts?.key===key ? searchCounts.value : undefined,openingSummary,summaryReady:summaryStarted.current || Boolean(snapshot),snapshot:effectiveSnapshot,sourceSnapshot,sourceMode,sourceAccessDenied,denySummary,summaryRevision,refresh,refreshSelected,detailLoading,detailError,loadMore,previousPage,hasPrevious:previousPages.length>0,pageOffset,pageNumber:previousPages.length+1,pagePending:pagePending || retryPending,retryRegister,pageError,pageRecovery,loadHistory,historyPending,historyError};
 }

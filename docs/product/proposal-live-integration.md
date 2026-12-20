@@ -85,11 +85,12 @@ A no-repository decision does not project a fabricated repository-request refere
 
 ### Source and target commands
 
-1. The register reads `GET /v1/proposals/register`: at most 25 matching summaries
-   per response, scanning at most four native 25-record collection pages.
-   The Console combines these bounded responses for the chosen page size
-   (25, 50 or 100). Search
-   and status/source filters apply across the source backlog through continuation.
+1. The register reads `GET /v1/proposals/register`. When you open the
+   unfiltered list, one request returns the first 25, 50 or 100 rows and
+   status counts for up to 100 source records. If more remain, the list
+   is usable while the Console finishes counting. Next starts after the
+   last displayed row, even if the service already counted further.
+   Search and status/source filters apply across the source backlog through continuation.
    A bounded scan can return an empty page with more results available. Use
    **Next** to continue with the same search. Source selection precedes
    linked Delivery and repository confirmation reads. Search still includes
@@ -118,7 +119,7 @@ A no-repository decision does not project a fabricated repository-request refere
    independently of the register page. Opening the Hub waits for verified details
    or offers **Retry** for a temporary failure and **Check access again** for a permissions problem. The current selection stays separate from page counts.
 
-4. Register and counts load independently. The visible register rechecks every
+4. After opening, rows and totals refresh independently. The visible register rechecks every
    15 seconds while visible. Counts refresh every minute and after a recorded
    change or register retry. Switching status filters keeps the same counts.
    Disconnected preview uses its own local records for both paging and counts.
@@ -178,10 +179,18 @@ A no-repository decision does not project a fabricated repository-request refere
 
 ### Repository requests and whole-Console reads
 
-**Checked 20 December 2026 in the local preview.** The [authority map](architecture/views/03-authority-map.md)
+**Checked 20 December 2026 with Console `6e530f9` and service `dd6a710`.** The [authority map](architecture/views/03-authority-map.md)
 defines the roles of each system. Tests used simulated OpenProject records
-for first use, edits, restart, access loss and recovery. Publication and
-installed verification are pending.
+for first use, edits, restart, access loss and recovery. On the installed build the register, summary,
+priority list, handoff lists, original and history were checked with reads.
+A simulated denial in the browser cleared the selection. Retry used the
+installed service. See [walkthrough results](walkthrough-inventory.md#proposal)
+for the measurements and the limits of these checks.
+
+**Register change in local review, 20 December.** The installed version
+makes separate opening requests. The register branch below shows the
+new combined request. The shared summary used by other screens is
+unchanged. The private summary does not replace the original register.
 
 ```mermaid
 flowchart TD
@@ -202,14 +211,25 @@ flowchart TD
   G --> I["Advisor uses counts and examples"]
   G --> J["Repo Control reads 25 requests and checks originals"]
   G --> K["Lifecycle reads one route and compares journal receipts"]
-  A --> L["Proposal register reads rows, filters and exact totals separately"]
+  A --> L["Open the Proposal register"]
+  L -->|No filters| R["Read up to 100 originals once"]
+  R --> P["Show the first 25, 50 or 100 rows"]
+  R -->|All counted| T["Show verified totals"]
+  R -->|More remain| U["Continue counts after 100 while the list stays usable"]
+  U -->|Coverage complete and versions agree| T
+  U -->|Changed or incomplete| V["Withhold totals and restart counts on refresh"]
+  U -->|Access denied| W["Clear rows, totals and open details"]
+  P -->|Next| Q["Continue from the last displayed row"]
+  P -->|While visible| Z["Recheck the displayed page without recounting"]
+  L -->|Search or filter| S["Match originals across pages and apply the chosen filter"]
   H -->|Focus| H1["Find the selected action in the new page"]
   H1 -->|Still listed| H2["Show current details"]
   H1 -->|Missing| H3["Close old details and select the first available action"]
   H2 --> M["Inspect the selected original and its history"]
   H -->|Pulse| M
   J --> M
-  L --> M
+  P --> M
+  S --> M
   M --> N["Original permissions and workflow rules govern every change"]
 ```
 
@@ -305,10 +325,18 @@ direct OpenProject endpoint as a substitute.
 
 ## Forms, submission feedback and original history
 
-Triage summary, Decision notes, Route rationale and Handoff notes retain entered
-text, display the existing 2,000-character command limit, and disable both the
-in-panel and footer submission actions until valid. Advisor draft limits match
-that same contract. No field is silently shortened. Handoff readiness describes
+Both search boxes enforce their limits without a counter. The register
+accepts 200 UTF-16 units and the repository picker accepts 128. Some
+symbols count twice. Send the original register term on
+every page and count request. Its lowercase match can be longer.
+
+Triage summary, Decision notes, Route rationale and Handoff notes accept
+2,000 Unicode characters after surrounding whitespace is removed. Check
+the count below each of these fields. New text stops at the limit. Only
+the part of a paste that fits is inserted. A restored draft stays intact.
+Remove any excess before submitting. Both submission actions stay disabled
+until valid. Advisor draft limits match that same contract.
+Handoff readiness describes
 an unsubmitted draft until an actual owner receipt is recorded. Live and local
 preview processing labels differ, and the implementation repository shows its
 actual reference rather than its responsible component.

@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { readRepositoryCatalogChoices } from "../repository-catalog-choices.ts";
+import { readRepositoryCatalogChoices, repositoryCatalogSearchLimit } from "../repository-catalog-choices.ts";
 
 export function useRepositoryCatalogChoices(enabled: boolean, focus = "") {
   const [query, setQuery] = useState(focus);
@@ -34,6 +34,10 @@ export function useRepositoryCatalogChoices(enabled: boolean, focus = "") {
   }, []);
   return { result: current?.result ?? null, query,
     loading: enabled && (current === null || (current.result === null && current.error === null) || refreshing), error: current?.error ?? null,
-    onQueryChange: (value: string) => setQuery(value.trim().toLowerCase().slice(0, 128)),
+    maxLength: repositoryCatalogSearchLimit,
+    onQueryChange: (value: string) => {
+      const limited = value.trim().toLowerCase().slice(0, repositoryCatalogSearchLimit);
+      setQuery(limited.replace(/[\uD800-\uDBFF]$/, ""));
+    },
     refresh };
 }

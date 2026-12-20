@@ -36,6 +36,7 @@ export type TerasFilterBarFilters<
 
 export type TerasFilterBarSearch = {
   ariaLabel: string;
+  maxLength?: number;
   onValueChange: (value: string) => void;
   placeholder?: string;
   value: string;
@@ -108,6 +109,7 @@ export function TerasFilterBar({
         aria-label={search.ariaLabel}
         className={styles.terasFilterBarSearch}
         label={search.ariaLabel}
+        maxLength={search.maxLength}
         labelVisibility="hidden"
         onValueChange={search.onValueChange}
         placeholder={search.placeholder}

@@ -97,9 +97,10 @@ export function useProposalControlController({
   // record. Keep the completed search totals until a refresh or a write.
   const laterSearch = proposalLiveRuntime.combined && proposalLiveRuntime.hasPrevious;
   const separateCounts = useRegisterSummary((!proposalLiveRuntime.combined || laterSearch) && proposalLiveRuntime.summaryReady && !previewMode && !proposalLiveRuntime.sourceAccessDenied
-    ? `/api/proposals?${new URLSearchParams({view:"summary",query:proposalSearch.trim().toLowerCase(),ingress:proposalIngressFilter})}`
+    ? `/api/proposals?${new URLSearchParams({view:"summary",query:proposalSearch.trim(),ingress:proposalIngressFilter})}`
     : null, proposalRegisterStatuses, proposalLiveRuntime.summaryRevision, proposalLiveRuntime.denySummary,
-    laterSearch && proposalLiveRuntime.searchCounts ? 60_000 : 0);
+    laterSearch && proposalLiveRuntime.searchCounts ? 60_000 : 0,
+    proposalLiveRuntime.combined ? undefined : proposalLiveRuntime.openingSummary);
   const summaryCounts = proposalLiveRuntime.combined && (!laterSearch || separateCounts === undefined)
     ? proposalLiveRuntime.searchCounts : separateCounts;
   const confirmedEnd = proposalLiveRuntime.combined && summaryCounts && liveSnapshot?.page &&

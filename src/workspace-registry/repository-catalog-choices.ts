@@ -3,6 +3,8 @@ import type { WorkspaceRegistryRecord, WorkspaceRegistrySnapshot } from "./model
 import { assertWorkspaceRegistrySnapshot } from "./workspace-registry-contract.ts";
 import type { RepositoryRegistrationLookup } from "./workspace-repository-status.ts";
 
+export const repositoryCatalogSearchLimit = 128;
+
 function option(record: WorkspaceRegistryRecord): OperationOwnerRepoCatalogOption {
   return { admissionState: "admitted", description: "Active registered repository", id: record.id,
     label: record.name, owner: record.owner_refs.join(", "), repoRef: `repo://${record.name}`,
@@ -30,7 +32,7 @@ export function repositoryCurrentCatalogOption(snapshot: WorkspaceRegistrySnapsh
   return old?.posture === "active" ? option(old) : null;
 }
 export async function readRepositoryCatalogChoices(query: string, { signal, fetchImpl = fetch }: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {}) {
-  if (query.length > 128 || query !== query.trim().toLowerCase()) throw new Error("Search using a bounded repository name.");
+  if (query.length > repositoryCatalogSearchLimit || query !== query.trim().toLowerCase()) throw new Error("Search using a bounded repository name.");
   const response = await fetchImpl(`/api/workspace-registry?${new URLSearchParams({ scope: "inventory", query })}`, {
     cache: "no-store", signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000),
   });

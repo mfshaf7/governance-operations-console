@@ -1,3 +1,4 @@
+import { checkProposalNote } from "../support/proposal-note-check.mjs";
 import {test,expect} from "@playwright/test";
 import {execFileSync} from "node:child_process";
 import {createRequire} from "node:module";
@@ -12,7 +13,7 @@ const fixture=JSON.parse(execFileSync(process.execPath,["--experimental-strip-ty
 const base=process.env.CONSOLE_TEST_BASE_URL??"http://127.0.0.1:4317";
 test.use({viewport:{width:1700,height:1000},actionTimeout:15000});test.setTimeout(120000);
 
-async function open(page,{missing=false,unavailable=false,historical=false,handoff=false,correction=false,prepared=false,delayed=false,native=false}={}) {
+async function open(page,{savedRationale,missing=false,unavailable=false,historical=false,handoff=false,correction=false,prepared=false,delayed=false,native=false}={}) {
   const f=structuredClone(fixture),writes=[];
   const item=f.continuity.inventory[0];
   f.continuity.inventory=[...(missing?[]:["workspace-prototype-studio"]),"example-project"].map(name=>({...structuredClone(item),name,record_id:`repo:${name}`,lineage:{...item.lineage,source_ref:`repo:${name}`}}));
@@ -20,6 +21,7 @@ async function open(page,{missing=false,unavailable=false,historical=false,hando
     ...(prepared ? {handoff:{state:"ready",packet_ref:"proposal-handoff:idea-851:version-17",target_receipt_ref:null,target_record_ref:null}} : {}),
     route:historical||correction?{...proposalCompletionRoute("prototype"),source_custody:{classification:"non-source-work",repository_mode:"not-required",repository_gate_state:"not-required",owner:"prototype",source_ref:null,rationale:"Historical source posture"}}
       :handoff?{...proposalCompletionRoute("prototype"),source_custody:{...proposalCompletionRoute("prototype").source_custody,owner:"workspace-prototype-studio",source_ref:"repo://workspace-prototype-studio"}}:null});
+  if (savedRationale) record.projection.route.rationale = savedRationale;
   const registry=structuredClone(workspaceRegistryFixture);
   registry.authority_revision=f.continuity.authority.revision;registry.eligible_promotions=[];
   registry.records=f.continuity.inventory.map(row=>({id:row.record_id,name:row.name,kind:row.kind,version:row.record_version,record_digest:row.record_digest,posture:row.posture,maturity:null,owner_refs:[row.name],lineage:row.lineage,last_mutation:{action:row.last_mutation.action,applied_at:row.last_mutation.applied_at,id:row.last_mutation.id,readiness_ref:row.last_mutation.readiness_ref,request_ref:row.last_mutation.request_ref}}));
@@ -206,8 +208,13 @@ test('Studio source verification shows loading until Inventory responds, without
   await expect(dialog.getByText('Checking repository list…',{exact:true})).toBeVisible();
   await expect(dialog).not.toContainText('Prototype Studio is not available');
   await expect(dialog.getByRole('button',{name:'Record decision',exact:true})).toBeDisabled();
+  const field = dialog.getByLabel("Route rationale", {exact:true});
+  await field.fill("Check the first draft in Studio.");
   releaseList();
   await expect(dialog).toContainText("Explore in Studio's existing repository.");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("Check the first draft in Studio.");
+  await expect(dialog.getByText("32 / 2,000 characters (1,968 remaining)", {exact:true})).toBeInViewport({ratio: 1});
   await expect(dialog.getByText('Checking repository list…',{exact:true})).toHaveCount(0);
   expect(writes).toEqual([]);
 });
@@ -217,7 +224,17 @@ test('Proposal reuse searches current internal Registry repositories and sends t
  const {dialog,writes}=await open(page,{native:true});
  await dialog.getByRole('radiogroup',{name:'Proposal route target',exact:true}).getByRole('radio',{name:'Delivery',exact:true}).click();
  await dialog.getByRole('radiogroup',{name:'Proposal repository requirement',exact:true}).getByRole('radio',{name:'Existing Repo',exact:true}).click();
- await dialog.getByRole('textbox',{name:'Search onboarded repositories',exact:true}).fill('synthetic');
+ const search = dialog.getByRole('textbox',{name:'Search onboarded repositories',exact:true});
+ await expect(search).toHaveAttribute("maxlength", "128");
+ const label = search.locator("xpath=ancestor::label[1]");
+ await expect(label).toHaveText("Search onboarded repositories");
+ await search.fill("r".repeat(127) + "🌱");
+ await expect(search).toHaveValue("r".repeat(127));
+ await search.fill("r".repeat(129));
+ await expect(search).toHaveValue("r".repeat(128));
+ await expect(label).toHaveText("Search onboarded repositories");
+ await expect(search).not.toHaveAccessibleDescription(/remaining|characters/i);
+ await search.fill('synthetic');
  await dialog.getByRole('button',{name:'Main implementation repository',exact:true}).click();
  await page.getByRole('option',{name:new RegExp(nativeRepoName)}).click();
  await dialog.getByRole('textbox',{name:'Search onboarded repositories',exact:true}).fill('unmatched-project');
@@ -230,4 +247,36 @@ test('Proposal reuse searches current internal Registry repositories and sends t
  const request=writes.find(x=>x.path.includes('/commands'));
  expect(request.body.payload.route.repoOwner).toBe(nativeRepoName);
  expect(request.body.payload.route.repoRef).toBe(`repo://${nativeRepoName}`);
+});
+
+test("Decision and route use the submitted character limit", async ({page}) => {
+  const {dialog,writes} = await open(page);
+  await choosePrototype(dialog);
+  await dialog.getByLabel("Decision notes", {exact:true}).fill("Try this with a small group.");
+  await dialog.getByLabel("Route rationale", {exact:true}).fill("Check the first draft in Studio.");
+  await expect(dialog.getByText("32 / 2,000 characters (1,968 remaining)", {exact:true})).toBeInViewport({ratio: 1});
+  await checkProposalNote(dialog, "Decision notes");
+  await checkProposalNote(dialog, "Route rationale");
+  const action = dialog.getByRole("button", {name:"Record decision", exact:true});
+  await expect(action).toBeEnabled();
+  await dialog.getByLabel("Route rationale", {exact:true}).fill("   ");
+  await expect(action).toBeDisabled();
+  expect(writes).toEqual([]);
+});
+
+test("Handoff preserves an oversized original until corrected and limits new input", async ({page}) => {
+  const original = "é".repeat(2000) + "🌱";
+  const {dialog,writes} = await open(page,{handoff:true, savedRationale:original});
+  const field = dialog.getByRole("textbox",{name:"Handoff notes",exact:true});
+  await expect(field).toHaveValue(original);
+  await expect(field).toHaveAccessibleDescription("2,001 / 2,000 characters (remove 1)");
+  await expect(field).toHaveAttribute("aria-invalid","true");
+  const action = dialog.locator("[data-proposal-handoff-primary-action]");
+  await expect(action).toBeDisabled();
+  await field.press("Control+End");
+  await field.press("Backspace");
+  await expect(field).toHaveValue("é".repeat(2000));
+  await expect(action).toBeEnabled();
+  await checkProposalNote(dialog,"Handoff notes");
+  expect(writes).toEqual([]);
 });

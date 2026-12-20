@@ -90,7 +90,7 @@ test("recorded history retries the same cursor, keeps a bounded page and opens t
   const { proposalCompletionRecord } = await import("../support/proposal-completion-fixture.mjs");
   const first = proposalCompletionRecord({ proposal_id: "idea-850", title: "Other completed proposal", record_ref: "openproject://work_packages/850" });
   const target = proposalCompletionRecord({ title: "Activity-linked proposal" });
-  await page.route("**/api/proposals", route => route.fulfill({ json: { mode: "live", status: "current", error: null, observedAt: "2026-10-31T12:00:00Z", records: [first, target] } }));
+  await page.route(url => url.pathname === "/api/proposals" && !url.searchParams.has("view"), route => route.fulfill({ json: { mode: "live", status: "current", error: null, observedAt: "2026-10-31T12:00:00Z", records: [first, target] } }));
   await page.route("**/api/proposals/idea-851", route => route.fulfill({ json: { ...target, summaryOnly: false } }));
   const cursors = []; let fail = true;
   await page.route("**/api/ai-activity*", route => {
@@ -122,8 +122,11 @@ test("recorded history retries the same cursor, keeps a bounded page and opens t
   await detail.getByRole("button", { name: "Open related item", exact: true }).click();
   await expect(detail).toBeHidden();
   await expect(dialog).toBeHidden();
-  await page.locator('[data-proposal-open-hub-action="true"]').click();
-  await expect(page.getByRole("dialog", { name: "Proposal Hub", exact: true })).toContainText("Activity-linked proposal");
+  // A completed proposal opens the read-only history directly.
+  await page.getByRole("button", { name: "View History", exact: true }).click();
+  const history = page.getByRole("dialog", { name: "Proposal History", exact: true });
+  await expect(history).toContainText("Activity-linked proposal");
+  await expect(history.getByText("idea-851", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(detail).toBeVisible();
