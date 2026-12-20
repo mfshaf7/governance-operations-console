@@ -33,6 +33,7 @@ async function readSummary(url: string, statuses: readonly string[], signal: Abo
 
 export function useRegisterSummary(
   url: string | null, statuses: readonly string[], revision = 0, onAccessDenied?: () => void,
+  initialDelayMs = 350,
 ) {
   const [snapshot, setSnapshot] = useState<{ url: string; revision: number; counts: Record<string, number> | null } | null>(null);
   useEffect(() => {
@@ -42,7 +43,7 @@ export function useRegisterSummary(
     const lifetime = new AbortController();
     let timer: number;
     let pending: AbortController | null = null;
-    let due = Date.now() + 350;
+    let due = Date.now() + initialDelayMs;
     function schedule() {
       window.clearTimeout(timer);
       if (document.hidden) {
@@ -78,6 +79,6 @@ export function useRegisterSummary(
       window.clearTimeout(timer);
       lifetime.abort();
     };
-  }, [url, statuses, revision, onAccessDenied]);
+  }, [url, statuses, revision, onAccessDenied, initialDelayMs]);
   return url && snapshot?.url === url && snapshot.revision === revision ? snapshot.counts : undefined;
 }

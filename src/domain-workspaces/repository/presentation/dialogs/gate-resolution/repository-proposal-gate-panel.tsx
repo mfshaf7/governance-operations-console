@@ -37,6 +37,30 @@ export function RepositoryProposalGatePanel({ subjectRef, custodyResults, custod
     return Boolean((draft.custodyId || draft.notes?.trim()) && (!request || repositoryRequestState(request) !== "resolved"));
   });
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
+  const availableIds=[...new Set(custodyResults.filter(r=>!repositoryAttachmentProposalId(r)).map(r=>r.request.request_id))];
+  const summary=runtime.indexed;
+  const binding=method==="attach"&&summary&&availableIds.length?JSON.stringify([summary.revision,availableIds]):null;
+  const [bindings,setBindings]=useState<{key:string;used:Map<string,string>;failed?:boolean}>();
+  const [attempt,retry]=useState(0);
+  useEffect(()=>{
+    if(!binding||!summary){setBindings(undefined);return;}
+    const controller=new AbortController();
+    const used=new Map<string,string>();
+    async function check(){
+      for(let i=0;i<availableIds.length;i+=50){
+        const ids=availableIds.slice(i,i+50);
+        const result=await summary!.read(new URLSearchParams({view:"attachments",ids:ids.join(",")}),controller.signal);
+        if(!Array.isArray(result.rows))throw Error("Repository check failed.");
+        for(const row of result.rows){
+          if(!Number.isSafeInteger(row.index)||!ids[row.index]||!/^idea-[1-9]\d*$/.test(row.id))throw Error("Invalid attachment.");
+          used.set(ids[row.index],row.id);
+        }
+      }
+    }
+    void check().then(()=>{if(!controller.signal.aborted)setBindings({key:binding!,used});},
+      ()=>{if(!controller.signal.aborted)setBindings({key:binding!,used,failed:true});});
+    return ()=>controller.abort();
+  },[binding,attempt]);
   const target = subjectRef ?? selectedId;
   // An explicit route must never resolve a different request if its source disappears.
   const request = target ? runtime.requests.find(entry => entry.proposalId === target) :
@@ -161,6 +185,9 @@ export function RepositoryProposalGatePanel({ subjectRef, custodyResults, custod
               options={[{value:"create",label:"Create new"},{value:"attach",label:"Already created"}]} /></TerasActionRow>
             {method === "attach" ? <TerasContentTray kicker="Already created"
               description="Attach a repository already created for this request. To reuse another project’s repository, change the repository choice in the Proposal." /> : null}
+            {method === "attach" && binding && (bindings?.key!==binding||bindings.failed) ?
+              <p role="status">{bindings?.key!==binding?"Checking previous repository confirmations…":
+                <TerasActionButton emphasis="secondary" onClick={()=>{setBindings(undefined);retry(n=>n+1);}}>Retry repository check</TerasActionButton>}</p>:null}
             {method === "create" ? <TerasContentTray kicker="Create new"
             title={creation ? creationStatus : "Create the requested repository"}
             description={creation ? "A creation attempt is already recorded for this request. Review its result and continue the same attempt where available." :
@@ -171,6 +198,8 @@ export function RepositoryProposalGatePanel({ subjectRef, custodyResults, custod
           {onAttachRepository ? <div hidden={method!=="attach"}><RepositoryRequestAttachment key={request.proposalId}
             onFindByProvider={onFindByProvider} onReadResult={onReadAttachment} proposalId={request.proposalId} results={custodyResults.filter(result=>{
               const origin=repositoryAttachmentProposalId(result);
+              if (!origin && binding && (bindings?.key!==binding||bindings.failed||
+                (bindings.used.has(result.request.request_id)&&bindings.used.get(result.request.request_id)!==request.proposalId)))return false;
               return (!origin || origin===request.proposalId) && !runtime.requests.some(other=>other.proposalId!==request.proposalId && other.resolution?.custody_request_id===result.request.request_id);
             })} enabled={current && custodyCurrent && !runtime.pending} attachmentAvailable={attachmentAvailable} onAttach={onAttachRepository}
             onDirtyChange={setAttachmentDirty} onBusyChange={setAttachmentBusy}

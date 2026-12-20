@@ -325,6 +325,9 @@ Duplicating an existing primitive with local styling is not acceptable.
 For each surface walkthrough, apply the [read checklist](register-read-model.md#walkthrough-checklist)
 to the main view, related dialogs, counts, searches and history. Record first
 use and repeat costs separately and identify the evidence that proves coverage.
+Follow the [walkthrough review steps](walkthrough-inventory.md#during-every-walkthrough)
+on every visited view. Check for issues outside the main task, retain earlier
+approvals and reopen only the checks affected by new evidence.
 
 Domain modules own domain behavior. Shell modules compose domains.
 

@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isRegisterSummaryCounts } from "../../../console-integration/registers/register-summary-counts.ts";
 import { ownerQueryFetch } from "../../../console-integration/server/owner-query-fetch.ts";
+import { priorityIndex } from "./proposal-priority-index.ts";
+import { actionDigest } from "../live-runtime/proposal-action-pages.ts";
+import { proposalOverviewWindow } from "../live-runtime/proposal-overview-window.ts";
 import { proposalRegisterStatuses } from "../domain/proposal-types.ts";
 
 import type {
@@ -18,6 +21,8 @@ import {
   commandProposalTargetApplication,
   readProposalTargetApplication,
   listProposalRegister,
+  readProposalOverview,
+  proposalPriorityScope,
   ProposalUnchanged,
   readProposalLiveRecord,
   readProposalHistoryPage,
@@ -67,58 +72,139 @@ export async function listProposalsRoute(request?: NextRequest) {
 
   try {
     const query = request?.nextUrl.searchParams ?? new URLSearchParams();
-    const overview = query.get("view") === "overview";
+    if (["workspace","moves","handoffs","attachments"].includes(query.get("view")??"")) {
+      const result=await readProposalOverview(query,ownerQueryFetch(request?.signal).fetchImpl);
+      return NextResponse.json(result,{headers:noStoreHeaders});
+    }
+    if (request && query.get("view") === "priorities") return await readPriorities(request);
+    const digest = query.get("view") === "digest";
+    const search = query.get("view") === "search";
+    const overview = query.get("view") === "overview" || digest;
     const summary = query.get("view") === "summary";
     if ([...query.keys()].some(key => !["query", "status", "ingress", "cursor", "view"].includes(key) || query.getAll(key).length !== 1) ||
-        (query.get("query")?.length ?? 0) > 200 || query.has("view") && !overview && !summary ||
+        (query.get("query")?.length ?? 0) > 200 || query.has("view") && !overview && !summary && !search ||
         overview && ["query", "status", "ingress"].some(key => query.has(key)) || summary && query.has("status")) {
       throw new ProposalOosError("Review the proposal search and filters.", "proposal_query_invalid", 400);
     }
-    const conditional = (summary || overview)
-      ? request?.headers?.get("X-Proposal-Version") : null;
+    const conditional = request?.headers?.get("X-Proposal-Version");
     const probe = conditional && /^(check|sha256:[a-f0-9]{64})$/.test(conditional) ? conditional : null;
     const owner = ownerQueryFetch(request?.signal);
     const headers: Record<string, string> = { ...noStoreHeaders };
     const transport: typeof fetch = async (input, init) => {
-      if (!probe) return owner.fetchImpl(input, init);
+      const countsOnly = search && query.has("cursor") && request?.headers.get("X-Proposal-Counts") === "only";
+      if (!probe && !countsOnly) return owner.fetchImpl(input, init);
       const outgoing = new Headers(init?.headers);
-      outgoing.set("X-Proposal-Version", probe);
+      if (probe) outgoing.set("X-Proposal-Version", probe);
+      if (countsOnly) outgoing.set("X-Proposal-Counts", "only");
       const response = await owner.fetchImpl(input, { ...init, headers: outgoing });
       const tag = response.headers.get("X-Proposal-Version");
       if (tag && /^sha256:[a-f0-9]{64}$/.test(tag)) headers["X-Proposal-Version"] = tag;
-      if (!query.has("cursor") && response.status === 204 && tag && tag === probe && probe !== "check") {
+      if ((!query.has("cursor") || !query.has("view")) && response.status === 204 && tag && tag === probe && probe !== "check") {
         throw new ProposalUnchanged(tag);
       }
       return response;
     };
-    const {records, counts, page} = await listProposalRegister(
+    const {records, counts, page, recheck, lifecycle} = await listProposalRegister(
       {query: query.get("query") ?? "", status: query.get("status") ?? "all", ingress: query.get("ingress") ?? "all"},
-      query.get("cursor"), { overview, summary, fetchImpl: transport },
+      query.get("cursor"), { overview, summary, digest, search, fetchImpl: transport },
     );
-    if (summary) {
-      if (records.length || !isRegisterSummaryCounts(counts, proposalRegisterStatuses) ||
+    if (recheck) headers["X-Proposal-Recheck"] = "required";
+    if (digest) {
+      if (!isRegisterSummaryCounts(lifecycle, ["accepted", "captured", "triaged", "implemented", "parked", "rejected"])) {
+        throw new ProposalOosError("Proposal coverage could not be verified.", "proposal_digest_invalid", 502);
+      }
+      const scanned = Object.values(lifecycle).reduce((sum, value) => sum + value, 0);
+      if (scanned < records.length || scanned > Math.min(page.source_total, 100) || (page.next_cursor && scanned !== 100)) {
+        throw new ProposalOosError("Proposal coverage changed.", "proposal_digest_invalid", 502);
+      }
+    }
+    if (summary || (search && counts !== undefined)) {
+      if ((summary && records.length) || !isRegisterSummaryCounts(counts, proposalRegisterStatuses) ||
           Object.values(counts).reduce((total, count) => total + count, 0) > page.source_total) {
         throw new ProposalOosError("Proposal counts could not be verified.", "proposal_summary_invalid", 502);
       }
-      return NextResponse.json({ counts, next_cursor: page.next_cursor }, { headers });
+      if (summary) return NextResponse.json({ counts, next_cursor: page.next_cursor }, { headers });
     }
+    const window = digest ? proposalOverviewWindow(records.map(projectProposalOverviewRecord), !query.has("cursor")) : null;
+    const indexOnly = window && query.has("cursor") && request?.headers.get("X-Proposal-Actions") === "index";
+    const version = query.has("cursor") ? probe : headers["X-Proposal-Version"];
+    const collecting = Boolean(window && version && version !== "check" && (query.has("cursor") || page.next_cursor));
+    const digestValue = (collecting || indexOnly) && window?.actions.length ? await actionDigest(window.actions) : null;
+    if (collecting && window && version) {
+      await priorityIndex.add(proposalPriorityScope(version), query.get("cursor"), page.next_cursor, window.actions, digestValue, recheck);
+    }
+    const projection = window && indexOnly && window.actions.length
+      ? {records:window.records, actionIndex:{
+          items:window.actions.map(({id,status})=>({id,status})), digest:digestValue,
+        }}
+      : window ?? { records: records.map(record => overview ? projectProposalOverviewRecord(record) : projectProposalRegisterRecord(record)) };
     return NextResponse.json(
       {
         error: null,
         mode: "live",
         observedAt: new Date().toISOString(),
-        records: records.map(record => overview ? projectProposalOverviewRecord(record) : projectProposalRegisterRecord(record)),
+        ...(digest ? { lifecycle } : {}),
+        ...(search ? { counts } : {}),
+        ...projection,
         page,
         status: "current",
       },
       { headers },
     );
   } catch (error) {
+    if (error instanceof ProposalOosError && [401,403,409].includes(error.status)) priorityIndex.drop();
     if (error instanceof ProposalUnchanged) return new NextResponse(null, {
       status: 204, headers: { ...noStoreHeaders, "X-Proposal-Version": error.message },
     });
     return proposalErrorResponse(error);
   }
+}
+
+// A match list contains only positions within this reader's exact overview.
+// Its visible rows are read separately after merging other Console sources.
+async function readPriorities(request: NextRequest) {
+  const version = request.headers.get("X-Proposal-Version");
+  const signature = request.headers.get("X-Proposal-Index");
+  const encoded = request.headers.get("X-Proposal-Query");
+  const selection = request.headers.get("X-Proposal-Positions");
+  const invalid = new ProposalOosError("Review the priority search.", "proposal_query_invalid", 400);
+  if (request.nextUrl.searchParams.size !== 1 || !version || !/^sha256:[a-f0-9]{64}$/.test(version) ||
+      !signature || !/^[a-f0-9]{64}$/.test(signature) || (encoded === null) === (selection === null)) throw invalid;
+  let query = "";
+  let positions: number[] = [];
+  if (encoded !== null) {
+    if (!encoded || encoded.length > 6000) throw invalid;
+    try { query = decodeURIComponent(encoded); } catch { throw invalid; }
+    if (!query || query !== query.toLowerCase().trim()) throw invalid;
+  } else {
+    if (!selection || !/^(?:0|[1-9][0-9]{0,5})(?:,(?:0|[1-9][0-9]{0,5})){0,99}$/.test(selection)) throw invalid;
+    positions = selection.split(",").map(Number);
+    if (new Set(positions).size !== positions.length) throw invalid;
+  }
+  const owner = ownerQueryFetch(request.signal);
+  // Use the existing authorized digest probe. A different revision is never
+  // a cache miss. It invalidates the whole overview, even on an empty result.
+  try {
+    await listProposalRegister(undefined, null, {digest:true,fetchImpl:async (input,init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("X-Proposal-Version",version);
+      const result = await owner.fetchImpl(input,{...init,headers});
+      if (result.status === 204 && result.headers.get("X-Proposal-Version") === version)
+        throw new ProposalUnchanged(version);
+      return result;
+    }});
+    throw new ProposalOosError("Refresh the Proposal overview.", "proposal_register_changed",409);
+  } catch (error) {
+    if (!(error instanceof ProposalUnchanged)) throw error;
+  }
+  owner.signal.throwIfAborted();
+  const index = priorityIndex.lookup(proposalPriorityScope(version),signature);
+  const headers = {...noStoreHeaders, "X-Proposal-Version":version,"X-Proposal-Index":signature};
+  if (!index) return NextResponse.json({available:false},{headers});
+  if (positions.some(i => i >= index.size)) throw invalid;
+  if (positions.length) return NextResponse.json({actions:index.page(positions),size:index.size},{headers});
+  const { matches } = index.search(query);
+  return NextResponse.json({matches,total:matches.length,size:index.size},{headers});
 }
 
 function projectProposalRegisterRecord(record: ProposalLiveRecord): ProposalLiveRecord {
@@ -169,9 +255,34 @@ export async function lookupProposalCaptureRoute(request: NextRequest) {
   catch(error) { return proposalErrorResponse(error); }
 }
 
+// Match the service's command budget even on a chunked request. Apply this
+// to new writes only. Recovery still compares the original text exactly.
+async function readNewCapture(request: Request) {
+  const reader = request.body?.getReader();
+  if (!reader) return null;
+  const bytes = new Uint8Array(65_536);
+  let size = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      if (size + part.value.length > bytes.length) {
+        await reader.cancel().catch(() => undefined);
+        throw new ProposalOosError("The proposal is too large to submit.", "proposal_capture_too_large", 413);
+      }
+      bytes.set(part.value, size);
+      size += part.value.length;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  try { return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size))); }
+  catch { return null; }
+}
+
 export async function captureProposalRoute(request: NextRequest) {
   try {
-    const body = assertCaptureRequest(await request.json().catch(() => null));
+    const body = assertCaptureRequest(await readNewCapture(request));
     const proposalId = await captureProposal(body);
     return NextResponse.json(
       { proposalId },

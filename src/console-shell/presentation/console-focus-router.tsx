@@ -59,7 +59,7 @@ export type ConsoleFocusRouterProps = {
     signalId: WorkspacePulseSignal["id"],
     scenarioId: string,
   ) => void;
-  onSelectAttentionCandidate: (candidateId: string) => void;
+  onSelectAttentionCandidate: (candidate: CommandCenterAttentionCandidate | null) => void;
   onSelectPulseSignal: (signal: WorkspacePulseSignal) => void;
   proposalCollection: ProposalCollectionRead;
   selectedAttentionCandidate: CommandCenterAttentionCandidate | null;

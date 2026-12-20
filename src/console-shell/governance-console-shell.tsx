@@ -160,7 +160,7 @@ function GovernanceConsoleContent({
             onOpenPulseRoute={controller.openPulseRoute}
             onPulseScenarioChange={controller.setPulseScenario}
             onSelectAttentionCandidate={
-              controller.setSelectedAttentionCandidateId
+              controller.setSelectedAttentionCandidate
             }
             onSelectPulseSignal={controller.setPulseSignalSelection}
             selectedAttentionCandidate={

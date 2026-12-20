@@ -28,5 +28,6 @@ export function repositoryRequestStateLabel(request: ProposalRepositoryGateReque
 export function repositoryRequestAttentionCount(snapshot: ProposalLiveSnapshot | null): number | null {
   if (snapshot?.mode !== "live" || !proposalCollectionComplete(snapshot) ||
       snapshot.records.some(({projection}) => projection.projection_state !== "current")) return null;
+  if(snapshot.indexed)return snapshot.indexed.counts.repository+snapshot.indexed.counts.confirmation;
   return projectCanonicalRepositoryGateRequests(snapshot).filter(request => repositoryRequestState(request) !== "resolved").length;
 }

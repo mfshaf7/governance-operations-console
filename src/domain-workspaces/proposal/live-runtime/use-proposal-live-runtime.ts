@@ -7,7 +7,6 @@ import {
   assertProposalOosProjection,
   assertProposalOosCommandResult,
   assertProposalOosHandoffApplicationResult,
-  assertProposalTargetApplicationResult,
   isProposalLiveApiError,
 } from "./proposal-live-contract.ts";
 import type {
@@ -25,44 +24,19 @@ import type {
 import { ProposalUpdateFailure } from "./proposal-update-failure.ts";
 import { useProposalSourceRead } from "./use-proposal-source-read.ts";
 
-function targetApplicationPath(proposalId: string) {
-  return `/api/proposals/${encodeURIComponent(proposalId)}/target-application`;
-}
+import { useProposalTargetRead, checkTargetApplication, targetApplicationPath } from "./use-proposal-target-read.ts";
+import { readTargetResult } from "./proposal-target-read.ts";
 
-async function checkTargetApplication(proposalId: string, signal?: AbortSignal) {
-  const response = await fetch(targetApplicationPath(proposalId), { cache: "no-store", signal });
-  if (!response.ok) return null;
-  const result = assertProposalTargetApplicationResult(await response.json());
-  return result.proposal_id === proposalId ? result : null;
-}
-
-export function useProposalLiveRuntime(selection: ProposalRegisterSelection = {query:"",status:"all",ingress:"all"}, selectedId = "", pinnedId: string | null = null) {
-  const source = useProposalSourceRead(selection, selectedId, pinnedId);
+export function useProposalLiveRuntime(selection: ProposalRegisterSelection = {query:"",status:"all",ingress:"all"}, selectedId = "", pinnedId: string | null = null, covered = false) {
+  const source = useProposalSourceRead(selection, selectedId, pinnedId, covered);
   const {refresh,refreshSelected} = source;
-  const [targetApplications, setTargetApplications] = useState<
-    Record<string, ProposalTargetApplicationResult>
-  >({});
+  const { targetCheck, targetApplication, verifyTargetApplication, retainTargetApplication } = useProposalTargetRead(source.snapshot, pinnedId);
   const [targetApplicationErrors, setTargetApplicationErrors] = useState<
     Record<string, string | null>
   >({});
   const [targetApplicationPending, setTargetApplicationPending] = useState<
     Record<string, boolean>
   >({});
-  const retainTargetApplication = useCallback((proposalId: string, result: ProposalTargetApplicationResult) => {
-    setTargetApplications(current => current[proposalId]?.revision >= result.revision
-      ? current : { ...current, [proposalId]: result });
-  }, []);
-  const prototypeHandoffId = source.snapshot?.records.find(record =>
-    record.projection.proposal_id === pinnedId && record.projection.route?.target === "prototype" &&
-    Boolean(record.projection.handoff.packet_ref))?.projection.proposal_id;
-  useEffect(() => {
-    if (!prototypeHandoffId) return;
-    const request = new AbortController();
-    void checkTargetApplication(prototypeHandoffId, request.signal).then(result => {
-      if (result && !request.signal.aborted) retainTargetApplication(prototypeHandoffId, result);
-    }).catch(() => {});
-    return () => request.abort();
-  }, [prototypeHandoffId, retainTargetApplication]);
   const checkCapture = useCallback(async (request:ProposalLiveCaptureRequest):Promise<{status:"found"|"not-found";proposalId:string|null}> => {
     const response=await fetch("/api/proposals/capture-result",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request)});
     const value=await response.json();
@@ -198,7 +172,8 @@ export function useProposalLiveRuntime(selection: ProposalRegisterSelection = {q
         const body: unknown = await response.json().catch(() => null);
         recoverable = response.ok || response.status >= 500 || [408, 409, 429].includes(response.status);
         if (!response.ok) throw proposalClientError(body);
-        const result = assertProposalTargetApplicationResult(body);
+        const result = readTargetResult(body, proposalId);
+        if (result.status === "not-started") throw new Error("The handoff was not confirmed.");
         retainTargetApplication(proposalId, result);
         setTargetApplicationErrors((current) => ({
           ...current,
@@ -276,7 +251,7 @@ export function useProposalLiveRuntime(selection: ProposalRegisterSelection = {q
     startTargetApplication,
     targetApplicationErrors,
     targetApplicationPending,
-    targetApplications,
+    targetApplication, targetCheck, verifyTargetApplication,
   };
 }
 

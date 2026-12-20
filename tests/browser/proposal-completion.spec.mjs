@@ -21,10 +21,10 @@ async function checkHubHistory(page) {
   }
 }
 
-async function openProposal(page, record, titleOverride) {
+async function openProposalRow(page, record, titleOverride) {
   const writes = [];
   await page.route("**/api/**", route => {
-    if (["GET", "HEAD", "OPTIONS"].includes(route.request().method())) return route.continue();
+    if (["GET", "HEAD", "OPTIONS"].includes(route.request().method())) return route.fallback();
     writes.push(route.request().url());
     return route.abort();
   });
@@ -51,6 +51,11 @@ async function openProposal(page, record, titleOverride) {
     await expect(page.getByText(`Search all ${count} proposals in this preview.`, {exact:true})).toBeVisible();
     await expect.poll(() => table.evaluate(t => t.offsetWidth - t.parentElement.clientWidth)).toBeLessThanOrEqual(1);
   }
+  return { row, writes };
+}
+
+async function openProposal(page, record, titleOverride) {
+  const { row, writes } = await openProposalRow(page, record, titleOverride);
   await row.click();
   const launcher = page.locator('[data-proposal-open-hub-action="true"]');
   const startsInHistory = /view history/i.test(await launcher.textContent() ?? "");
@@ -178,6 +183,37 @@ test("retained route remains inspectable when historical decision notes are abse
   expect(writes).toEqual([]);
 });
 
+test("Recorded facts keep each status at the right edge beside wrapping text", { tag: "@smoke" }, async ({page}) => {
+  const { row } = await openProposalRow(page, undefined, "PR-740");
+  await row.getByRole("button", { name: "Inspect", exact: true }).click();
+  const facts = page.getByRole("table", { name: "Recorded proposal facts" });
+  await expect(facts).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const status of ["info", "reference"]) {
+    const pill = facts.getByText(status, {exact:true});
+    await expect(pill).toBeVisible();
+    const layout = await pill.evaluate(el => {
+      const cell = el.closest("td");
+      const text = cell.querySelector("p");
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const lines = [...range.getClientRects()];
+      const badge = el.getBoundingClientRect();
+      const value = text.getBoundingClientRect();
+      return {
+        lines: lines.length,
+        gap: badge.left - Math.max(...lines.map(line => line.right)),
+        inset: cell.getBoundingClientRect().right - badge.right,
+        offset: Math.abs((badge.top + badge.bottom - value.top - value.bottom) / 2),
+      };
+    });
+    expect(layout.lines).toBeGreaterThan(1);
+    expect(layout.gap).toBeGreaterThan(0);
+    expect(Math.abs(layout.inset)).toBeLessThanOrEqual(2);
+    expect(layout.offset).toBeLessThanOrEqual(1);
+  }
+});
+
 test("ordinary disconnected preview includes the completed proposal's recorded route", async ({page}) => {
   const writes = await openProposal(page);
   await expect(page.getByRole("heading",{name:"Delivery Complete",exact:true})).toBeVisible();
@@ -256,4 +292,123 @@ test("an interrupted confirmation keeps the linked repository and blocks a secon
   await expect(handoff.getByRole("button",{name:"Open repository request",exact:true})).toBeVisible();
   await expect(handoff.getByRole("textbox",{name:"Handoff notes",exact:true})).toHaveCount(0);
   expect(writes).toEqual([]);
+});
+
+test("Prototype waits for the original handoff and retries only the read", async ({page}) => {
+  const record = proposalCompletionRecord({
+    title: "Team calendar pilot", body: "Try out a shared calendar for the team.",
+    status: "accepted", record_version: "version-18", route: proposalCompletionRoute("prototype"),
+    decision_notes: "Try the calendar with a single team before extending it.",
+    handoff: {state:"ready", packet_ref:"proposal-handoff:idea-851:version-17", target_receipt_ref:null, target_record_ref:null},
+  });
+  record.history.events = [{
+    schema_version:1, event_id:"proposal-event:851:prepared", event_type:"handoff-prepared",
+    proposal_id:"idea-851", record_version:"version-18", status_before:"accepted", status_after:"accepted",
+    actor:{kind:"operator",id:"operator:fixture"}, command_id:"command:prepare", receipt_refs:["receipt:prepare"],
+    summary:"Keep the first release limited to the original pilot.", occurred_at:"2026-06-21T06:00:00Z",
+  }];
+  const empty = {schema_version:1, workflow_id:"proposal-target-application", status:"not-started",
+    application_id:"proposal-prototype-application:proposal-851:851", proposal_id:"idea-851",
+    record_ref:record.projection.record_ref, record_version:"version-18", handoff_packet_ref:record.projection.handoff.packet_ref};
+  const failures = [
+    {status:503}, {status:401}, {status:403}, {status:404,json:{code:"proposal_target_not_found"}},
+    {status:404}, {status:200,json:{}}, {status:200,json:{...empty,proposal_id:"idea-852"}},
+    {status:200,json:{...empty,record_version:"version-17"}}, {status:200,json:{...empty,handoff_packet_ref:"other"}},
+  ];
+  const reads = [];
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route("**/api/proposals/idea-851/target-application", async route => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const attempt = reads.length;
+    reads.push(route.request().url());
+    if (attempt === 0) await held;
+    await route.fulfill(failures[attempt] ?? {json:empty});
+  });
+  const writes = await openProposal(page, record);
+  await page.locator('[data-proposal-hub-primary-action="true"]').click();
+  const handoff = page.getByRole("dialog",{name:"Proposal Handoff",exact:true});
+  const primary = handoff.locator('[data-proposal-handoff-primary-action="true"]');
+  await expect(primary).toBeVisible();
+  await expect.poll(() => reads.length).toBe(1);
+  await expect(primary).toBeDisabled();
+  await expect(primary).toHaveText(/Checking/);
+  release();
+  for (let i=0; i<failures.length; i++) {
+    const retry = handoff.getByRole("button",{name:"Retry",exact:true});
+    await expect(retry).toBeVisible();
+    await expect(primary).toBeDisabled();
+    await expect(handoff.getByText("Start handoff to Prototype Studio")).toHaveCount(0);
+    expect(reads).toHaveLength(i+1);
+    await retry.click();
+  }
+  await expect(primary).toHaveText("Start handoff to Prototype Studio");
+  await expect(primary).toBeEnabled();
+  expect(reads).toHaveLength(failures.length + 1);
+  expect(writes).toEqual([]);
+});
+
+test("Proposal title shows a small count and both capture fields stop typing and paste at their limits", { tag: "@smoke" }, async ({page}) => {
+  await page.route("**/api/proposals**", route => route.fulfill({json:{
+    mode:"disconnected-preview",status:"current",observedAt:new Date().toISOString(),records:[],error:null,
+  }}));
+  await page.goto(base);
+  await page.waitForFunction(() => {
+    const button = document.querySelector('button[title="Open PROPOSAL"]');
+    return button && Object.keys(button).some(key => key.startsWith("__reactProps$"));
+  });
+  await page.locator('button[title="Open PROPOSAL"]').click();
+  await page.getByRole("button",{name:"Capture Proposal",exact:true}).click();
+  const form = page.getByRole("dialog",{name:"Capture Proposal",exact:true});
+  const title = form.getByRole("textbox",{name:"Proposal title",exact:true});
+  const save = form.getByRole("button",{name:"Create proposal",exact:true});
+  await expect(form.getByText("Proposal title", {exact:true})).toBeVisible();
+  await expect(title).toHaveAccessibleDescription("0 / 120 characters (120 remaining)");
+  expect(await title.evaluate(input => {
+    const counter = document.getElementById(input.getAttribute("aria-describedby")).querySelector('[role="status"]');
+    return counter.getBoundingClientRect().top >= input.getBoundingClientRect().bottom &&
+      parseFloat(getComputedStyle(counter).fontSize) < parseFloat(getComputedStyle(input).fontSize);
+  })).toBe(true);
+  await form.getByLabel("Proposal context").fill("Details stay here.");
+  await expect(save).toBeDisabled();
+  await title.fill("📌".repeat(119));
+  await expect(title).toHaveAccessibleDescription("119 / 120 characters (1 remaining)");
+  await title.press("End");
+  await title.press("a");
+  await title.press("b");
+  await title.press("Space");
+  await expect(title).toHaveValue("📌".repeat(119) + "a");
+  await expect(title).toHaveAccessibleDescription("120 / 120 characters (0 remaining)");
+  await expect(save).toBeEnabled();
+  await title.press("Backspace");
+  await expect(title).toHaveAccessibleDescription("119 / 120 characters (1 remaining)");
+  await title.fill("x".repeat(125));
+  await expect(title).toHaveValue("x".repeat(120));
+  await title.evaluate(input => input.setSelectionRange(1, 3));
+  await page.keyboard.insertText("📌ABCD");
+  await expect(title).toHaveValue("x📌A" + "x".repeat(117));
+  await title.press("Home");
+  await title.press("z");
+  await expect(title).toHaveValue("x📌A" + "x".repeat(117));
+  await title.fill("  Revised title  ");
+  await expect(title).toHaveAccessibleDescription("17 / 120 characters (103 remaining)");
+  await expect(save).toBeEnabled();
+  const description = form.getByLabel("Proposal context");
+  await expect(description).toHaveValue("Details stay here.");
+  await expect(description).toHaveAccessibleDescription("18 / 4,096 characters (4,078 remaining)");
+  const prefix = "🌱".repeat(4095);
+  await description.fill(prefix);
+  await expect(description).toHaveAccessibleDescription("4,095 / 4,096 characters (1 remaining)");
+  await description.press("End");
+  await page.keyboard.insertText("ABCD");
+  await description.press("x");
+  await expect(description).toHaveValue(prefix + "A");
+  await expect(description).toHaveAccessibleDescription("4,096 / 4,096 characters (0 remaining)");
+  await description.press("Backspace");
+  await description.press("Enter");
+  await expect(description).toHaveValue(prefix + "\n");
+  await expect(title).toHaveValue("  Revised title  ");
+  await expect(save).toBeEnabled();
+  await description.fill("   ");
+  await expect(save).toBeDisabled();
 });

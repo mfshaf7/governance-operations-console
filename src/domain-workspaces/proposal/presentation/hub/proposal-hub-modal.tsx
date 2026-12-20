@@ -1,5 +1,6 @@
 "use client";
 
+import type { TargetCheck } from "../../live-runtime/use-proposal-target-read.ts";
 import { TerasReadFailure } from "@/teras";
 import { TerasModalShell, TerasLoadingState, TerasContentTray, TerasActionButton, TerasDialog, TerasReadoutField } from "@/teras";
 
@@ -46,6 +47,7 @@ export function ProposalHubModal({
   routeSelectionDraft,
   triageDraft,
   targetApplication,
+  targetCheck,
   targetApplicationError,
   targetApplicationPending,
   workflowReceipts,
@@ -80,6 +82,7 @@ export function ProposalHubModal({
   routeSelectionDraft: ProposalRouteSelectionDraft | null;
   triageDraft: ProposalTriageDraft | null;
   targetApplication: ProposalTargetApplicationResult | null;
+  targetCheck?: TargetCheck | null;
   targetApplicationError: string | null;
   targetApplicationPending: boolean;
   workflowReceipts: ProposalWorkflowLocalReceipt[];
@@ -250,6 +253,7 @@ export function ProposalHubModal({
             routeSelectionDraft={activeRouteSelectionDraft}
             onCancelTargetApplication={()=>void controller.runOperation("Cancelling target request…",onCancelTargetApplication,"Cancellation result refreshed. Review the target status.")}
             targetApplication={targetApplication}
+            targetCheck={targetCheck}
             targetApplicationError={targetApplicationError}
             targetApplicationPending={targetApplicationPending}
             triageDraft={activeTriageDraft}

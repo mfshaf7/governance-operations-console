@@ -501,6 +501,10 @@
   text-align: center;
 }
 
+.detailSurface > [data-teras-content-frame] {
+  margin-top: 1rem;
+}
+
 .detailSurface > .emptyState {
   min-height: 0;
   flex: 1;

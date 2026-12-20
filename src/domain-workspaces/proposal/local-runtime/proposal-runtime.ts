@@ -1,3 +1,4 @@
+import { proposalDescriptionLimit, proposalDescriptionValid, proposalTitleLimit, proposalTitleValid } from "../work-model/proposal-text-limits.ts";
 import { createLocalOperationRuntimeAdapter } from "../../operation-runtime/local-operation-runtime-adapter.ts";
 import {
   createLocalOperationProjectionVersion,
@@ -143,6 +144,8 @@ export async function submitProposalCaptureCommand({
   submittedAt?: string;
   title: string;
 }) {
+  if (!proposalTitleValid(title)) throw new Error(`Use a proposal title of 1 to ${proposalTitleLimit} characters.`);
+  if (!proposalDescriptionValid(bodyPreview)) throw new Error(`Use a proposal description of 1 to ${proposalDescriptionLimit} characters.`);
   const localRecordId = proposalCaptureRecordId(captureRequestId);
   const command: ProposalRuntimeCommand = {
     bodyPreview: bodyPreview.trim(),

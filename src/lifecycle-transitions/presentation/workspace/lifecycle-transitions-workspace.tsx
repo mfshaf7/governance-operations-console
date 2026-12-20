@@ -5,6 +5,9 @@ import { useEffect, useMemo, useState } from "react";
 import {
   TerasFullscreenSurfaceFrame,
   TerasEmptyState,
+  TerasActionButton,
+  TerasContentFrame,
+  TerasReadFailure,
   TerasLoadingState,
   TerasModalShell,
   TerasSurfaceNav,
@@ -31,6 +34,7 @@ import type {
 import {
   buildLifecycleTransitionRouteOverviews,
 } from "../lifecycle-transition-overview-view-model";
+import {useHandoffCounts} from "./use-handoff-page";
 import { LifecycleTransitionsWorkspaceSurface } from "./lifecycle-transitions-workspace-surface";
 import {
   lifecycleTransitionWorkspaceMetrics,
@@ -55,9 +59,10 @@ export function LifecycleTransitionsWorkspace({
   runtimePosture: LifecycleTransitionRuntimePosture | null;
   transitions: readonly LifecycleTransitionProjection[];
 }) {
+  const counts=useHandoffCounts(runtimePosture,transitions);
   const routes = useMemo(
-    () => buildLifecycleTransitionRouteOverviews(transitions),
-    [transitions],
+    () => buildLifecycleTransitionRouteOverviews(transitions,counts.value),
+    [transitions,counts.value],
   );
   const resume = useMemo(
     () =>
@@ -92,7 +97,20 @@ export function LifecycleTransitionsWorkspace({
       title="Lifecycle Transitions"
       width="viewport"
     >
-      {!runtimePosture ? <TerasLoadingState fill label="Loading workspace handoffs…" /> : resume.state === "blocked" ? (
+      {counts.failed ? (
+        <TerasContentFrame variant="single-region">
+          <TerasReadFailure
+            label="Handoff totals unavailable"
+            detail="Could not count Proposal handoffs. Try loading the totals again."
+            action={
+              <TerasActionButton emphasis="secondary" onClick={event => {
+                event.currentTarget.closest("dialog")?.focus({ preventScroll: true });
+                counts.retry();
+              }}>Retry</TerasActionButton>
+            }
+          />
+        </TerasContentFrame>
+      ) : !runtimePosture || counts.loading ? <TerasLoadingState fill label="Loading workspace handoffs…" /> : resume.state === "blocked" ? (
         <TerasEmptyState fill>
           {resume.message}
         </TerasEmptyState>

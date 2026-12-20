@@ -137,6 +137,15 @@
   border-bottom: 1px solid rgba(255, 236, 198, 0.12);
 }
 
+.attentionView[data-page-failed="true"] {
+  grid-row: 2 / -1;
+  border-bottom: 0;
+}
+
+.attentionView > [data-teras-content-frame] {
+  margin-top: 0.7rem;
+}
+
 .viewHeader {
   display: flex;
   align-items: flex-start;
@@ -197,6 +206,12 @@
   border-radius: 0.75rem;
   background: rgba(1, 5, 9, 0.54);
   padding: 0.45rem;
+}
+
+/* The light outer panel makes paragraphs inherit its ink. Keep the page
+   status inside the dark list on the same text color as Pulse. */
+.queueViewport [role="status"] {
+  color: var(--text);
 }
 
 .queueRow {

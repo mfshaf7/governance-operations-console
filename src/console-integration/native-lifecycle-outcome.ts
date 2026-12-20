@@ -15,3 +15,10 @@ export type NativeLifecycleOutcome = Readonly<{
   evidenceRefs: readonly string[];
   detail: string;
 }>;
+
+export type NativeProposalPages = {
+  revision:string;
+  counts:{prototype:number;delivery:number};
+  read:(options:{target:"prototype"|"delivery";home:string;query:string;offset:number;limit:number;journal?:string},
+    signal:AbortSignal)=>Promise<{total:number;counts:{prototype:number;delivery:number};rows:NativeLifecycleOutcome[]}>;
+};

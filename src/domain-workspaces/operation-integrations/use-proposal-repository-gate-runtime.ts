@@ -65,6 +65,7 @@ export function useProposalRepositoryGateRuntime(runtime: ProposalCollectionRead
     } finally { submitting.current = false; setPending(false); }
   }
   return { mode: runtime.snapshot?.mode, status: runtime.snapshot?.status ?? "loading", error: error ?? runtime.snapshot?.error, acknowledgementRevision,
+    indexed:runtime.collection?.indexed,
     reading:runtime.reading,coverage:runtime.snapshot?.coverage,
     inspect:runtime.inspect,inspection:runtime.inspection,observedAt:runtime.collection?.observedAt,
     unconfirmed, checking, checkConfirmation,

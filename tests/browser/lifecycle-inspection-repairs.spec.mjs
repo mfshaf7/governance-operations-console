@@ -38,7 +38,7 @@ async function setup(page, { transitions = lifecycleTransitionProjectionFixtures
     if (path === "/api/lifecycle-transitions") return journalFailure ? route.abort("failed") : route.fulfill({ json: {
       mode: "live", status: "current", error: null, observedAt: new Date().toISOString(), truncated: false, transitions,
     } });
-    if (path === "/api/proposals") return route.fulfill({ json: { mode: "live", status: "current", records: [] } });
+    if (path === "/api/proposals") return route.fulfill({ json: { mode: "live", status: "current", observedAt: new Date().toISOString(), records: [] } });
     if (path === "/api/prototypes/records") {
       const id=new URL(request.url()).searchParams.get("id");
       if(id){const original=records.filter(row=>row.id===`prototype-${id}`);return original.length?route.fulfill({json:prototypeProjection(original,nativeOutcomes)}):route.fulfill({status:404,json:{error:"The requested Prototype is not present in current owner records."}});}
@@ -82,10 +82,11 @@ for (const width of [1280, 1700]) {
       const entry = nav.getByRole("button", { name: route, exact: true });
       await entry.click();
       expect(await entry.locator("strong").evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThan(2);
-      const rows = h.workspace.locator("tbody tr");
+      const register = h.workspace.getByRole("table", { name: "Lifecycle transitions", exact: true });
+      const rows = register.locator("tbody tr");
       await expect(rows.first()).toBeVisible(); await rows.last().focus(); await page.keyboard.press("Enter");
       await expect(rows.last()).toHaveAttribute("aria-selected", "true");
-      const geometry = await h.workspace.locator("table").evaluate(table => ({
+      const geometry = await register.evaluate(table => ({
         overflow: table.parentElement.scrollWidth - table.parentElement.clientWidth,
         header: table.querySelector("thead").getBoundingClientRect().height,
         rows: [...table.querySelectorAll("tbody tr")].map(row => row.getBoundingClientRect().height),
@@ -131,11 +132,12 @@ test("Journal transport loss becomes partial coverage and recovers without sampl
   const h = await setup(page, { nativeOutcomes });
   h.failJournal(true); await page.clock.fastForward(16000);
   await expect(h.workspace.locator("[data-teras-fullscreen-surface-frame] > div").first().getByText("Partial", { exact: true })).toBeVisible();
-  await expect(h.workspace.locator("tbody tr")).toHaveCount(0);
+  const register = h.workspace.getByRole("table", { name: "Lifecycle transitions", exact: true });
+  await expect(register.locator("tbody tr")).toHaveCount(0);
   await expect(h.workspace.getByText("Preview", { exact: true })).toHaveCount(0);
   h.failJournal(false); await page.clock.fastForward(16000);
   await expect(h.workspace.locator("[data-teras-fullscreen-surface-frame] > div").first().getByText("Current", { exact: true })).toBeVisible();
-  await expect(h.workspace.locator("tbody tr").first()).toBeVisible();
+  await expect(register.locator("tbody tr").first()).toBeVisible();
   expect(h.writes).toEqual([]); expect(h.errors).toEqual([]);
 });
 

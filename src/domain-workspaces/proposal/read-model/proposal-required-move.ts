@@ -1,6 +1,14 @@
 import { proposalWorkflowClosed } from "../domain/proposal-types.ts";
 import type { ProposalWorkspaceScenario } from "./proposal-workspace-read-model.ts";
 
+export const proposalReviewOwner = "Workspace Proposals";
+export const proposalReviewAuthority = "workspace-proposals";
+
+export function proposalReviewLabels(status: "captured" | "triaged" | "ready-to-route") {
+  const move = proposalRequiredMove({status, projectionState:"current", repoGate:{}});
+  return ["review", proposalReviewOwner, proposalReviewAuthority, move.title];
+}
+
 export type ProposalRequiredMove = Readonly<{
   buttonLabel: string;
   description: string;
@@ -11,7 +19,9 @@ export type ProposalRequiredMove = Readonly<{
 }>;
 
 export function proposalRequiredMove(
-  proposal: ProposalWorkspaceScenario,
+  proposal: Pick<ProposalWorkspaceScenario, "status" | "projectionState" | "deliveryLink"> & {
+    repoGate: Pick<ProposalWorkspaceScenario["repoGate"], "confirmationPending">;
+  },
 ): ProposalRequiredMove {
   switch (proposal.status) {
     case "captured":

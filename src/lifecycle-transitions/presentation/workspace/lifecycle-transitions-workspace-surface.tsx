@@ -10,6 +10,7 @@ import {
   TerasActionButton,
   TerasLoadingState,
   TerasRegisterPagination,
+  registerReadRecovery,
   TerasFilterBar,
   TerasRecordControlLayout,
   TerasRegisterPanel,
@@ -34,6 +35,7 @@ import {
   lifecycleTransitionStateOptions,
 } from "./lifecycle-transitions-workspace-view-model";
 
+import {useHandoffPage} from "./use-handoff-page";
 import {useLifecycleTransitionJournalPage} from "../../live-runtime/use-lifecycle-transition-journal-page.ts";
 
 type LifecycleTransitionStateFilter = LifecycleTransitionState | "all";
@@ -83,7 +85,13 @@ export function LifecycleTransitionsWorkspaceSurface({
   const localKey=JSON.stringify([route.routeId,query,state,pageSize]);
   if(localPosition.key!==localKey)setLocalPosition({key:localKey,offset:0});
   const offset=localPosition.key===localKey?localPosition.offset:0;
-  const visibleItems=journalMode?journal.items:filteredItems.slice(offset,offset+pageSize);
+  const page=useHandoffPage(journalMode?null:runtimePosture,route,state,query,filteredItems,offset,pageSize);
+  const visibleItems=journalMode?journal.items:page.items;
+  const recovery = registerReadRecovery(visibleItems.length, page.failed ? {
+    label: "Retry",
+    message: "Could not load Proposal handoffs. Try again.",
+    onRetry: page.retry,
+  } : undefined, { title: "Handoffs unavailable" });
   const selectedTransition =
     (journalMode&&journal.original?.transitionId===selectedTransitionId?journal.original:null) ?? visibleItems.find(
       (item) => item.transitionId === selectedTransitionId,
@@ -137,13 +145,31 @@ export function LifecycleTransitionsWorkspaceSurface({
               }}
             />
           }
-          footer={<TerasRegisterPagination label="Lifecycle transition register" offset={journalMode?journal.offset:offset} count={visibleItems.length} page={journalMode?journal.page:Math.floor(offset/pageSize)+1} total={journalMode?null:filteredItems.length} pending={journalMode&&journal.loading} unavailable={journalMode&&Boolean(journal.error)} hasPrevious={journalMode?journal.hasPrevious:offset>0} hasNext={journalMode?Boolean(journal.nextCursor):offset+visibleItems.length<filteredItems.length} onPrevious={journalMode?journal.previous:()=>setLocalPosition({key:localKey,offset:Math.max(0,offset-pageSize)})} onNext={journalMode?journal.next:()=>setLocalPosition({key:localKey,offset:offset+visibleItems.length})} onReset={journalMode&&journal.error?journal.first:undefined} nextLabel={visibleItems.length===0&&journal.nextCursor?"Continue search":undefined}/>}
+          footer={recovery.body ? undefined : (
+            <TerasRegisterPagination
+              label="Lifecycle transition register"
+              offset={journalMode ? journal.offset : offset}
+              count={visibleItems.length}
+              page={journalMode ? journal.page : Math.floor(offset / pageSize) + 1}
+              total={journalMode ? null : page.total}
+              pending={journalMode ? journal.loading : page.loading}
+              unavailable={journalMode && Boolean(journal.error)}
+              recovery={recovery.footer}
+              hasPrevious={journalMode ? journal.hasPrevious : offset > 0}
+              hasNext={journalMode ? Boolean(journal.nextCursor) : offset + visibleItems.length < page.total}
+              onPrevious={journalMode ? journal.previous : () => setLocalPosition({ key: localKey, offset: Math.max(0, offset - pageSize) })}
+              onNext={journalMode ? journal.next : () => setLocalPosition({ key: localKey, offset: offset + visibleItems.length })}
+              onReset={journalMode && journal.error ? journal.first : undefined}
+              nextLabel={visibleItems.length === 0 && journal.nextCursor ? "Continue search" : undefined}
+            />
+          )}
           kicker="Transition Register"
-          statusLabel={journalMode?journal.loading?"Loading journal":journal.error?"Journal unavailable":`${visibleItems.length} on this page`:`${filteredItems.length}/${route.totalCount} in overview`}
+          statusLabel={journalMode?journal.loading?"Loading journal":journal.error?"Journal unavailable":`${visibleItems.length} on this page`:page.loading?"Loading handoffs":page.failed?undefined:`${page.total}/${route.totalCount} in overview`}
           statusTone={route.tone}
           title={`${route.sourceLabel} to ${route.targetLabel}`}
         >
-          {journalMode&&journal.error?<TerasEmptyState fill>{journal.error}<TerasActionButton emphasis="secondary" onClick={()=>void journal.refresh()}>Retry journal</TerasActionButton></TerasEmptyState>:journalMode&&journal.loading?<TerasLoadingState fill label="Loading handoff journal…"/>:visibleItems.length > 0 ? (
+          {recovery.body ?? (
+            page.loading?<TerasLoadingState fill label="Loading handoffs…"/>:journalMode&&journal.error?<TerasEmptyState fill>{journal.error}<TerasActionButton emphasis="secondary" onClick={()=>void journal.refresh()}>Retry journal</TerasActionButton></TerasEmptyState>:journalMode&&journal.loading?<TerasLoadingState fill label="Loading handoff journal…"/>:visibleItems.length > 0 ? (
             <LifecycleTransitionRegister
               items={visibleItems}
               onSelect={selectTransition}
@@ -157,7 +183,7 @@ export function LifecycleTransitionsWorkspaceSurface({
                   ? "No handoff is available from the sources currently read. Coverage is incomplete."
                   : "No transition matches the current search and filter."}
             </TerasEmptyState>
-          )}
+          ))}
         </TerasRegisterPanel>
       }
       selected={

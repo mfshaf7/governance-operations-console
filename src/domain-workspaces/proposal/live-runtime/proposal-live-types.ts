@@ -121,7 +121,35 @@ export type ProposalLiveRecord = {
 export type ProposalRegisterSelection = { query: string; status: string; ingress: string };
 export type ProposalRegisterPage = { selector: ProposalRegisterSelection; next_cursor: string | null; source_total: number };
 
+// Only the fields needed for an action in the primary Console. The exact
+// proposal and permission checks are still required when following its link.
+export type ProposalAction = {
+  id: string; version: string; title: string; updatedAt: string;
+  status: Extract<import("../domain/proposal-types.ts").ProposalWorkspaceScenarioStatus, "captured" | "triaged" | "ready-to-route">;
+};
+export type ProposalActionPages = {
+  total: number;
+  index: Pick<ProposalAction,"id"|"status">[];
+  search?: (query: string, signal: AbortSignal, fetchImpl?: typeof fetch) => Promise<number[] | null>;
+  select?: (positions: number[], signal: AbortSignal, fetchImpl?: typeof fetch) => Promise<ProposalAction[] | null>;
+  read: (page: number, signal: AbortSignal, fetchImpl?: typeof fetch) => Promise<ProposalAction[]>;
+  starts: number[];
+};
+export type ProposalSummary = {
+  revision:string;
+  examples:{proposal_id:string;title:string}[];
+  counts:{confirmation:number;repository:number;review:number};
+  handoffs:{delivery:number;prototype:number};
+  read:(query:URLSearchParams,signal:AbortSignal)=>Promise<Record<string,unknown>>;
+};
 export type ProposalLiveSnapshot = {
+  indexed?: ProposalSummary;
+  lifecycle?: Record<string, number>;
+  actions?: ProposalAction[];
+  actionIndex?: { items: Pick<ProposalAction,"id"|"status">[]; digest:string };
+  // Local read handle only. Neither actions nor continuation tokens are persisted.
+  actionPages?: ProposalActionPages;
+  counts?: Record<string, number>;
   page?: ProposalRegisterPage;
   coverage?: { complete: boolean; loaded: number; total: number; next_cursor: string | null; detail: string | null };
   error: string | null;

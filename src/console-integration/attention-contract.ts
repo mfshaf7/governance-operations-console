@@ -86,7 +86,28 @@ export type ConsoleAttentionSourceRegistration = Readonly<{
   reason: string;
 }>;
 
+// A source can defer ordinary, equal-priority review titles. These rows
+// share the same ranking fields and have unique source-owned identifiers.
+export type ConsoleReviewPages = Readonly<{
+  identity: object;
+  ids: readonly string[];
+  starts: readonly number[];
+  search?: (query: string, signal: AbortSignal) => Promise<number[] | null>;
+  select?: (positions: number[], signal: AbortSignal) => Promise<ConsoleAttentionCandidate[] | null>;
+  read: (page: number, signal: AbortSignal) => Promise<readonly ConsoleAttentionCandidate[]>;
+}>;
+
+export type PriorityCounts = {review:number; repository:number; confirmation:number};
+export type PriorityPages = {
+  identity: object;
+  counts: PriorityCounts;
+  read:(query:string,offset:number,limit:number,signal:AbortSignal)=>Promise<{
+    counts:PriorityCounts; rows:ConsoleAttentionCandidate[];
+  }>;
+};
 export type ConsoleAttentionSourceSnapshot = Readonly<{
+  priorities?: PriorityPages;
+  reviews?: ConsoleReviewPages;
   candidates: readonly ConsoleAttentionCandidate[];
   registration: ConsoleAttentionSourceRegistration;
   schemaVersion: 1;

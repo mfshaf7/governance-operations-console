@@ -45,6 +45,15 @@ and uses synthetic fixtures plus prototype-local receipts. When an OOS endpoint
 is configured but unavailable, the Console fails closed, shows an offline
 source posture, disables writes, and does not fall back to fixtures.
 
+## Capture limits
+
+New Console proposals require a title and description. Both capture paths
+count Unicode code points. The input limits are 120 and 4,096 respectively.
+Each field shows usage and remaining space below the control. Replacing a
+selection only consumes the available space. The server rejects excess input
+and limits new submissions to 64 KiB. Recovery checks the exact original
+request even when it predates these limits. Stored text stays intact.
+
 ## Projection Authority And Live Failover
 
 Proposal source fields stay source-owned. Fields such as `backendRecordId`,
@@ -114,6 +123,55 @@ refreshed source version. The Console does not claim application until OOS
 returns a target record and durable receipt. Prototype uses the separate reviewed
 target-application path and requires its owner receipt. Neither target's
 application marks the Proposal implemented.
+
+For a prepared Prototype handoff, confirm the current application against
+the original proposal, version and packet before enabling Start. Check
+again at submission, including after preparing a new packet. An existing
+review keeps its status action. A pending read, access denial, unavailable
+response or mismatched identity keeps the write locked. Retry reads the
+original status only. Closed records use their retained receipt and history.
+
+Connected search covers the complete current proposal, including review
+and decision notes, source and workflow labels and repository details.
+History is inspected separately. Keep the confirmed page position across
+gaps between IDs. Refresh from the beginning after a changed boundary.
+For ordinary browsing, give the first page priority. Start totals after the
+first reply or after 1.5 seconds if the list is slow. Keep totals mounted
+when only status or page size changes. For search and source filters, use
+one scan for rows and totals. Continue automatically across empty pages
+until the selected window is full or the source ends. After filling the
+first page, request only counts for the remaining scan. A failed count
+cannot become a partial number. Changing the selection cancels old work.
+
+Check ordinary visible rows every 15 seconds and filtered rows every 60
+seconds. Pause list checks behind Inspect and Hub, and while hidden. Resume
+when due. Only a confirmed unchanged read can reuse a prior page. Explicit
+retries and writes request a fresh result. A pending repository confirmation
+requires a new read even when the proposal revision is unchanged. Clear
+protected results on access denial.
+
+Record and History request pages of up to 100 visible events from one
+opening. A conflict starts a fresh read. Never combine two openings.
+The [Proposal read diagram](../proposal-live-integration.md#repository-requests-and-whole-console-reads)
+shows how a private, rebuildable service summary serves the primary Console.
+GET `/api/proposals?view=workspace` returns a revision, full lifecycle,
+action and handoff counts, and at most two examples. Only the dedicated
+Console caller may use the corresponding workflow service endpoint.
+
+Focus merges ordered Proposal ranges with the other current sources.
+Pulse separates reviews, pending repositories and interrupted confirmations.
+Request only the visible actions, up to 100 at a time. Preserve search by
+title, ID, source and move. The independent Repository requests list reads
+up to 25 originals at once. For a textual search keep the full register
+semantics. Lifecycle combines the selected route with the bounded journal,
+matching repeated receipts only within that route. Detail and commands
+always require the original source. Previous clients retain their digest
+and priority endpoints during rollout.
+
+Every overview and page rechecks source access. Bind displayed pages to the
+summary revision. Any change to the selection or revision discards earlier
+positions. Missing coverage stays explicit and cannot supply a complete
+count or authorize a command. Keep protected responses out of browser storage.
 
 If the Proposal source projection becomes stale, offline, or changes version
 while a local draft or receipt exists, the UI must show stale, conflict, or

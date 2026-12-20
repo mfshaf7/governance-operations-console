@@ -1,5 +1,8 @@
 "use client";
 
+import { attentionCandidatePulseRecord } from "../read-model/workspace-pulse";
+import { useAttentionWindow } from "./use-attention-window";
+import { AttentionPageControls, AttentionPageState } from "./attention-page-controls";
 import { TerasLoadingIndicator } from "@/teras";
 
 import {
@@ -167,7 +170,7 @@ export function CommandCenterWorkspacePulse({
             key={signal.id}
             signal={signal}
             pending={pending}
-            loading={signal.id === "source-coverage" ? firstRead : pending && signal.records.length === 0}
+            loading={signal.id === "source-coverage" ? firstRead : pending && (signal.recordCount ?? signal.records.length) === 0}
             onOpen={() => {
               onSystemMoodChange(false);
               onPulseSignalChange(
@@ -348,9 +351,11 @@ function RouteButton({
 
 function PulseRecordList({
   onOpenRoute,
+  page,
   signal,
   snapshot,
 }: {
+  page: ReturnType<typeof useAttentionWindow>;
   onOpenRoute: (route: WorkspacePulseRoute) => void;
   signal: WorkspacePulseSignal;
   snapshot: WorkspacePulseSnapshot;
@@ -397,7 +402,11 @@ function PulseRecordList({
     );
   }
 
-  if (signal.records.length === 0) {
+  if (signal.reviewQueue && !page.value) return <AttentionPageState page={page} />;
+  const records = page.value?.rows.map(candidate =>
+    signal.records.find(record=>record.id==="attention:"+candidate.candidateId) ??
+      attentionCandidatePulseRecord(candidate, "proposal")) ?? signal.records;
+  if (!records.length) {
     return (
       <div className={styles.emptyState}>
         <strong>No records in this state.</strong>
@@ -407,8 +416,8 @@ function PulseRecordList({
   }
 
   return (
-    <div className={styles.recordViewport}>
-      {signal.records.map((record) => {
+    <div className={styles.recordViewport} key={page.value?.offset ?? 0}>
+      {records.map((record) => {
         const source = snapshot.sources.find(
           ({ id }) => id === record.sourceId,
         );
@@ -443,6 +452,7 @@ function PulseRecordList({
           </article>
         );
       })}
+      <AttentionPageControls page={page} />
     </div>
   );
 }
@@ -466,6 +476,12 @@ export function CommandCenterPulseMetricFocus({
   signal: WorkspacePulseSignal;
   snapshot: WorkspacePulseSnapshot;
 }) {
+  const page = useAttentionWindow(signal.reviewQueue, {
+    query: "",
+    urgency: "all",
+    queue: signal.id === "blocked-operations" ? "confirmation" :
+      signal.id === "active-operations" ? "repository" : "review",
+  });
   return (
     <div className={styles.focusContent}>
       <section className={styles.focusHero}>
@@ -504,7 +520,7 @@ export function CommandCenterPulseMetricFocus({
         />
       </section>
 
-      <section className={styles.detailSurface}>
+      <section className={styles.detailSurface} aria-label="Current records" ref={page.panel} tabIndex={-1}>
         <div className={styles.sectionHeader}>
           <div>
             <p className={styles.sectionKicker}>Current records</p>
@@ -514,12 +530,13 @@ export function CommandCenterPulseMetricFocus({
           <span className={styles.countPill}>
             {signal.id === "source-coverage"
               ? `${snapshot.sources.length} sources`
-              : `${signal.records.length} ${
-                  signal.records.length === 1 ? "record" : "records"
+              : `${signal.recordCount ?? signal.records.length} ${
+                  (signal.recordCount ?? signal.records.length) === 1 ? "record" : "records"
                 }`}
           </span>
         </div>
         <PulseRecordList
+          page={page}
           signal={signal}
           snapshot={snapshot}
           onOpenRoute={onOpenRoute}

@@ -210,6 +210,10 @@ red reason on the left of the pagination footer and page controls on the right.
 Keep actions that require current data disabled. Retry the same failed search
 and page. Offer **Refresh first page** when the previous position is invalid.
 Preserve keyboard focus in the affected region when a recovery action disappears.
+Verify the actual rendered heading, reason, button, spacing and contrast in
+each affected host, including nested dialogs. Check recovery with the keyboard
+and with stale details open. Keep unrelated panels usable. A retry must
+repeat only the failed read and respect the current access and selection.
 
 For a failed read outside a register, center the explanation and its safe
 recovery action in the affected region using `TerasReadFailure`. Keep working
@@ -554,6 +558,35 @@ Guided-session footers carry session navigation plus the contextual
 continuation action. They do not replace in-content readiness/action panels.
 
 ## Field Rules
+
+### Text limits and counters
+
+Inspect both single-line inputs and multiline text areas, including later
+steps, edit dialogs and advisor drafts. Identify the field's real limit,
+counting unit and whitespace rule at its receiving service. Avoid arbitrary
+limits on searches or editors. A character limit needs a character count.
+Only count words when the underlying requirement is a word limit.
+
+- Keep the label stable. Below each limited field, use its helper slot for a
+  small, accessible count such as **85 / 120 characters (35 remaining)**.
+  Show it from empty to full. Associate the helper with the field and update
+  it on edits, paste, replacement, deletion and accepted suggestions.
+- For new text stop at the limit. Insert only the part of a paste that fits,
+  preserve text outside the selection and allow correction at the limit.
+  Count complete characters using the agreed unit. Verify the same boundary
+  on the server, including direct submissions and non-ASCII text.
+- Preserve original text on restore, import or uncertain submission. Show
+  how much needs removing, permit correction and block a new submission until
+  valid. Resolve any earlier submission before offering another attempt.
+  Document any workflow that must preserve an oversized draft during editing
+  and verify its warning and disabled submit action.
+- Test empty, just below, exactly at and beyond the limit in the rendered
+  field. Check typing, paste, replacement, accented text, emoji, whitespace,
+  keyboard navigation and recovery. Verify helper placement when text wraps
+  and the accessible name and description with a screen reader or browser
+  accessibility tree. Field-specific limits belong in the domain contract.
+
+### Field appearance
 
 Text fields with optional prefixes, note fields, text-list fields, and select
 fields use Teras-owned field chrome.
@@ -986,7 +1019,10 @@ heading. Choose `presentation="table"` when a dialog benefits from explicit
 layouts a stable accessible name and use a distinct label for each fact. Keep
 long references readable within the table and let the table own any overflow.
 For a fact with a status pill, place the fact text first and use the trailing
-slot to align the pill at the far end of the value cell.
+slot to align the pill at the far end of the value cell. Reserve the full
+width of the pill and its gap on every line. Wrap the value and supporting
+detail within the remaining space, including long references. Keep the pill
+vertically centered beside the text. Check both short and multiline values.
 
 Compact metadata uses the shared dark table surface by default. Choose
 `surface="soft"` when the softer, translucent surface fits the surrounding

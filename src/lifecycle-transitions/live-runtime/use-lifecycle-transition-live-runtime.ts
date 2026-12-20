@@ -43,7 +43,7 @@ export function useLifecycleTransitionLiveRuntime() {
     if (controller === active.current) {
       active.current = null;
       last.current = version && next.mode === "live" && next.status === "current" ? { version, snapshot: next } : null;
-      setSnapshot(next);
+      setSnapshot(version && next.status==="current"?{...next,journalVersion:version}:next);
     }
     return next;
   }, []);

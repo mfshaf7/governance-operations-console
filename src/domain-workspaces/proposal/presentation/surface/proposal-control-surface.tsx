@@ -225,6 +225,7 @@ export function ProposalControlSurface({
         routeSelectionDraft={controller.hub.routeSelectionDraft}
         triageDraft={controller.hub.triageDraft}
         targetApplication={controller.hub.targetApplication}
+        targetCheck={controller.hub.targetCheck}
         targetApplicationError={controller.hub.targetApplicationError}
         targetApplicationPending={controller.hub.targetApplicationPending}
         workflowReceipts={controller.hub.workflowReceipts}

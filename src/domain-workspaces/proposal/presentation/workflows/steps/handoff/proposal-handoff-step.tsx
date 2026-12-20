@@ -1,5 +1,6 @@
 "use client";
 
+import type { TargetCheck } from "../../../../live-runtime/use-proposal-target-read.ts";
 import {
   TerasActionButton,
   TerasContentFrame,
@@ -43,6 +44,7 @@ export function ProposalHandoffStep({
   repositoryGateResolution,
   routeSelectionDraft,
   targetApplication,
+  targetCheck,
   targetApplicationError,
   targetApplicationPending = false,
   triageDraft,
@@ -66,6 +68,7 @@ export function ProposalHandoffStep({
   repositoryGateResolution?: ProposalRepositoryGateResolution | null;
   routeSelectionDraft: ProposalRouteSelectionDraft;
   targetApplication?: ProposalTargetApplicationResult | null;
+  targetCheck?: TargetCheck | null;
   targetApplicationError?: string | null;
   targetApplicationPending?: boolean;
   triageDraft: ProposalTriageDraft;
@@ -80,6 +83,7 @@ export function ProposalHandoffStep({
     repositoryFulfilment,
     routeSelectionDraft,
     targetApplication,
+    targetCheck,
     targetApplicationError,
     targetApplicationPending,
     workflowReady,
@@ -99,6 +103,8 @@ export function ProposalHandoffStep({
     >
       Open repository request
     </TerasActionButton>
+  ) : targetCheck && targetCheck.state !== "checking" && !handoffRecorded && !workflowBlocked ? (
+    <TerasActionButton onClick={targetCheck.retry}>Retry</TerasActionButton>
   ) : confirmedHandoff && receivedRecord && onOpenHandoffDestination ? (
     <TerasActionButton onClick={() => onOpenHandoffDestination(confirmedHandoff)}>
       {receivedRecord.actionLabel}

@@ -1,3 +1,4 @@
+import type { TargetCheck } from "../../../../live-runtime/use-proposal-target-read.ts";
 import { repositoryCoordinatesFromUrl } from "../../../../../operation-contracts/repository-provider-reference.ts";
 import { proposalWorkflowTextValid } from "../../../../work-model/proposal-text-limits.ts";
 import type { ConfirmedProposalHandoff, ProposalTargetApplicationResult } from "../../../../live-runtime/proposal-live-types.ts";
@@ -124,6 +125,7 @@ export function proposalHandoffStepProjection({
   repositoryFulfilment = null,
   routeSelectionDraft,
   targetApplication,
+  targetCheck,
   targetApplicationError,
   targetApplicationPending = false,
   workflowReady,
@@ -134,6 +136,7 @@ export function proposalHandoffStepProjection({
   repositoryFulfilment?: ProposalRepositoryFulfilment | null;
   routeSelectionDraft: ProposalRouteSelectionDraft;
   targetApplication?: ProposalTargetApplicationResult | null;
+  targetCheck?: TargetCheck | null;
   targetApplicationError?: string | null;
   targetApplicationPending?: boolean;
   workflowReady: boolean;
@@ -158,6 +161,7 @@ export function proposalHandoffStepProjection({
     !workflowBlocked &&
     !repositoryGateBlocked &&
     proposalWorkflowTextValid(draft.notes) &&
+    !targetCheck && targetApplication?.status !== "succeeded" &&
     !targetApplicationPending &&
     !(prototypeTarget && targetTerminalFailure);
   let confirmation: ProposalWorkflowConfirmation = {
@@ -177,6 +181,12 @@ export function proposalHandoffStepProjection({
       title: "Handoff blocked", statusLabel: "Blocked", tone: "warn",
       description: repositoryHandoffBlockDescription(routeSelectionDraft, repositoryFulfilment),
     };
+  } else if (targetCheck) {
+    confirmation = targetCheck.state === "checking"
+      ? { title: "Checking handoff", description: "Looking for an existing Prototype handoff.", statusLabel: "Checking", tone: "info" }
+      : { title: "Handoff status unavailable", statusLabel: "Check needed", tone: "warn",
+          description: targetCheck.state === "denied" ? "Check your access to this handoff, then retry."
+            : "We couldn’t confirm whether this proposal was already sent. Retry to check again." };
   } else if (targetApplicationError || targetTerminalFailure) {
     confirmation = { title: "Handoff needs attention", description: "Check the existing Prototype handoff and its current result.", statusLabel: "Action needed", tone: "warn" };
   } else if (targetApplication?.status === "review-required") {
@@ -188,6 +198,8 @@ export function proposalHandoffStepProjection({
   }
   const primaryActionLabel = !prototypeTarget
     ? "Hand off to Delivery"
+    : targetCheck
+      ? targetCheck.state === "checking" ? "Checking handoff…" : "Handoff unavailable"
     : targetApplicationPending
       ? "Working…"
       : targetApplication?.status === "review-required"
@@ -205,7 +217,7 @@ export function proposalHandoffStepProjection({
     primaryActionLabel,
     repositoryGateBlocked,
     targetApplicationCanCancel:
-      prototypeTarget &&
+      prototypeTarget && !targetCheck &&
       !targetApplicationPending &&
       new Set(["accepted", "preparing", "review-required"]).has(
         targetApplication?.status ?? "",

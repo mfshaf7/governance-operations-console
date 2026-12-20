@@ -3,16 +3,19 @@
 type Position={scope:string;native:string|null;skip:number;anchor:string|null};
 export class RegisterWindowPositionError extends Error {}
 
-export async function readRegisterWindow<Row>({cursor,pageSize,scope,readPage,identity,signal,skipEmptyPages = false}: {
+export async function readRegisterWindow<Row>({cursor,pageSize,scope,readPage,identity,signal,skipEmptyPages = false, continueSearch = false}: {
  cursor:string|null;pageSize:number;scope:string;signal?:AbortSignal;
  skipEmptyPages?: boolean;
+ // The caller supplies a deadline and cancellation for a continuous search.
+ continueSearch?: boolean;
  readPage:(cursor:string|null)=>Promise<{rows:readonly Row[];nextCursor:string|null}>;identity:(row:Row)=>string;
 }){
  if(![25,50,100].includes(pageSize))throw Error('Choose 25, 50 or 100 rows per page.');
  const binding=JSON.stringify([scope,pageSize]),position=decode(cursor,binding);
  let native=position?.native??null,skip=position?.skip??0,anchor=position?.anchor??null;
  const rows:Row[]=[],seen=new Set<string>(),visited=new Set<string|null>();
- for(let reads=0;reads<6;reads++){
+ if(continueSearch && !signal)throw Error("A continuous search needs a cancellation signal.");
+ for(let reads=0;reads<6 || continueSearch;reads++){
   signal?.throwIfAborted();if(visited.has(native))throw new RegisterWindowPositionError('The source continuation did not advance. Refresh the first page.');visited.add(native);
   const page=await readPage(native);signal?.throwIfAborted();
   if(!Array.isArray(page.rows)||page.rows.length>100||page.nextCursor!==null&&(typeof page.nextCursor!=='string'||page.nextCursor===native))throw Error('The source returned an invalid page.');
