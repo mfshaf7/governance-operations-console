@@ -179,7 +179,7 @@ A no-repository decision does not project a fabricated repository-request refere
 
 ### Repository requests and whole-Console reads
 
-**Checked 20 December 2026 with Console `6e530f9` and service `dd6a710`.** The [authority map](architecture/views/03-authority-map.md)
+**Checked 20 December 2026 with Console `e41312b` and service `3c2a580`.** The [authority map](architecture/views/03-authority-map.md)
 defines the roles of each system. Tests used simulated OpenProject records
 for first use, edits, restart, access loss and recovery. On the installed build the register, summary,
 priority list, handoff lists, original and history were checked with reads.
@@ -187,10 +187,11 @@ A simulated denial in the browser cleared the selection. Retry used the
 installed service. See [walkthrough results](walkthrough-inventory.md#proposal)
 for the measurements and the limits of these checks.
 
-**Register change in local review, 20 December.** The installed version
-makes separate opening requests. The register branch below shows the
-new combined request. The shared summary used by other screens is
-unchanged. The private summary does not replace the original register.
+**Installed register, 20 December.** An unfiltered opening requests the first
+page and counts together. With up to 100 proposals, one read covers both.
+For larger lists the operator can use the first page while the service
+counts the rest. The private summary still serves the other screens.
+The register reads the original proposals.
 
 ```mermaid
 flowchart TD
@@ -240,7 +241,7 @@ invalidates open pages. A denial must clear protected results. Retry a failed
 read without submitting the action again. Each screen can request its own
 page without waiting for someone to open Focus.
 
-**Focus in the 20 December preview.** When the list refreshes, Focus keeps
+**Focus behavior checked under controlled conditions on 20 December.** When the list refreshes, Focus keeps
 the selected action’s ID and checks it against the new page. While the page
 loads, an open **Source and evidence** dialog hides the earlier details.
 If the action is still on the page, its current title and evidence appear
