@@ -87,7 +87,10 @@ async function setup(page, { fail = false, history = null, intake = false, extra
  await page.waitForFunction(()=>{const e=document.querySelector('button[title="Workspace Registry"]');return e&&Object.keys(e).some(k=>k.startsWith('__reactProps$'))},undefined,{timeout:60000});
  await page.locator('button[title="Workspace Registry"]').click();
  const workspace = page.getByRole("dialog",{name:"Workspace Registry",exact:true});
- if(!fail) await expect(workspace.locator("tbody tr")).toHaveCount(currentSnapshot.records.length);
+ if(!fail) {
+  const register = workspace.getByRole("table", {name: "Workspace registry", exact: true});
+  await expect(register.locator("tbody tr")).toHaveCount(currentSnapshot.records.length);
+ }
  function advanceSource() {
    currentSnapshot = structuredClone(snapshot); currentContinuity = structuredClone(continuity);
    const r = currentSnapshot.records.find(item => item.id === record.id), i = currentContinuity.inventory.find(item => item.record_id === record.id);

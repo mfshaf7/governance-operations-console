@@ -161,12 +161,14 @@ export const guard = {
       '"x-oos-caller-id"',
       '"x-oos-caller-secret"',
       "REPOSITORY_LIFECYCLE_POLICY_PROFILE_DIGEST",
-      "REPOSITORY_LIFECYCLE_PROVIDER_CREDENTIAL_BINDING_DIGEST",
+      "selected.lifecycle_repository_id !== intent.providerRepositoryId",
+      "binding.digest !== intent.review.binding_digest",
+      "verifyRepositoryLifecycleReview",
       "assertRepositoryLifecycleWorkflowResult",
       "repository_lifecycle_source_state_missing",
       "canonicalStringify(result.request) !== canonicalStringify(request)",
     ]);
-    assertOmits(failures, lifecycleClient, ["api.github.com", "octokit"]);
+    assertOmits(failures, lifecycleClient, ["api.github.com", "octokit", "REPOSITORY_LIFECYCLE_PROVIDER_CREDENTIAL_BINDING_DIGEST"]);
     assertIncludes(failures, lifecycleRoutes, [
       "repositoryLifecycleOosConfigured",
       "repository_lifecycle_live_mode_required",
@@ -188,7 +190,7 @@ export const guard = {
     assertOmits(failures, lifecycleHook, ["OOS_CALLER_SECRET", "fixtures/"]);
     assertIncludes(failures, lifecycleDialog, [
       "RepositoryLifecycleDialog",
-      "TerasWizardModal",
+      'TerasDialog open width="standard" height="content"',
       "repositoryLifecycleActionLabels[action]",
       "Confirm repository lifecycle action",
       "actionAvailable && confirmed",

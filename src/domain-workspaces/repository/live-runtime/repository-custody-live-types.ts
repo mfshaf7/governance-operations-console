@@ -268,3 +268,22 @@ export type RepositoryCustodyLiveApiError = Readonly<{
   retryable: boolean;
   status: "offline";
 }>;
+
+// A read-only list entry. No decision, credential reference or source content.
+export type RepositoryRegisterRow = Readonly<{
+  action: "link-existing" | "provision-new";
+  request_id: string;
+  workspace_owner_ref: string;
+  custody_kind: RepositoryCustodyKind;
+  description: string | null;
+  provider_repository_id: string;
+  owner: string;
+  name: string;
+  url: string;
+  visibility: RepositoryVisibility;
+  observed_at: string;
+  completed_at: string;
+  receipt_id: string;
+  workspace_intake: string;
+  active_inventory: string;
+}>;

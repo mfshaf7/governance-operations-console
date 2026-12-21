@@ -333,6 +333,8 @@ test("Prototype waits for the original handoff and retries only the read", async
   await expect.poll(() => reads.length).toBe(1);
   await expect(primary).toBeDisabled();
   await expect(primary).toHaveText(/Checking/);
+  await expect(handoff.locator('[data-teras-loading-signal]')).toHaveCount(1);
+  await expect(handoff.locator('[data-teras-loading-signal]')).toBeVisible();
   release();
   for (let i=0; i<failures.length; i++) {
     const retry = handoff.getByRole("button",{name:"Retry",exact:true});

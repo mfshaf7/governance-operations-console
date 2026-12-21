@@ -813,13 +813,19 @@ remain inside the existing modal and Teras patterns; no new wizard is added.
 Repository registration derives source-owner governance participation for an
 application; application test-plan prose stays optional. Source controls and
 application verification have separate status. Owner setup can begin with no
-application suite or marker. Active repositories expose **Application
-verification**, which loads the current reviewed plan and offers manual checks,
+application suite or marker. Eligible active repositories expose **Verification plan**, which loads the current reviewed plan and offers manual checks,
 existing test commands or both. Saving uses the existing exact-source review
 workflow, not direct profile mutation. Instructions never display as completed
 tests. Independent source controls are retained.
 
-The dialog title names the job: **Application verification** (or **Repository
+The editor pairs saved counts with the method choice. Mixed plans show both
+editors together. Changes that would remove a saved method warn before review.
+The review replaces the editors and lists changed checks and affected files
+first. Preserve the draft on return. If the saved plan changes, keep the draft
+available for comparison and require confirmation before replacing it. A
+manual outcome starts blank in Delivery and requires a separate observation.
+
+The dialog title names the job: **Verification plan** (or **Repository
 setup** for initial controls), with the selected repository beneath it. The
 current form or selected request precedes a bounded **Previous requests** list.
 History rows distinguish setup from verification, readable status and update

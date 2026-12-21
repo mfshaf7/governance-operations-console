@@ -7,6 +7,7 @@ import { RepositoryDetailDialog } from "../dialogs/details/repository-detail-dia
 import { RepositoryGateResolutionDialog } from "../dialogs/gate-resolution/repository-gate-resolution-dialog.tsx";
 import { RepositoryHistoryDialog } from "../dialogs/history/repository-history-dialog.tsx";
 import { RepositoryLifecycleDialog } from "../dialogs/lifecycle/repository-lifecycle-dialog.tsx";
+import { RepositoryCreationHistoryDialog } from "../dialogs/request/repository-creation-history-dialog.tsx";
 import { RepositoryRequestDialog } from "../dialogs/request/repository-request-dialog.tsx";
 import type { RepositoryControlController } from "./use-repository-control-controller.ts";
 
@@ -25,11 +26,20 @@ export function RepositoryControlDialogStack({
         onFindByProvider={controller.standaloneLink.findByProvider} onReadResult={controller.standaloneLink.readResult}
         results={controller.standaloneLink.results} onLink={controller.standaloneLink.link}
         onOpenRepository={controller.standaloneLink.openRepository} onClose={controller.standaloneLink.close} /> : null}
-      {controller.verification.open ? <RepositoryOwnerBootstrapDialog ownerRepo={controller.verification.ownerRepo} custodyRequestId={controller.verification.custodyRequestId} operation="configure-verification" onClose={controller.verification.close} /> : null}
+      {controller.verification.open ? <RepositoryOwnerBootstrapDialog key={controller.verification.custodyRequestId} ownerRepo={controller.verification.ownerRepo} custodyRequestId={controller.verification.custodyRequestId} operation="configure-verification" onClose={controller.verification.close} /> : null}
+      {controller.creationHistory.open ? <RepositoryCreationHistoryDialog
+        key={controller.creationHistory.revision}
+        live={controller.creationHistory.live}
+        selectedId={controller.creationHistory.selectedId}
+        onClose={controller.creationHistory.close}
+        onSelect={controller.creationHistory.select}
+        onRecover={controller.creationHistory.recover}
+      /> : null}
       <RepositoryRequestDialog
         onContinueOnboarding={controller.request.continueOnboarding}
         outcomeUnconfirmed={controller.request.outcomeUnconfirmed}
         onCheckCreationStatus={controller.request.checkCreationStatus}
+        canReview={controller.request.canReview}
         canSubmit={controller.request.canSubmit}
         historyPage={controller.request.historyPage}
         preview={controller.request.preview}
@@ -37,9 +47,8 @@ export function RepositoryControlDialogStack({
         proposalTitle={controller.request.proposalTitle}
         correction={controller.request.correction}
         resume={controller.request.resume}
-        retainedRequests={controller.request.retainedRequests}
-        selectedRequestId={controller.request.selectedRequestId}
-        onSelectRetained={controller.request.onSelectRetained}
+        fromHistory={controller.creationHistory.open}
+        onStartNew={controller.request.startNew}
         draft={controller.request.draft}
         connections={controller.request.connections}
         connectionsLoading={controller.request.connectionsLoading}
@@ -99,7 +108,6 @@ export function RepositoryControlDialogStack({
         refreshing={controller.history.refreshing}
         custodyResults={controller.history.custodyResults}
         custodySourceStatus={controller.history.custodySourceStatus}
-        custodySourceError={controller.history.custodySourceError}
         custodyRetryable={controller.history.custodyRetryable}
         liveMode={controller.history.liveMode}
         lifecycleSnapshot={controller.history.lifecycleSnapshot}
@@ -112,6 +120,7 @@ export function RepositoryControlDialogStack({
       />
       <RepositoryLifecycleDialog
         executionAvailable={controller.lifecycle.executionAvailable}
+        checkingAccess={controller.lifecycle.checkingAccess}
         custodyResult={controller.lifecycle.custodyResult}
         error={controller.lifecycle.error}
         key={controller.lifecycle.repository?.id ?? "repository-lifecycle"}

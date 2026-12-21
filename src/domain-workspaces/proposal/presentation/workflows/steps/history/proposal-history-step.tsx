@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import {
-  formatTimelineTimestamp, TerasActionButton, TerasActionRow, TerasLoadingIndicator, useTimelineContinuation,
+  formatTimelineTimestamp, TerasActionButton, TerasActionRow, TerasLoadingState, useTimelineContinuation,
   TerasContentFrame,
   TerasContentRegion,
   TerasContentTray,
@@ -92,8 +92,7 @@ export function ProposalHistoryStep({
           />
           <TerasPanel spacing="normal" frame="padded" treatment="state" tone="info" layout="header-body" overflow="hidden">
             <TerasPanelHeader
-              description={<span aria-live="polite">{historyPending ? <><TerasLoadingIndicator /> Loading more events…</> :
-                canScroll ? "Scroll down for more events." : "Select an entry to read its notes and evidence."}</span>}
+              description={canScroll ? "Scroll down for more events." : "Select an entry to read its notes and evidence."}
               kicker="Recorded events"
               statusLabel={<span role="status">{count}</span>}
               statusTone="info"
@@ -118,13 +117,14 @@ export function ProposalHistoryStep({
                       tone={row.tone}
                     />
                   ))}
+                  {historyPending ? <li><TerasLoadingState compact label="Loading more events…" /></li> : null}
                 </TerasTimeline>
-              ) : !historyError && !historyPending && !sourceHistory?.next_cursor ? (
+              ) : historyPending ? <TerasLoadingState label="Loading more events…" /> : !historyError && !historyPending && !sourceHistory?.next_cursor ? (
                 <TerasEmptyState>No history entries are recorded for this proposal.</TerasEmptyState>
               ) : null}
               {historyError ? <TerasContentTray role="alert" kicker="History could not be loaded" description={historyError}>
                 {sourceHistory?.next_cursor && onLoadHistory ? <TerasActionRow>
-                  <TerasActionButton busy={historyPending} emphasis="secondary" onClick={onLoadHistory}>Retry</TerasActionButton>
+                  <TerasActionButton disabled={historyPending} emphasis="secondary" onClick={onLoadHistory}>Retry</TerasActionButton>
                 </TerasActionRow> : null}
               </TerasContentTray> : fallback ? <TerasActionRow spacing="compact">
                 <TerasActionButton size="table-compact" emphasis="secondary" onClick={resume}>Continue history</TerasActionButton>

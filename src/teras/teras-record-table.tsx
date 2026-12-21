@@ -77,7 +77,7 @@ export function TerasRecordStatusStack({
   );
 }
 
-export function TerasRecordMetaText({ children, tone }: { children: ReactNode; tone?: "danger" }) {
+export function TerasRecordMetaText({ children, tone }: { children: ReactNode; tone?: "danger" | "warn" }) {
   return <p className={styles.recordCellMeta} data-tone={tone}>{children}</p>;
 }
 

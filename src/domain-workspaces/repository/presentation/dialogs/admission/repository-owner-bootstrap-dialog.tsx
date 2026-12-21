@@ -1,22 +1,23 @@
 "use client";
-import {readRegisterWindow} from '../../../../../console-integration/registers/read-register-window.ts';
-import {registerPageSizes,useRegisterPageSize} from '../../../../../console-integration/registers/use-register-page-size.ts';
-import { useEffect, useRef, useState } from "react";
-import { TerasRegisterPagination, TerasActionButton, TerasActionRow, TerasContentTray, TerasDialog, TerasDialogMetadata, TerasDraftCloseGuardDialog, TerasFieldStack, TerasList, TerasModalShell, TerasNoteField, TerasSelectField, TerasSignalItem, TerasTechnicalDetails, TerasLoadingState } from "@/teras";
+import {repositoryTextHint} from "../../shared/repository-text-hint.tsx";
+import { formatTimelineTimestamp } from "../../../../../teras/timeline-timestamp.ts";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { TerasTimeline, TerasTimelineItem, useTimelineContinuation, TerasReadFailure, TerasEmptyState, TerasActionButton, TerasActionRow, TerasContentTray, TerasDialog, TerasDialogMetadata, TerasDraftCloseGuardDialog, TerasFieldStack, TerasModalShell, TerasNoteField, TerasSelectField, TerasTechnicalDetails, TerasLoadingState } from "@/teras";
 import { SourceAuthorizationPanel } from "../../../../../environment-lifecycle/presentation/source-authorization-panel.tsx";
 import { openExternalConsoleRoute } from "../../../../../console-integration/external-route.ts";
 import { ownerBootstrapRevocationPending, type OwnerBootstrapSummary } from "../../../live-runtime/repository-bootstrap-contract.ts";
 import { RepositorySetupFileReview, type RepositorySetupFile } from "./repository-setup-file-review.tsx";
 
-import { RepositoryVerificationPlanForm, emptyManualCheck, emptyVerificationCommand,
-  type ManualCheck, type VerificationCommand, type VerificationMode } from "./repository-verification-plan-form.tsx";
+import { RepositoryVerificationPlanForm, VerificationReview } from "./repository-verification-plan-form.tsx";
+import { verificationProfile, verificationIssue, emptyManualCheck, emptyVerificationCommand,
+  type ManualCheck, type VerificationCommand, type VerificationMode } from "../../../domain/verification-plan.ts";
 
 type SavedVerificationPlan = {
   mode?: VerificationMode | "unconfigured";
   manual_checks?: { id: string; action: string; expected_result: string }[];
 };
 
-const requestType = (record: OwnerBootstrapSummary) => record.operation === "configure-verification" ? "Application verification" : "Repository setup";
+const requestType = (record: OwnerBootstrapSummary) => record.operation === "configure-verification" ? "Verification plan" : "Repository setup";
 const accessClosingGuidance = "The pull request is merged. Temporary source access is closing. Check completion to continue this request.";
 function requestState(record: OwnerBootstrapSummary) {
   if (record.state === "succeeded") return "Completed";
@@ -30,6 +31,23 @@ function requestState(record: OwnerBootstrapSummary) {
   if (record.sourceDelivery.publish) return "Pull request not confirmed";
   return ({ prepared: "Ready to begin", "existing-controls-inspected": "Controls checked", "source-work": "In progress", "source-created": "Changes prepared" })[record.state] ?? "Status unavailable";
 }
+type HistoryPage = {
+  records: OwnerBootstrapSummary[];
+  pendingRequest: OwnerBootstrapSummary | null;
+  nextCursor?: string | null;
+  historyPagingAvailable?: boolean;
+};
+
+function requestSummary(record: OwnerBootstrapSummary) {
+  if (record.state === "cancelled") return "The request was withdrawn.";
+  if (record.completion?.method === "protected-merge") return "The merged files were verified.";
+  if (record.completion?.method === "existing-checkout") return "The existing checkout was verified.";
+  if (record.state === "succeeded") return "No further action is required for this request.";
+  if (record.cancellation) return "Check whether withdrawal has finished.";
+  if (record.temporaryAccessClosing) return "Temporary access is closing.";
+  return record.operation === "configure-verification" ? "Change the application’s verification plan." : "Prepare the repository for development.";
+}
+
 const base = "/api/repository-owner-bootstrap";
 // Keep the exact unconfirmed save reference during this Console session.
 // The owner remains authoritative for its outcome and reviewed source.
@@ -39,6 +57,9 @@ class RepositorySetupError extends Error {
     readonly status?: number, readonly code?: string) { super(message); }
 }
 class RepositoryHistoryReadError extends Error {}
+function accessDenied(error: unknown) {
+  return error instanceof RepositorySetupError && (error.status === 401 || error.status === 403);
+}
 async function api(path: string, input?: unknown,signal?:AbortSignal): Promise<unknown> {
   const write = input !== undefined;
   const submitsRequest = write && path !== `${base}/preparations`;
@@ -81,13 +102,15 @@ const actionFeedback: Record<string, [string, string]> = {
 };
 export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, operation = "bootstrap", returnLabel = "Back to Repository", onClose }: { ownerRepo: string; custodyRequestId: string; operation?: "bootstrap" | "configure-verification"; returnLabel?: string; onClose: () => void }) {
   const saveScope = JSON.stringify([ownerRepo, custodyRequestId, operation]);
-  type HistoryPosition={cursor:string|null;offset:number};
-  const {pageSize}=useRegisterPageSize("Repository setup requests");
-  const lastPageSize=useRef(pageSize);
-  const [history,setHistory]=useState<{position:HistoryPosition;previous:HistoryPosition[];nextCursor:string|null;pagingAvailable:boolean}>({position:{cursor:null,offset:0},previous:[],nextCursor:null,pagingAvailable:false});
-  const [historyError,setHistoryError]=useState<string|null>(null);
-  const attemptedHistory = useRef<{target: HistoryPosition; previous: HistoryPosition[]}>({target:{cursor:null,offset:0},previous:[]});
-  const [records, setRecords] = useState<OwnerBootstrapSummary[] | null>(null), [current, setCurrent] = useState<OwnerBootstrapSummary | null>(null);
+  const [history, setHistory] = useState<HistoryPage | null>(null);
+  const records = history?.records ?? null;
+  const [current, setCurrent] = useState<OwnerBootstrapSummary | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [moreError, setMoreError] = useState<{message: string; restart: boolean} | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const continuation = useRef<AbortController | null>(null);
+  const cursors = useRef(new Set<string>());
+  const returnPosition = useRef<{id: string; top: number} | null>(null);
   const [retryable, setRetryable] = useState(false);
   const [pendingAction, setPendingAction] = useState("load"), [notice, setNotice] = useState<string | null>(null), [needsRefresh, setNeedsRefresh] = useState(() => unconfirmedSaves.has(saveScope));
   const [pendingRequest, setPendingRequest] = useState<OwnerBootstrapSummary | null>(null);
@@ -100,6 +123,8 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
   const [detailError, setDetailError] = useState<{ request: OwnerBootstrapSummary; message: string } | null>(null);
   const active = operation === "configure-verification";
   const [existingProfile, setExistingProfile] = useState<Record<string, unknown> | null>(null);
+  const [profileDigest, setProfileDigest] = useState("");
+  const [stalePlan, setStalePlan] = useState(false);
   const [eligibilityChecking, setEligibilityChecking] = useState(false);
   const [eligibilityError, setEligibilityError] = useState<{ message: string; retryable: boolean } | null>(null);
   const [verificationMode, setVerificationMode] = useState<VerificationMode>("manual");
@@ -124,31 +149,88 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
   async function run(action: string, operation: () => Promise<unknown>) {
     if (lock.current) return; lock.current = true; setPending(true); setPendingAction(action); setNotice(null); setError(null); setRetryable(false);
     try { await operation(); if (mounted.current) { setNeedsRefresh(false); setNotice(["load", "eligibility", "close"].includes(action) ? null : actionFeedback[action]?.[1] ?? null); } }
-    catch (error) { if (mounted.current && !(error instanceof RepositoryHistoryReadError)) { setError(error instanceof Error ? error.message : "Repository setup is unavailable."); setRetryable(error instanceof RepositorySetupError && error.retryable); if (error instanceof RepositorySetupError && error.outcomeUnknown) setNeedsRefresh(true); } }
+    catch (error) { if (mounted.current && !(error instanceof RepositoryHistoryReadError)) {
+      if (active && error instanceof RepositorySetupError && ["repository_owner_bootstrap_plan_stale","repository_owner_bootstrap_preparation_stale"].includes(error.code ?? "")) {
+        invalidate(); setStalePlan(true);
+      }
+      setError(error instanceof Error ? error.message : "Repository setup is unavailable."); setRetryable(error instanceof RepositorySetupError && error.retryable); if (error instanceof RepositorySetupError && error.outcomeUnknown) setNeedsRefresh(true); } }
     finally { lock.current = false; if (mounted.current) setPending(false); }
   }
-  async function refresh(target:HistoryPosition={cursor:null,offset:0},previous:HistoryPosition[] = []) {
-    attemptedHistory.current = { target, previous };
-    setHistoryError(null);
-    let page:{records:OwnerBootstrapSummary[];pendingRequest:OwnerBootstrapSummary|null;nextCursor?:string|null;historyPagingAvailable?:boolean};
-    try {
-      let metadata:typeof page|null=null;const signal=AbortSignal.timeout(15000);
-      const window=await readRegisterWindow({cursor:target.cursor,pageSize,scope:ownerRepo,signal,identity:(row:OwnerBootstrapSummary)=>row.requestId,readPage:async cursor=>{
-        const next=await api(`${base}/requests?${new URLSearchParams({owner_repo:ownerRepo,...(cursor?{cursor}:{})})}`,undefined,signal) as typeof page;
-        metadata=next;return {rows:next.records,nextCursor:next.nextCursor??null};
-      }});
-      page={...metadata!,records:window.rows,nextCursor:window.nextCursor};
+  function cancelContinuation() {
+    continuation.current?.abort();
+    continuation.current = null;
+    setLoadingMore(false);
+  }
+  function forgetHistory(message: string) {
+    setHistory(null);
+    setPendingRequest(null);
+    setHistoryError(message);
+    setMoreError(null);
+    setDetailError(null);
+    returnPosition.current = null;
+  }
+  async function readPage(cursor?: string, signal?: AbortSignal) {
+    const query = new URLSearchParams({ owner_repo: ownerRepo });
+    if (cursor) query.set("cursor", cursor);
+    const page = await api(`${base}/requests?${query}`, undefined, signal) as HistoryPage;
+    if (!Array.isArray(page?.records) || page.records.length > 100 || page.records.some(record => record.ownerRepo !== ownerRepo) ||
+      page.pendingRequest && page.pendingRequest.ownerRepo !== ownerRepo ||
+      new Set(page.records.map(record => record.requestId)).size !== page.records.length ||
+      page.nextCursor && (!page.historyPagingAvailable || cursors.current.has(page.nextCursor)) ||
+      cursor && !page.historyPagingAvailable) {
+      throw new RepositoryHistoryReadError("Request history changed. Reload it from the beginning.");
     }
-    catch (error) {
+    return page;
+  }
+  async function refresh() {
+    cancelContinuation();
+    cursors.current.clear();
+    setHistoryError(null);
+    setMoreError(null);
+    setDetailError(null);
+    returnPosition.current = null;
+    try {
+      const page = await readPage();
+      if (!mounted.current) return;
+      if (page.nextCursor) cursors.current.add(page.nextCursor);
+      setHistory(page);
+      setPendingRequest(page.pendingRequest);
+      return page;
+    } catch (error) {
       const message = error instanceof Error ? error.message : "Request history unavailable.";
-      if (mounted.current) setHistoryError(message);
+      if (mounted.current) forgetHistory(message);
       throw new RepositoryHistoryReadError(message);
     }
-    if (!mounted.current) return;
-    setRecords(page.records);
-    setHistory({position:target,previous,nextCursor:page.nextCursor ?? null,pagingAvailable:page.historyPagingAvailable===true});
-    setPendingRequest(page.pendingRequest);
-    return page;
+  }
+  async function loadEarlier() {
+    if (!history?.nextCursor || continuation.current || inspectingRequest || lock.current) return;
+    const controller = new AbortController();
+    continuation.current = controller;
+    setLoadingMore(true);
+    setMoreError(null);
+    try {
+      const page = await readPage(history.nextCursor, controller.signal);
+      if (controller.signal.aborted) return;
+      const ids = new Set(history.records.map(record => record.requestId));
+      if (page.records.some(record => ids.has(record.requestId))) {
+        throw new RepositoryHistoryReadError("Request history changed. Reload it from the beginning.");
+      }
+      if (page.nextCursor) cursors.current.add(page.nextCursor);
+      // An older page cannot replace the original pending request on the form.
+      setHistory({...history, records: [...history.records, ...page.records], nextCursor: page.nextCursor});
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (accessDenied(error)) forgetHistory("Check your access to this repository and try again.");
+      else {
+        const restart = error instanceof RepositoryHistoryReadError || error instanceof RepositorySetupError && !error.retryable;
+        setMoreError({restart, message: restart ? "Request history changed. Reload it from the beginning." : "Earlier requests could not be loaded."});
+      }
+    } finally {
+      if (continuation.current === controller) {
+        continuation.current = null;
+        setLoadingMore(false);
+      }
+    }
   }
   async function reload() {
     const page = await refresh();
@@ -162,16 +244,21 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
     return result;
   }
   async function inspectRequest(expected: OwnerBootstrapSummary) {
+    if (inspectingRequest || lock.current) return;
+    cancelContinuation();
+    returnPosition.current = { id: expected.requestId, top: timeline.ref.current?.scrollTop ?? 0 };
     setInspectingRequest(expected);
     setDetailError(null);
     try { setHistoryDetail(await readRequest(expected)); }
-    catch (error) { setDetailError({ request: expected, message: error instanceof Error ? error.message : "Could not read this request." }); }
+    catch (error) {
+      if (accessDenied(error)) forgetHistory("Check your access to this repository and try again.");
+      else setDetailError({ request: expected, message: error instanceof Error ? error.message : "Could not read this request." });
+    }
     finally { setInspectingRequest(null); }
   }
   function openPendingRequest(expected: OwnerBootstrapSummary) {
     const open = () => {
-      setHistoryOpen(false);
-      setHistoryDetail(null);
+      closeHistory();
       setDraft(null);
       setSourceIntent(null);
       setReason("");
@@ -181,11 +268,14 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
     if (edited && !current) setDiscardAction(() => open);
     else open();
   }
-  useEffect(() => { mounted.current = true; if (!unconfirmedSaves.has(saveScope)) void run("load", reload); return () => { mounted.current = false; }; }, [saveScope]);
-  useEffect(()=>{if(!pending&&!needsRefresh&&lastPageSize.current!==pageSize){lastPageSize.current=pageSize;void run("load",()=>refresh());}},[pageSize,pending,needsRefresh]);
-  function invalidate() { setPrepared(null); setWorkflowApproved(false); setOriginalAbsent(false); acceptedCreate.current = null; }
-  function inspection() {
-    return { ownerRepo, custodyRequestId, nonce: `review:${crypto.randomUUID()}`, operation,
+  useEffect(() => {
+    mounted.current = true;
+    if (!unconfirmedSaves.has(saveScope)) void run("load", reload);
+    return () => { mounted.current = false; continuation.current?.abort(); };
+  }, [saveScope]);
+  function invalidate() { setPrepared(null); setNotice(null); setWorkflowApproved(false); setOriginalAbsent(false); acceptedCreate.current = null; }
+  function inspection(nonce = "review:" + crypto.randomUUID()) {
+    return { ownerRepo, custodyRequestId, nonce, operation,
       applicationMarkers: [], withCi: active ? false : ci === "yes", evidenceProfile: null };
   }
   async function inspectCurrent() {
@@ -193,8 +283,8 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
     setEligibilityError(null);
     try {
       const result = await api(`${base}/preparations`, inspection()) as Record<string, unknown>;
-      const controls = result.existing_owner_controls as { evidence_profile?: Record<string, unknown> } | undefined;
-      if (!controls?.evidence_profile) throw new Error("Couldn’t load the current verification plan.");
+      const controls = result.existing_owner_controls as { evidence_profile?: Record<string, unknown>; evidence_profile_digest?: string } | undefined;
+      if (!controls?.evidence_profile || !controls.evidence_profile_digest || !/^sha256:[a-f0-9]{64}$/.test(controls.evidence_profile_digest)) throw new Error("Couldn’t load the current verification plan.");
       if (mounted.current) {
         const profile = controls.evidence_profile;
         const plan = profile.application_verification as SavedVerificationPlan | undefined;
@@ -207,11 +297,13 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
         const checks = tests.length ? tests.map(command => ({
           id: String(command.id), original: command, timeout: String(command.timeout_seconds),
           name: String(command.name), executable: String(command.executable),
-          args: (command.args as string[]).join("\n"), fidelity: String(command.fidelity),
+          args: command.args as string[], fidelity: String(command.fidelity),
         })) : [emptyVerificationCommand(
           commands.some(command => command.id === "application-1") ? `application-${crypto.randomUUID()}` : "application-1",
         )];
         savedDraft.current = JSON.stringify({ mode, manual, checks });
+        setProfileDigest(controls.evidence_profile_digest);
+        setStalePlan(false);
         setExistingProfile(profile);
         setVerificationMode(mode);
         setManual(manual);
@@ -227,18 +319,12 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
       if (mounted.current) setEligibilityChecking(false);
     }
   }
-  function selection() {
-    const intent = inspection();
+  const proposedProfile = active && existingProfile ? verificationProfile(existingProfile,verificationMode,manual,checks) : null;
+  function selection(nonce?: string) {
+    const intent = inspection(nonce);
     if (!active) return intent;
-    if (!existingProfile) throw new Error("Load the current verification plan first.");
-    const inherited = (existingProfile.commands as Record<string, unknown>[]).filter(command => command.kind !== "tests" || command.scope === "source-controls")
-      .map(command => ({ ...command, ...(!existingProfile.application_verification && command.kind === "validations" ? { scope: "source-controls" } : {}) }));
-    // Keep the owner's independent source controls exactly. Application steps
-    // are explicitly selected here; saving the plan does not record a pass.
-    return { ...intent, evidenceProfile: { ...existingProfile,
-      application_verification: { mode: verificationMode, manual_checks: verificationMode === "automated" ? [] : manual.map(check => ({ id: check.id, action: check.action.trim(), expected_result: check.expected.trim() })) },
-      commands: [...inherited, ...(verificationMode === "manual" ? [] : checks.map(check => ({ ...check.original, id: check.id, kind: "tests", name: check.name,
-        executable: check.executable, args: check.args.split("\n").filter(Boolean), fidelity: check.fidelity || "pure-unit", conformance_binding: check.original?.conformance_binding ?? "none", timeout_seconds: Number(check.timeout), scope: "application" })))] } };
+    if (!proposedProfile || !profileDigest || stalePlan) throw new Error("Load the current verification plan first.");
+    return { ...intent, expectedProfileDigest: profileDigest, evidenceProfile: proposedProfile };
   }
   async function prepare() { const intent = selection(), result = await api(`${base}/preparations`, intent) as Record<string, unknown>; if (mounted.current) setPrepared({ intent, result }); }
   async function create() {
@@ -259,7 +345,7 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
     }
     unconfirmedSaves.delete(saveScope);
     if (mounted.current) { setCurrent(result); setDraft(null); }
-    await refresh(history.position, history.previous);
+    await refresh();
   }
   async function checkOriginal() {
     const pendingSaveId = unconfirmedSaves.get(saveScope);
@@ -281,7 +367,7 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
     setCurrent(result);
     setPendingRequest(["succeeded", "cancelled"].includes(result.state) ? null : result);
     setNeedsRefresh(false);
-    await refresh(history.position, history.previous);
+    await refresh();
   }
   async function command(action: string) {
     if (!current) return;
@@ -294,13 +380,15 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
     const result = await api(`${base}/requests/${encodeURIComponent(current.requestId)}`, intent) as OwnerBootstrapSummary;
     acceptedCommands.current.delete(commandKey);
     if (mounted.current) { setCurrent(result); setDraft(null); }
-    await refresh(history.position, history.previous);
+    await refresh();
   }
   const terminal = current && ["succeeded", "cancelled"].includes(current.state);
   const plan = prepared?.result.plan as Record<string, unknown> | null | undefined;
   const reviewedControls = prepared?.result.existing_owner_controls as { ci_present?: boolean | null } | undefined;
   const reviewFailed = pendingAction === "prepare" && !needsRefresh;
-  const canPrepare = !active || (existingProfile && (verificationMode === "automated" || manual.length > 0 && manual.every(check => check.action.trim() && check.expected.trim())) && (verificationMode === "manual" || checks.length > 0 && checks.every(check => check.name.trim() && check.executable && check.args.trim())));
+  const issue = proposedProfile && !stalePlan
+    ? verificationIssue(proposedProfile, selection("review:" + "0".repeat(36))) : null;
+  const canPrepare = !active || Boolean(proposedProfile && !stalePlan && !issue);
   const actionFor: Record<string, [string, string]> = {
     "owner-bootstrap-existing-checkout-required": ["existing-checkout", "Verify repository checkout"],
     "owner-bootstrap-existing-checkout-recovery-required": ["existing-checkout", "Continue original checkout"],
@@ -330,18 +418,34 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
   const draftFiles = (draft?.change_set as { operations?: RepositorySetupFile[] } | undefined)?.operations ?? [];
   const planFiles = (plan?.files as RepositorySetupFile[] | undefined) ?? [];
   const blocked = pending || needsRefresh;
+  const showTimeline = historyOpen && !historyDetail && !historyError && !pending;
+  const {timeline, fallback, resume, canScroll} = useTimelineContinuation({
+    count: records?.length ?? 0, cursor: showTimeline && !inspectingRequest ? history?.nextCursor : null,
+    emptyPage: !records?.length, load: !moreError && !loadingMore && !detailError ? loadEarlier : undefined,
+  });
+  useLayoutEffect(() => {
+    const saved = returnPosition.current;
+    const list = timeline.ref.current;
+    if (!showTimeline || !list || !saved || inspectingRequest) return;
+    const row = Array.from(list.children).find(item => item.getAttribute("data-request-id") === saved.id);
+    list.scrollTop = saved.top;
+    row?.querySelector("button")?.focus({preventScroll: true});
+    returnPosition.current = null;
+  }, [showTimeline, inspectingRequest, timeline.ref]);
   const mayWithdraw = Boolean(current && !terminal && !current.cancellation && !current.existingCheckout &&
     (!current.sessionId || current.draft?.state === "draft-ready"));
   function retryHistory() {
-    const {target, previous} = attemptedHistory.current;
-    void run("load", records === null ? reload : () => refresh(target, previous));
+    void run("load", records === null ? reload : refresh);
   }
   function closeHistory() {
+    cancelContinuation();
     setHistoryOpen(false);
     setHistoryDetail(null);
     setDetailError(null);
+    returnPosition.current = null;
   }
-  const currentTitle = current ? requestType(current) : active ? "Application verification" : "Repository setup";
+  const verification = current ? current.operation === "configure-verification" : active;
+  const currentTitle = verification ? "Verification plan" : "Repository setup";
   const waiting = pendingAction === "publish" && current?.sourceDelivery.publish
     ? "Checking the original pull request…"
     : active && pendingAction === "create"
@@ -349,14 +453,15 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
       : active && pendingAction === "session"
         ? "Starting the verification change…"
         : actionFeedback[pendingAction]?.[0] ?? "Loading request…";
+  const reviewingPlan = Boolean(active && prepared && !current && !pendingRequest);
   const requestActions = current && !terminal && !current.cancellation && (pullRequest || current.draft || acceptsDraft || next) ? <>
     {pullRequest ? <TerasActionButton emphasis="secondary" onClick={() => openExternalConsoleRoute(pullRequest.url)}>Open pull request</TerasActionButton> : null}
-    {current.draft ? <TerasActionButton disabled={blocked} emphasis="secondary" busy={pending && pendingAction === "draft"} onClick={() => void run("draft", async () => setDraft(await api(`${base}/requests/${encodeURIComponent(current.requestId)}/draft`) as Record<string, unknown>))}>Review proposed files</TerasActionButton> : null}
-    {acceptsDraft ? <TerasActionButton disabled={blocked || !sourceIntent || draft?.digest !== current.draft?.digest} busy={pending && pendingAction === "accept"} onClick={() => void run("accept", () => command("accept"))}>Accept reviewed files</TerasActionButton> : null}
-    {next ? <TerasActionButton disabled={blocked || (["session", "publish", "recover"].includes(next[0]) && !sourceIntent)} busy={pending && pendingAction === next[0]} onClick={() => void run(next[0], () => command(next[0]))}>{next[1]}</TerasActionButton> : null}
+    {current.draft ? <TerasActionButton disabled={blocked} emphasis="secondary" aria-busy={pending && pendingAction === "draft" || undefined} onClick={() => void run("draft", async () => setDraft(await api(`${base}/requests/${encodeURIComponent(current.requestId)}/draft`) as Record<string, unknown>))}>Review proposed files</TerasActionButton> : null}
+    {acceptsDraft ? <TerasActionButton disabled={blocked || !sourceIntent || draft?.digest !== current.draft?.digest} aria-busy={pending && pendingAction === "accept" || undefined} onClick={() => void run("accept", () => command("accept"))}>Accept reviewed files</TerasActionButton> : null}
+    {next ? <TerasActionButton disabled={blocked || (["session", "publish", "recover"].includes(next[0]) && !sourceIntent)} aria-busy={pending && pendingAction === next[0] || undefined} onClick={() => void run(next[0], () => command(next[0]))}>{next[1]}</TerasActionButton> : null}
   </> : null;
-  return <><TerasModalShell busy={pending} busyLabel={waiting} width="standard" height="content" bodyLayout="scroll" kicker="Repository" title={currentTitle} surfaceId="repository-owner-bootstrap"
-    description={<><strong>{ownerRepo}</strong><br />{currentTitle === "Application verification" ? "Configure how application behavior will be verified. Review and merge the plan changes. Saving a plan does not run its checks." : "Prepare source-review controls so development can begin. You do not need application tests or a test plan yet."}</>}
+  return <><TerasModalShell busy={pending && !historyOpen && !eligibilityChecking} busyLabel={waiting} width={active && !current && !reviewingPlan && verificationMode === "mixed" ? "large" : "standard"} height="content" bodyLayout="scroll" kicker="Repository" title={currentTitle} surfaceId="repository-owner-bootstrap"
+    description={<><strong>{ownerRepo}</strong><br />{verification ? "Choose the checks for this project. Changes take effect after review and merge. Saving the plan does not run the checks." : "Prepare source-review controls so development can begin. You do not need application tests or a test plan yet."}</>}
     onClose={requestClose} footer={<TerasActionRow layout={requestActions ? "split" : "end"} end={requestActions} fill>
       <TerasActionButton emphasis="secondary" disabled={blocked} onClick={() => setHistoryOpen(true)}>Previous requests</TerasActionButton>
       <TerasActionButton emphasis="secondary" disabled={pending} onClick={requestClose}>{returnLabel}</TerasActionButton>
@@ -365,9 +470,11 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
       {error || needsRefresh && !pending ? <TerasContentTray role="alert" actionsLayout="inline"
         kicker={needsRefresh ? "Outcome not confirmed" : reviewFailed ? "Source review unavailable" : "Unable to complete this action"}
         description={error ?? "Check the original request before continuing."}
-        actions={retryable || needsRefresh ? <TerasActionButton busy={pending} disabled={pending} emphasis="secondary"
+        actions={stalePlan ? <TerasActionButton disabled={pending} emphasis="secondary" onClick={() => {
+            setDiscardAction(() => () => void run("eligibility", async () => {setExistingProfile(null); await inspectCurrent();}));
+          }}>Reload saved plan</TerasActionButton> : retryable || needsRefresh ? <TerasActionButton disabled={pending} emphasis="secondary"
           onClick={() => needsRefresh ? void run("check-original", checkOriginal) : reviewFailed ? void run("prepare", prepare) : void run("load", reload)}>
-          {needsRefresh ? "Check original request" : reviewFailed ? "Retry setup review" : "Retry loading"}
+          {needsRefresh ? "Check original request" : reviewFailed ? active ? "Retry plan review" : "Retry setup review" : "Retry loading"}
         </TerasActionButton> : undefined} /> : null}
       {originalAbsent && !pending ? <TerasContentTray role="status" kicker="Original request checked" description={prepared ? "The original request wasn’t saved. You can submit the same reviewed request again." : "The original request wasn’t saved. Review the verification plan before submitting it again."} />
         : notice && !pending ? <TerasContentTray role="status" kicker="Result" description={notice} /> : null}
@@ -376,7 +483,7 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
         <TerasDialogMetadata ariaLabel="Selected request status" items={[
           { label: "Status", value: requestState(current) },
           ...(next ? [{ label: "Next action", value: next[1] }] : []),
-          { label: "Last updated", value: new Date(current.revision).toLocaleString() },
+          { label: "Last updated", value: formatTimelineTimestamp(current.revision) },
         ]} />
         <CompletionEvidence request={current} />
         <TerasTechnicalDetails items={[{ label: "Request ID", value: current.requestId }, { label: "Service state", value: current.state }, { label: "Next service action", value: current.nextAction },
@@ -394,12 +501,12 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
       {!current && records !== null && !pendingRequest ? <TerasFieldStack spacing="normal">
         {active && !existingProfile ? <>
           {eligibilityChecking ? <TerasLoadingState label="Checking verification eligibility…" detail="Reading the current registration and reviewed source controls." />
-            : eligibilityError ? <TerasContentTray role="alert" kicker="Application verification unavailable" actionsLayout="inline"
+            : eligibilityError ? <TerasContentTray role="alert" kicker="Verification plan unavailable" actionsLayout="inline"
               description={eligibilityError.message}
               actions={eligibilityError.retryable ? <TerasActionButton disabled={pending} emphasis="secondary"
                 onClick={() => void run("eligibility", inspectCurrent)}>Retry eligibility check</TerasActionButton> : undefined} /> : null}
-        </> : active && existingProfile ? <RepositoryVerificationPlanForm
-          disabled={blocked} mode={verificationMode} manual={manual} commands={checks} saved={{
+        </> : active && existingProfile ? reviewingPlan && !needsRefresh ? null : <RepositoryVerificationPlanForm
+          disabled={blocked || stalePlan} mode={verificationMode} manual={manual} commands={checks} saved={{
             mode: (existingProfile.application_verification as SavedVerificationPlan | undefined)?.mode,
             manualCount: (existingProfile.application_verification as SavedVerificationPlan | undefined)?.manual_checks?.length ?? 0,
             commandCount: (existingProfile.commands as Record<string, unknown>[]).filter(command => command.kind === "tests" && command.scope !== "source-controls").length,
@@ -407,24 +514,29 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
           onModeChange={value => { invalidate(); setVerificationMode(value); }}
           onManualChange={value => { invalidate(); setManual(value); }}
           onCommandsChange={value => { invalidate(); setChecks(value); }}
-        /> : <TerasContentTray kicker="Start development" description="The system prepares genuine source validation and review controls. Application verification starts as unconfigured and can be added later from this repository. Active registration still needs a PR validation workflow; keep an existing workflow or create source-validation CI below. No application acceptance is granted.">
+        /> : <TerasContentTray kicker="Start development" description="The system prepares genuine source validation and review controls. You can add a verification plan later from this repository. Active registration still needs a PR validation workflow; keep an existing workflow or create source-validation CI below. No application acceptance is granted.">
           <TerasSelectField disabled={blocked} label="Create a source-validation CI workflow?" value={ci} onValueChange={value => { invalidate(); setCi(value); }} options={[{ value: "no", label: "No new workflow" }, { value: "yes", label: "Create the reviewed source-validation workflow" }]} />
         </TerasContentTray>}
-        {!active || existingProfile ? <TerasActionButton disabled={blocked || Boolean(historyError) || !canPrepare} busy={pending && pendingAction === "prepare"} onClick={() => void run("prepare", prepare)}>{active ? "Review verification change" : "Review source controls"}</TerasActionButton> : null}
+        {active && issue && verificationEdited && !reviewingPlan ? <TerasContentTray role="status" kicker="Before review" description={issue} /> : null}
+        {!active || existingProfile && !reviewingPlan ? <TerasActionButton disabled={blocked || Boolean(historyError) || !canPrepare} aria-busy={pending && pendingAction === "prepare" || undefined} onClick={() => void run("prepare", prepare)}>{active ? "Review verification change" : "Review source controls"}</TerasActionButton> : null}
         {prepared ? <>
-          <TerasContentTray kicker="Source review" title={plan?.source_change_required ? "Review proposed source controls" : active ? "No verification change" : "Use existing source controls"}
+          {active && existingProfile ? <VerificationReview before={existingProfile}
+            after={prepared.intent.evidenceProfile as Record<string,unknown>} changed={plan?.source_change_required === true} />
+          : <TerasContentTray kicker="Source review" title={plan?.source_change_required ? "Review proposed source controls" : "Use existing source controls"}
             description={plan?.source_change_required ? "Review the exact files before confirming. If a new GitHub workflow is included, approve it with its file."
-              : active ? "The current verification plan already matches these settings."
               : reviewedControls?.ci_present === true ? "A validation workflow is already present. Confirm to verify the checkout with the existing controls."
               : "Confirm to verify the checkout with the existing controls. This path creates no source change or pull request."}>
             <TerasTechnicalDetails items={[{ label: "Preparation digest", value: String(prepared.result.preparation_digest) }]} />
-          </TerasContentTray>
-          <RepositorySetupFileReview files={planFiles} workflowApproval={plan?.requires_workflow_permission === true ? (
+          </TerasContentTray>}
+          <RepositorySetupFileReview verification={active} files={planFiles} workflowApproval={plan?.requires_workflow_permission === true ? (
             <TerasSelectField disabled={blocked} label="Allow the reviewed CI workflow" value={workflowApproved ? "approved" : ""}
               onValueChange={value => { setOriginalAbsent(false); acceptedCreate.current = null; setWorkflowApproved(value === "approved"); }}
               options={[{ value: "", label: "Not approved" }, { value: "approved", label: "Approve this workflow" }]} />
           ) : undefined} />
-          {!active || plan?.source_change_required === true ? <TerasActionButton disabled={blocked || Boolean(historyError) || Boolean(plan?.requires_workflow_permission && !workflowApproved)} busy={pending && pendingAction === "create"} onClick={() => void run("create", create)}>{originalAbsent ? "Retry same request" : active ? "Confirm verification change" : "Confirm setup request"}</TerasActionButton> : null}
+          <TerasActionRow>
+          {active && !needsRefresh ? <TerasActionButton emphasis="secondary" disabled={blocked} onClick={invalidate}>Back to editing</TerasActionButton> : null}
+          {!active || plan?.source_change_required === true ? <TerasActionButton disabled={blocked || Boolean(historyError) || Boolean(plan?.requires_workflow_permission && !workflowApproved)} aria-busy={pending && pendingAction === "create" || undefined} onClick={() => void run("create", create)}>{originalAbsent ? "Retry same request" : active ? "Confirm verification change" : "Confirm setup request"}</TerasActionButton> : null}
+          </TerasActionRow>
         </> : null}
       </TerasFieldStack> : null}
       {current && !terminal ? <>
@@ -446,14 +558,21 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
         actions={<TerasActionButton emphasis="secondary" disabled={blocked} onClick={retryHistory}>Retry history</TerasActionButton>} /> : null}
     </TerasFieldStack>
   </TerasModalShell>
-  <TerasDialog open={historyOpen} busy={pending || Boolean(inspectingRequest)}
-    busyLabel={inspectingRequest ? "Reading the selected request…" : "Loading previous requests…"}
+  <TerasDialog open={historyOpen} busy={Boolean(inspectingRequest)} busyLabel="Reading the selected request…"
     closeDisabled={pending || Boolean(inspectingRequest)} closeLabel="Close previous requests" onClose={closeHistory}
-    contentOverflow="auto" height="content" width="standard" kicker="Repository history"
+    contentOverflow={historyDetail ? "auto" : "hidden"} height="content" width="standard" kicker="Repository history"
     title={historyDetail ? requestType(historyDetail) : "Previous requests"}
-    description={historyDetail ? ownerRepo : "Review earlier setup and verification requests for this repository."}
+    description={historyDetail || !history || pending ? ownerRepo : <span aria-live="polite">
+      <strong>{ownerRepo}</strong> · {detailError ? detailError.message : moreError ? moreError.message
+        : !history.historyPagingAvailable ? "Only recent requests are available."
+        : canScroll ? "Scroll to the end for earlier requests." : "Setup and verification requests."}
+    </span>}
     actions={<TerasActionRow>
-      {historyDetail ? <TerasActionButton emphasis="secondary" onClick={() => setHistoryDetail(null)}>Back to requests</TerasActionButton> : null}
+      {historyDetail ? <TerasActionButton autoFocus emphasis="secondary" onClick={() => setHistoryDetail(null)}>Back to requests</TerasActionButton>
+        : detailError ? <TerasActionButton emphasis="secondary" onClick={() => void inspectRequest(detailError.request)}>Retry selected request</TerasActionButton>
+        : moreError ? <TerasActionButton emphasis="secondary" onClick={moreError.restart ? retryHistory : loadEarlier}>
+            {moreError.restart ? "Reload history" : "Retry earlier requests"}</TerasActionButton>
+        : fallback ? <TerasActionButton emphasis="secondary" onClick={resume}>Continue history</TerasActionButton> : null}
       <TerasActionButton emphasis="secondary" disabled={pending || Boolean(inspectingRequest)} onClick={closeHistory}>Back to draft</TerasActionButton>
       {historyDetail && historyDetail.requestId === pendingRequest?.requestId && !["succeeded", "cancelled"].includes(historyDetail.state)
         ? <TerasActionButton disabled={blocked} onClick={() => openPendingRequest(historyDetail)}>Resume request</TerasActionButton> : null}
@@ -461,33 +580,25 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
     {historyDetail ? <TerasFieldStack spacing="normal">
       <TerasDialogMetadata ariaLabel="Request details" items={[
         { label: "Status", value: requestState(historyDetail) },
-        { label: "Last updated", value: new Date(historyDetail.revision).toLocaleString() },
+        { label: "Last updated", value: formatTimelineTimestamp(historyDetail.revision) },
+        ...(!historyDetail.completion ? [{ label: "Request ID", value: historyDetail.requestId }] : []),
       ]} />
       {guidance[historyDetail.nextAction] ? <TerasContentTray kicker="Next action" description={historyDetail.temporaryAccessClosing ? accessClosingGuidance : guidance[historyDetail.nextAction]} /> : null}
+      {historyDetail.completion ? <TerasTechnicalDetails items={[{ label: "Request ID", value: historyDetail.requestId }, ...completionDetails(historyDetail)]} /> : null}
       <CompletionEvidence request={historyDetail} />
-      <TerasTechnicalDetails items={[{ label: "Request ID", value: historyDetail.requestId }, ...completionDetails(historyDetail)]} />
-    </TerasFieldStack> : <TerasFieldStack spacing="normal">
-      {historyError ? <TerasContentTray actionsLayout="inline" role="alert" kicker="Request history unavailable" description={historyError}
-        actions={<TerasActionButton emphasis="secondary" disabled={blocked} onClick={retryHistory}>Retry history</TerasActionButton>} /> : null}
-      {detailError ? <TerasContentTray actionsLayout="inline" role="alert" kicker="Request could not be read" description={detailError.message}
-        actions={<TerasActionButton emphasis="secondary" onClick={() => void inspectRequest(detailError.request)}>Retry selected request</TerasActionButton>} /> : null}
-      {records === null && !historyError ? <TerasLoadingState label="Loading previous requests…" /> : null}
-      {!historyError && records && (
-        history.previous.length > 0 || history.nextCursor || history.pagingAvailable && records.length > registerPageSizes[0]
-      ) ? <TerasRegisterPagination label="Repository setup requests"
-        disabled={blocked || Boolean(inspectingRequest)} offset={history.position.offset} count={records.length} page={history.previous.length + 1}
-        pending={pending} hasPrevious={history.previous.length > 0} hasNext={Boolean(history.nextCursor)}
-        onPrevious={() => { const prior = history.previous.at(-1); if (prior) void run("load", () => refresh(prior, history.previous.slice(0, -1))); }}
-        onNext={() => { if (history.nextCursor) void run("load", () => refresh({cursor: history.nextCursor, offset: history.position.offset + records.length}, [...history.previous, history.position])); }} /> : null}
-      {records?.length ? <TerasList frame="contained">
-        {records.map((record, index) => <TerasSignalItem key={record.requestId} label={requestType(record)} title={requestState(record)}
-          detail={`Updated ${new Date(record.revision).toLocaleString()}`}
-          {...(blocked || inspectingRequest ? { statusLabel: "Reading" } : { actionLabel: "Inspect request", ariaLabel: `Inspect ${requestType(record).toLowerCase()} request ${history.position.offset + index + 1}`,
-            onSelect: () => void inspectRequest(record) })}
+    </TerasFieldStack> : pending ? <TerasLoadingState label="Loading previous requests…" />
+      : historyError ? <TerasReadFailure label="Request history unavailable" detail={historyError} retryLabel="Retry history" onRetry={retryHistory} />
+      : !records ? <TerasLoadingState label="Loading previous requests…" />
+      : records.length ? <TerasTimeline ariaLabel="Requests by last update" frame="contained" {...timeline}>
+        {records.map((record, index) => <TerasTimelineItem key={record.requestId} data-request-id={record.requestId}
+          timestamp={record.revision} label={requestType(record)} detail={requestSummary(record)} status={requestState(record)}
+          selection={{label: `Inspect ${requestType(record).toLowerCase()} request ${index + 1}`,
+            selected: inspectingRequest?.requestId === record.requestId, onSelect: () => void inspectRequest(record)}}
           tone={record.state === "succeeded" ? "ok" : record.state === "cancelled" ? "muted" : "info"} />)}
-      </TerasList> : records ? <TerasContentTray description="No requests on this page." /> : null}
-      {records && !history.pagingAvailable ? <TerasContentTray kicker="Recent requests" description="Older request history is unavailable from this source." /> : null}
-    </TerasFieldStack>}
+        {loadingMore ? <li><TerasLoadingState compact label="Loading earlier requests…" /></li> : null}
+      </TerasTimeline> : loadingMore ? <TerasLoadingState label="Loading earlier requests…" />
+      : <TerasEmptyState>{history?.nextCursor ? "No requests in this part of the history." : history?.historyPagingAvailable
+          ? "No setup or verification requests yet." : "No recent requests available."}</TerasEmptyState>}
   </TerasDialog>
   <TerasDialog open={withdrawOpen && mayWithdraw} role="alertdialog" contentOverflow="auto" height="content" width="standard"
     kicker="Repository request" title={`Withdraw ${current ? requestType(current).toLowerCase() : "request"}?`}
@@ -500,11 +611,11 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
         void run("cancel-unapplied", () => command("cancel-unapplied"));
       }}>Confirm withdrawal</TerasActionButton>
     </TerasActionRow>}>
-    <TerasNoteField label="Withdrawal reason (at least 20 characters)" value={reason} onValueChange={setReason} minimumHeight="short" maxLength={4096} />
+    <TerasNoteField label="Withdrawal reason (at least 20 characters)" value={reason} onValueChange={setReason} minimumHeight="short" maxLength={4096} helper={repositoryTextHint(reason, 4096)} />
   </TerasDialog>
   <TerasDraftCloseGuardDialog open={discardAction !== null} title={needsRefresh ? "Leave this unconfirmed request?" : active ? "Discard verification draft?" : "Discard setup draft?"}
     kicker={needsRefresh ? "Outcome not confirmed" : "Unsaved changes"}
-    description={needsRefresh ? "The save may already be recorded. You can check this exact request when you reopen the dialog." : "This plan has not been submitted. Keep editing, or discard this draft and return to the repository."}
+    description={stalePlan ? "Discarding this draft loses your edits. Copy any changes you want to keep before continuing." : needsRefresh ? "The save may already be recorded. You can check this exact request when you reopen the dialog." : "This plan has not been submitted. Keep editing, or discard this draft and return to the repository."}
     leaveLabel={needsRefresh ? "Return to repository" : "Discard Draft"} onKeepEditing={() => setDiscardAction(null)}
     onLeave={() => { const proceed = discardAction; setDiscardAction(null); proceed?.(); }} /></>;
 }

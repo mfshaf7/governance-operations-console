@@ -32,6 +32,11 @@ first populated page, next page, search, selection and refresh independently.
   using the verified provider identity before reading registration evidence.
   Search includes derived status and next action. Resolve those before matching.
   Never calculate overall counts from the visible rows.
+  The repository service returns the fields needed for verified list rows.
+  It reads the original bytes again before reusing any fields in memory.
+  Check registration separately for each new search. Exact totals and a search
+  with no matches can still require all source pages.
+  See [the repository read diagram](repository-onboarding.md#how-the-register-checks-a-page).
 - Delivery Intake uses a service-owned register. Search and workspace narrow
   both recorded and unverified counts. The card and dropdown choose status.
   Do not open package history to populate a page. Inspect one receipt and
@@ -94,6 +99,17 @@ Measure first use separately from repeat reads.
    Record the authority, fields used for matching, scope of each count,
    ordering, cursor, cache key, retention bound and invalidation signal.
    Check what work still runs when a dialog opens or a tab becomes hidden.
+   Before choosing a design, compare each distinct read with the closest
+   completed walkthrough for the same task. Check that the relevant part
+   passed and still applies at the revision you inspected. One comparison
+   can cover several screens that use the same read.
+   - Under **Data loading**, cite the reference, date and revision. State
+     what can be reused. Explain each material difference with evidence
+     about the source, permissions, freshness, search coverage or cost.
+     If there is no suitable precedent, say why and use the current
+     behavior as the baseline.
+   - Keep an unexplained difference open for the next check. Reopen an
+     earlier pass only when evidence identifies a problem there.
 3. Choose the least expensive correct query for each read. Push exact filters
    into the owner when the owner knows their meaning. Filter immutable fields
    before expensive joins. Keep derived fields and full original text searchable.
@@ -117,6 +133,10 @@ Measure first use separately from repeat reads.
    Recheck with representative data and contention before making live claims.
    Include overlapping reads and a cold rebuild when derived data is stored.
    Test missing or damaged summaries and an update during recovery.
+   Under **Performance**, compare alternatives on the same task, data,
+   access, cache state and measurement boundaries. Verify equivalent results
+   first. When those conditions differ, state the limits and avoid ranking
+   the designs by their timings.
 7. Apply the [walkthrough diagram check](walkthrough-inventory.md#during-every-walkthrough)
    to significant reads. Trace a first opening, a change and a failed read on
    the same diagram. Check the shared result against each screen that uses
@@ -149,7 +169,7 @@ response-time requirement for unrelated views.
 | Activity search | History makes up to four rounds per request. Each service returns at most 100 candidates per round. Workflow activity can examine 400 events per round for a necessary search term. Database history retains its 100-row seek. Preserve continuation whenever more data remains. Check the oldest match, missing term, common term and display-only wording separately. |
 | Delivery Intake | With 1,000 records, ten overlapping opens by the same caller share a single build of 20 source pages. Later pages at sizes 25, 50 and 100 reuse it while valid. Verify a changed record and recheck access. |
 | Proposal | Keep the native page position when excluding an ingress. For 251 items with 51 matching the selected source, verify all 51 including the last match. Only matching items need linked evidence. Count windows cover up to 100 items. For an unfiltered opening, verify one source list read up to 100 and independent row and count positions beyond 100. Include 25, 50 and 100 rows, space-only searches and access loss during counts. |
-| Repository Control | At 1,000 matches, expect ten count requests covering 40 custody pages. A row response still contains up to 25 matches. With a valid private lookup, restart rechecks file metadata and reads 25 originals for the first page. A new or damaged lookup requires a full verification. Measure these separately. |
+| Repository Control | For 1,000 unfiltered records at 25 rows per page, the opening reads one source page. Ten count requests inspect the remaining 39. Moving to page two should read one more source page and keep the original count in progress. Check an early **Next** with no further matches, access loss, revision changes and the last match at 25, 50 and 100 rows. Measure rare and missing searches separately. With a valid private lookup, restart checks file metadata and reads 25 originals for the first page. A missing or damaged lookup requires full verification. |
 | Status or journal | Verify that observation stays fresh on return. An unchanged journal may reuse its ordered selection. Measure first build and changed revision separately. A bounded prefix cannot establish a complete history. |
 
 A slow cold read calls for a source trace first. Check the query plan, evidence

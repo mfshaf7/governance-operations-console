@@ -32,8 +32,8 @@ export function repositoryCustodyOutcomeUnconfirmed(error: unknown) {
     error.httpStatus === 408 || error.httpStatus >= 500;
 }
 
-export function useRepositoryCustodyLiveRuntime() {
-  const catalog = useRepositoryCustodyPages({view: "register"}, true);
+export function useRepositoryCustodyLiveRuntime(loadCatalog = true) {
+  const catalog = useRepositoryCustodyPages({view: "register"}, loadCatalog);
   const history = useRepositoryCustodyPages({view: "requests"});
   const retainedResults = history.records;
   const sourceStatus = catalog.status, sourceError = catalog.error, sourceRetryable = catalog.retryable;

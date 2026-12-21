@@ -8,6 +8,7 @@ import {
   TerasFieldStack,
   TerasContentTray,
   TerasModalShell,
+  TerasLoadingState,
   TerasNoteField,
   TerasTextField,
 } from "@/teras";
@@ -15,6 +16,7 @@ import {
 export function ProposalCaptureModal({
   canSubmit,
   pending = false,
+  checking = false,
   outcomeUnknown = false,
   canRetry = false,
   error = null,
@@ -29,6 +31,7 @@ export function ProposalCaptureModal({
 }: {
   canSubmit: boolean;
   pending?: boolean;
+  checking?: boolean;
   outcomeUnknown?: boolean;
   canRetry?:boolean;
   error?: string | null;
@@ -54,8 +57,6 @@ export function ProposalCaptureModal({
   );
   return (
     <TerasModalShell
-      busy={pending}
-      busyLabel="Recording proposal…"
       bodyLayout="scroll"
       height="content"
       width="standard"
@@ -65,7 +66,8 @@ export function ProposalCaptureModal({
           <TerasActionButton disabled={pending} onClick={onClose} emphasis="secondary">
             Back to Register
           </TerasActionButton>
-          <TerasActionButton busy={pending} disabled={!canSubmit} onClick={onSubmit}>
+          {pending ? <TerasLoadingState announceOnly label={checking ? "Checking whether the proposal was saved…" : "Saving proposal…"} /> : null}
+          <TerasActionButton busy={pending} busyLabel={checking ? "Checking save…" : "Saving…"} disabled={!canSubmit} onClick={onSubmit}>
             {outcomeUnknown ? canRetry ? "Retry original capture" : "Check capture result" : "Create proposal"}
           </TerasActionButton>
         </>

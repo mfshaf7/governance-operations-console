@@ -42,6 +42,15 @@ export type RepositoryWorkspaceSecurityBindingStatus =
   | "review-trigger-check-needed";
 
 export type RepositoryWorkspaceRecord = {
+  setupRecord?: Readonly<{
+    action: "provision-new" | "link-existing";
+    completedAt: string;
+    fullName: string;
+    repositoryId: string;
+    visibility: "public" | "private" | "internal";
+    receiptId: string;
+    requestId: string;
+  }>;
   admissionPosture: RepositoryWorkspacePostureGroup[];
   admissionState: RepositoryAdmissionState;
   blockers: RepositoryWorkspaceRecordBlocker[];
@@ -57,6 +66,7 @@ export type RepositoryWorkspaceRecord = {
   proposalGate?: RepositoryWorkspaceProposalGate;
   purpose: string;
   providerIdentity?: RepositoryWorkspaceProviderIdentity;
+  registrationReview?: "proposed" | "admitted" | "out-of-scope";
   workspaceRegistration?: { id: string; posture: string };
   visibility?: "public" | "private" | "internal";
   visibilityObservedAt?: string;
@@ -69,6 +79,7 @@ export type RepositoryWorkspaceRecord = {
 };
 
 export type RepositoryWorkspaceCustody = {
+  verifiedRequestId?: string;
   kind:
     | "dedicated-owner-repo"
     | "external-repo"

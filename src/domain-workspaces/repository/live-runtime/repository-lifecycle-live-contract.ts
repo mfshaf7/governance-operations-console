@@ -1,3 +1,4 @@
+import { canonicalStringify } from "../domain/repository-canonical-json.ts";
 import type {
   RepositoryLifecycleAction,
   RepositoryLifecycleArtifactRef,
@@ -473,11 +474,11 @@ function repositoryLifecycleProviderReadback(
 }
 
 function sameDisposition(left: unknown, right: unknown, label: string) {
-  if (JSON.stringify(left) !== JSON.stringify(right)) invalid(`${label} is inconsistent.`);
+  if (canonicalStringify(left) !== canonicalStringify(right)) invalid(`${label} is inconsistent.`);
 }
 
 function sameArtifactReference(left: unknown, right: unknown, label: string) {
-  if (JSON.stringify(left) !== JSON.stringify(right)) invalid(`${label} is inconsistent.`);
+  if (canonicalStringify(left) !== canonicalStringify(right)) invalid(`${label} is inconsistent.`);
 }
 
 function assertActionShape(
@@ -581,7 +582,7 @@ function integrity(value: unknown, label: string) {
 }
 
 function sameState(left: unknown, right: unknown, label: string) {
-  if (JSON.stringify(left) !== JSON.stringify(right)) invalid(`${label} is inconsistent.`);
+  if (canonicalStringify(left) !== canonicalStringify(right)) invalid(`${label} is inconsistent.`);
 }
 
 function record(value: unknown, label: string): Record<string, unknown> {

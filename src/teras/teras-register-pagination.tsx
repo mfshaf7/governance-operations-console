@@ -5,6 +5,7 @@ import { TerasActionButton, TerasActionRow } from "./teras-action";
 import {useRegisterPageSize,registerPageSizes} from "../console-integration/registers/use-register-page-size.ts";
 import {TerasSelectControl} from "./teras-select-control";
 import styles from "./teras-patterns.module.css";
+import { TerasLoadingState } from "./teras-loading-state";
 import { TerasReadFailure } from "./teras-empty-state";
 import { TerasRecordMetaText } from "./teras-record-table";
 
@@ -36,9 +37,11 @@ export function registerReadRecovery(count: number, failure: RegisterRecovery | 
 
 // Navigation belongs to the register footer, outside its scrolling body.
 // A missing total stays unknown; it is never inferred from a visible page.
-export function TerasRegisterPagination({ label, offset, count, total, page, pending = false, unavailable = false, disabled = false,
+export function TerasRegisterPagination({ label, offset, count, total, page, pending = false, showProgress = false, unavailable = false, disabled = false,
   preferenceKey = label, hasPrevious, hasNext, onPrevious, onNext, onReset, recovery, nextLabel = "Next page", density = "normal", hideControls = false }: {
   preferenceKey?:string; label: string; offset: number; count: number; total?: number | null; page: number;
+  /** The footer owns the wait when a verified page stays on screen. */
+  showProgress?: boolean;
   pending?: boolean; unavailable?: boolean; disabled?:boolean; hasPrevious: boolean; hasNext: boolean;
   onPrevious: () => void; onNext: () => void; onReset?: () => void; nextLabel?: string;
   density?: "normal" | "compact";
@@ -53,7 +56,8 @@ export function TerasRegisterPagination({ label, offset, count, total, page, pen
     const body=navigation.current?.closest('[data-register-footer="true"]')?.querySelector<HTMLElement>('[data-teras-register-body="true"]');
     if(body){body.scrollTop=0;for(const frame of body.querySelectorAll<HTMLElement>('[data-profile]'))frame.scrollTop=0;}
   },[offset,pageSize,pending]);
-  return <nav ref={navigation} aria-label={`${label} pages`} aria-busy={pending} className={styles.registerPagination} data-density={density}>
+  // A busy ancestor can defer the live announcement until the new page has already arrived.
+  return <nav ref={navigation} aria-label={`${label} pages`} aria-busy={showProgress ? undefined : pending} className={styles.registerPagination} data-density={density}>
     <TerasActionRow layout="split" end={hideControls ? undefined : <>
         <div className={styles.registerPageSize}><TerasRecordMetaText>Rows per page</TerasRecordMetaText><TerasSelectControl ariaLabel={`${label} rows per page`} placeholder="25" value={String(pageSize)} options={registerPageSizes.map(size=>({value:String(size),label:String(size)}))} onValueChange={value=>setPageSize(Number(value))} disabled={pending || disabled} menuPlacement="portal" /></div>
         {!recovery && onReset ? <TerasActionButton emphasis="secondary" disabled={pending || disabled} onClick={onReset}>Refresh first page</TerasActionButton> : null}
@@ -66,7 +70,7 @@ export function TerasRegisterPagination({ label, offset, count, total, page, pen
           <div role="alert"><TerasRecordMetaText tone="danger">{recovery.message}</TerasRecordMetaText></div>
         </TerasActionRow>
       ) : (
-        <div role="status"><TerasRecordMetaText>{pending ? "Loading page…" : unavailable ? "Page unavailable" : `${count ? `Showing ${offset + 1}–${offset + count}${total == null ? "" : ` of ${total}`}` : hasNext ? "No matches yet" : "No matches"} · Page ${page}`}</TerasRecordMetaText></div>
+        <div role={pending && showProgress ? undefined : "status"}><TerasRecordMetaText>{pending ? (showProgress ? <TerasLoadingState compact label="Loading page…" /> : "Loading page…") : unavailable ? "Page unavailable" : `${count ? `Showing ${offset + 1}–${offset + count}${total == null ? "" : ` of ${total}`}` : hasNext ? "No matches yet" : "No matches"} · Page ${page}`}</TerasRecordMetaText></div>
       )}
     </TerasActionRow>
   </nav>;

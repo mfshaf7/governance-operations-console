@@ -19,7 +19,7 @@ export function mockRepositoryRegister(page, fixture, {
     }
     const q = new URL(request.url()).searchParams;
     const selection = {
-      query: q.get("q") ?? "", status: q.get("status") ?? "all", account: q.get("account") ?? "all",
+      query: (q.get("q") ?? "").toLowerCase(), status: q.get("status") ?? "all", account: q.get("account") ?? "all",
     };
     const result = fixture.result;
     const provisioned = projectRepositoryProvisioningResults([], empty ? {} : { [result.request.request_id]: result });
@@ -40,13 +40,15 @@ export function mockRepositoryRegister(page, fixture, {
     } : { mode: "not-configured" };
     const inventory = projectRepositoryCurrentInventory(projected, inventoryAvailable ? fixture.continuity : null, registrations);
     const records = inventory.filter(row => repositoryMatchesSelection(row, selection));
+    const all = inventory.filter(row => repositoryMatchesSelection(row, {...selection,status:"all"}));
+    const summary = Object.fromEntries(repositoryRegisterStatuses.map(status=>[status,all.filter(row=>row.admissionState===status).length]));
     if (q.get("view") === "summary") {
       const counts = Object.fromEntries(repositoryRegisterStatuses.map(status => [status, 0]));
       for (const row of records) counts[row.admissionState]++;
       return route.fulfill({ json: { counts, next_cursor: null } });
     }
     return route.fulfill({ json: {
-      mode: "live", status: "current", error: null, records, page: { selection, next_cursor: null, total: null },
+      mode: "live", status: "current", error: null, records, page: { selection, next_cursor: null, total: null, counts: summary, count_cursor: null },
     } });
   });
 }

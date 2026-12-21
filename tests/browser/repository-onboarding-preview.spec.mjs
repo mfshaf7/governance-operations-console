@@ -28,7 +28,7 @@ for(const width of [1280,1700])test(`repository onboarding sample uses the exist
  await expect(review).toContainText('No canonical checks have run');
  await review.getByRole('radio',{name:'Record for setup and review',exact:true}).click();
  await review.getByRole('button',{name:'Confirm onboarding review',exact:true}).click();
- await expect(review.getByRole('button',{name:'Submit onboarding decision',exact:true})).toBeDisabled();
+ await expect(review.getByRole('button',{name:'Record for setup and review',exact:true})).toBeDisabled();
  await expect(review).toContainText('Sample notes application source and documentation; hosting is managed separately.');
  await review.screenshot({path:info.outputPath('sample-onboarding-review.png')});
  await review.getByRole('button',{name:'Back to onboarding details',exact:true}).click();

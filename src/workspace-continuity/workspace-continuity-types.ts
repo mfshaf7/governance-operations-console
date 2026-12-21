@@ -113,3 +113,11 @@ export type WorkspaceContinuityProjection = Readonly<{
   projection_state: "current";
   schema_version: 1;
 }>;
+
+// The register needs only status and version. The same projection function
+// also accepts these fields from a full verified continuity snapshot.
+export type RepositoryContinuity = {
+  authority: {revision: string};
+  intake: readonly Pick<WorkspaceContinuityIntakeRecord, "kind" | "name" | "status">[];
+  inventory: readonly Pick<WorkspaceContinuityInventoryRecord, "kind" | "record_id" | "record_version" | "posture" | "lifecycle">[];
+};

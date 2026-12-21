@@ -362,6 +362,24 @@
     transform 160ms ease;
 }
 
+/* Both labels size the same cell so checks never move the surrounding controls. */
+.actionWithBusyLabel {
+  display: inline-grid;
+  gap: 0;
+}
+
+.actionWithBusyLabel > span {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.42rem;
+}
+
+.actionWithBusyLabel > span[aria-hidden="true"] {
+  visibility: hidden;
+}
+
 .actionButton[data-size="table-compact"],
 .actionButton[data-size="icon-compact"] {
   flex: 0 0 auto;
@@ -387,6 +405,11 @@
   color: var(--subtle);
   border-color: rgba(245, 239, 226, 0.12);
   background: rgba(245, 239, 226, 0.04);
+}
+
+.actionWithBusyLabel[aria-busy="true"] {
+  color: var(--text);
+  cursor: progress;
 }
 
 .actionButtonSecondary {
@@ -2545,12 +2568,17 @@ button.terasSummaryCard:focus-visible {
   line-height: 1.38;
 }
 
+.recordCellMeta[data-tone="warn"] {
+  color: var(--amber);
+}
+
 .recordCellMeta[data-tone="danger"],
 .terasReadFailure > [data-read-failure-detail] {
   color: #ff5058;
 }
 
-.recordCellMeta[data-tone="danger"] {
+.recordCellMeta[data-tone="danger"],
+.recordCellMeta[data-tone="warn"] {
   font-weight: 650;
 }
 
@@ -3395,6 +3423,7 @@ button.terasSummaryCard:focus-visible {
 .terasContentTrayCopy {
   flex: 1 1 9rem;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .terasContentTrayCopy > .terasContentTrayTitle + .terasContentTrayDescription {
@@ -6413,7 +6442,6 @@ button.terasSurfaceSummaryStatusPill:focus-visible {
 .terasRequiredActionCard {
   display: grid;
   gap: 0.9rem;
-  margin-top: 0.08rem;
   border: 1px solid rgba(255, 193, 90, 0.22);
   border-radius: 1rem;
   padding: 0.86rem;
@@ -7792,11 +7820,26 @@ button.terasSurfaceSummaryStatusPill:focus-visible {
   height: 100%;
 }
 
-/* Native disclosure with the existing workspace metadata-card treatment. */
+/* Standalone disclosures need separation only outside a spaced container. */
 .terasTechnicalDetails {
   min-width: 0;
   min-height: 0;
   margin-top: 0.72rem;
+}
+
+:is(
+  .terasSelectedPanelCompact,
+  .terasSelectedPanelRichContent,
+  .terasFieldStack,
+  .terasTrayStack,
+  .terasPanelStack,
+  .terasContentTrayBody,
+  .terasPanel[data-spacing],
+  .terasDialogBody,
+  .terasReadFailure,
+  .terasContentRegion[data-gap="normal"]
+) > .terasTechnicalDetails {
+  margin-top: 0;
 }
 
 .terasTechnicalDetails summary {

@@ -102,11 +102,20 @@ export function useRepositoryLifecycleLiveRuntime() {
     try {
       const response = await fetch("/api/repositories/lifecycle/requests", {
         body: JSON.stringify(intent),
+        signal: AbortSignal.timeout(30_000),
         headers: { "Content-Type": "application/json" },
         method: "POST",
       });
       const body: unknown = await response.json().catch(() => null);
-      if (!response.ok) throw clientError(body);
+      if (!response.ok) {
+        // A refused first submission has no original action to recover. Keep
+        // the request for ambiguous responses and for every interrupted retry.
+        if (!intent.retryOriginal && isRepositoryLifecycleLiveApiError(body) &&
+            [400, 403, 409].includes(response.status) && !body.retryable) {
+          setOriginalRequests(current => withoutKey(current, intent.repositoryId));
+        }
+        throw clientError(body);
+      }
       const result = assertRepositoryLifecycleWorkflowResult(body);
       assertOriginalLifecycleResult(result, intent);
       setResultsByRepositoryId((current) => ({
@@ -204,6 +213,10 @@ function assertOriginalLifecycleResult(result: RepositoryLifecycleWorkflowResult
   const identity = result.request.repository_identity;
   if (result.request.request_id !== intent.requestId || result.request.action !== intent.action ||
       identity.provider !== intent.provider || identity.provider_repository_id !== intent.providerRepositoryId ||
+      result.request.requested_at !== intent.requestedAt ||
+      result.request.authority.provider_credential_binding_ref?.digest !== intent.review.binding_digest ||
+      result.request.impact.impact_assessment_ref.digest !== intent.review.impact_assessment_ref.digest ||
+      result.request.current_state.provider_version !== intent.review.provider_version ||
       result.audit && (result.audit.repository_identity.provider !== identity.provider ||
         result.audit.repository_identity.provider_repository_id !== identity.provider_repository_id)) {
     throw new RepositoryLifecycleClientError("The response could not be verified against the original repository action.", "repository_lifecycle_identity_mismatch");

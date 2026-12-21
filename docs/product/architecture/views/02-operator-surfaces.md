@@ -35,10 +35,12 @@ flowchart TB
   Dedicated --> DevInt["Dev Integration"]
   Dedicated --> Releases["Governed Releases"]
 
-  Repository -. "repo candidate" .-> Intake["Workspace Intake<br/>embedded authority workflow"]
+  Repository -->|Verified repository ID| Registry
+  Registry -->|Onboarding review| Intake["Workspace Intake<br/>embedded authority workflow"]
   Prototype -. "durable entrant" .-> Intake
   Delivery -. "durable entrant" .-> Intake
-  Intake -. "classification / promotion receipt" .-> Repository
+  Intake -->|Decision| Registry
+  Registry -->|Registration stage| Repository
   Intake -. "classification / promotion receipt" .-> Prototype
   Intake -. "classification / promotion receipt" .-> Delivery
 
@@ -92,3 +94,5 @@ differ. They still share the same structural grammar:
 
 No surface creates local styling or a new shared component without a reviewed,
 product-neutral gap in Teras.
+
+[Repository register and onboarding](../../repository-onboarding.md#how-the-register-checks-a-page) shows the current checks. A connected adapter describes implemented routing. Installed acceptance is recorded in the [walkthrough inventory](../../walkthrough-inventory.md#repository-control).

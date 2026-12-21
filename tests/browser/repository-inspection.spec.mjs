@@ -1,3 +1,4 @@
+import {provisioningResult} from "../support/repository-provisioning-result.mjs";
 import { mockRepositoryRegister } from "../support/repository-register-fixture.mjs";
 import { preparation as instancePreparation, result as instanceResult, bind as bindInstance } from "../support/instance-intake-fixture.mjs";
 import {test,expect} from "@playwright/test";
@@ -26,7 +27,7 @@ function custodyPageFor(route, records) {
  return route.fulfill({json:{schema_version:1,mode:'live',status:'current',error:null,records:selected,next_cursor:null}});
 }
 
-async function setup(page,{empty=false,lifecycle="unavailable",posture="active",requests="pending",custodyOrigin="own",intakeAvailable=true,inventoryAvailable=true,runtimeMode="live",intakeOwners=false,provisionAvailable=true,linkAvailable=true,internalRegistration=null,proposalPages=false}={}){
+async function setup(page,{empty=false,lifecycle="unavailable",posture="active",requests="pending",custodyOrigin="own",intakeAvailable=true,inventoryAvailable=true,runtimeMode="live",intakeOwners=false,provisionAvailable=true,linkAvailable=true,readAvailable=true,internalRegistration=null,proposalPages=false}={}){
  const f=structuredClone(fixtures[custodyOrigin]),writes=[];
  const existingOwner=structuredClone(f.continuity.inventory[0]);
  if(posture==="unregistered")f.continuity.inventory=[];
@@ -36,6 +37,7 @@ async function setup(page,{empty=false,lifecycle="unavailable",posture="active",
  if(runtimeMode==='disconnected-preview')f.capabilities={artifactType:'console-runtime-capability-projection',schemaVersion:1,mode:'disconnected-preview',capabilities:[]};
  if(!intakeAvailable)f.capabilities.capabilities.find(item=>item.id==="workspace-intake").mutation.state="unavailable";
  if(!provisionAvailable)f.capabilities.capabilities.find(item=>item.id==="repository-provisioning").mutation.state="unavailable";
+ if(!readAvailable)f.capabilities.capabilities.find(item=>item.id==="repository-custody").source.state="unavailable";
  if(!linkAvailable)f.capabilities.capabilities.find(item=>item.id==="repository-custody").mutation.state="unavailable";
  await page.route("**/api/**",r=>["GET","HEAD","OPTIONS"].includes(r.request().method())?r.continue():(writes.push(r.request().url()),r.abort()));
  await page.route("**/api/proposals/*/repository-readiness",r=>r.fulfill({json:{ready:true}}));
@@ -45,9 +47,10 @@ async function setup(page,{empty=false,lifecycle="unavailable",posture="active",
    const id = `github:${account}`;
    const ref = {uri:'https://binding.test/synthetic',digest:`sha256:${'a'.repeat(64)}`};
    return route.fulfill({json:{schema_version:1,default_connection_id:id,connections:[{id,account,account_id:'1234',
-     account_type:'organization',capabilities:{metadata:true,provisioning:true,lifecycle:true},
+     account_type:'organization',lifecycle_repository_id:f.result.provider_readback.repository_identity.provider_repository_id,capabilities:{metadata:true,provisioning:true,lifecycle:true},
      credential_bindings:{metadata:ref,provisioning:ref,lifecycle:ref}}]}});
  });
+ await page.route("**/api/repositories/lifecycle/reviews/*/*",route=>route.fulfill({json:reviewFor(f.result)}));
  await page.route("**/api/workspace-registry/repository-status?*",r=>{
   if(internalRegistration==='unavailable')return r.fulfill({status:503,json:{error:'Synthetic registration unavailable'}});
   if(!internalRegistration)return r.fulfill({json:{schema_version:1,mode:'not-configured',projected_at:new Date().toISOString()}});
@@ -94,7 +97,7 @@ async function setup(page,{empty=false,lifecycle="unavailable",posture="active",
  });
  await page.route(url=>url.pathname==='/api/proposals',r=>{
   if(requests==='offline')return r.fulfill({status:503,json:{error:'Synthetic owner unavailable'}});
-  if(!proposalPages)return r.fulfill({json:{mode:'live',status:'current',error:null,observedAt:new Date().toISOString(),records:requests==='none'?[]:[f.gate]}});
+  if(proposalPages===true && new URL(r.request().url()).searchParams.get('view')==='workspace') return r.fulfill({json:{schema_version:1, view:'workspace',revision:'77777777-4444-4444-bbbb-cccccccccccc',counts:{repository:1,confirmation:0,review:0},handoffs:{delivery:0,prototype:0},lifecycle:{captured:0,triaged:0,accepted:1,implemented:25,rejected:0,parked:0},total:26,examples:[{proposal_id:'idea-1',title:'One'},{proposal_id:'idea-2',title:'Two'}]}});if(!proposalPages)return r.fulfill({json:{mode:'live',status:'current',error:null,observedAt:new Date().toISOString(),records:requests==='none'?[]:[f.gate]}});
   const second=new URL(r.request().url()).searchParams.has('cursor');
   if(second&&proposalPages==='incomplete')return r.fulfill({status:503,json:{error:'Synthetic later page unavailable'}});
   const records=second?[{...f.gate,summaryOnly:true,history:{...f.gate.history,events:[],next_cursor:null}}]:Array.from({length:25},(_,i)=>{
@@ -117,6 +120,21 @@ async function setup(page,{empty=false,lifecycle="unavailable",posture="active",
  return {...f,writes,resolution};
 }
 
+async function expectDisclosureSpacing(summary) {
+ const {gap, above, below} = await summary.evaluate(node => {
+  const details = node.closest("details");
+  const rect = details.getBoundingClientRect();
+  return {
+   gap: parseFloat(getComputedStyle(details.parentElement).rowGap),
+   above: rect.top - details.previousElementSibling.getBoundingClientRect().bottom,
+   below: details.nextElementSibling.getBoundingClientRect().top - rect.bottom,
+  };
+ });
+ expect(gap).toBeGreaterThan(0);
+ expect(Math.abs(above - gap)).toBeLessThanOrEqual(1);
+ expect(Math.abs(below - gap)).toBeLessThanOrEqual(1);
+}
+
 test("Repository keeps the shared two-panel overview and its register/selected layout at supported widths",async({page})=>{
  const {writes}=await setup(page);const control=page.getByRole("dialog",{name:"Repositories",exact:true});
  await expect(control.locator('[data-teras-record-control-overview-grid="true"]')).toHaveCount(1);
@@ -125,6 +143,12 @@ test("Repository keeps the shared two-panel overview and its register/selected l
  for(const width of [1200,1440,1700,1920]){
   await page.setViewportSize({width,height:1000});
   const selected=control.locator('[data-repository-selected-launcher="true"]');
+  const disclosure=selected.getByText("Technical details",{exact:true});
+  await expect(disclosure).toBeVisible();
+  await expectDisclosureSpacing(disclosure);
+  await disclosure.click();
+  await expectDisclosureSpacing(disclosure);
+  await disclosure.click();
   const box=await selected.boundingBox();
   for(const button of await selected.getByRole("button").all()){
    const b=await button.boundingBox();expect(b.x).toBeGreaterThanOrEqual(box.x);expect(b.x+b.width).toBeLessThanOrEqual(box.x+box.width+1);
@@ -136,7 +160,7 @@ test("Repository keeps the shared two-panel overview and its register/selected l
 test("live registration hands the exact repository from Control to the single Registry onboarding path",{ tag: "@smoke" }, async({page})=>{
  const {writes,result}=await setup(page,{posture:"unregistered"});const journalReads=[];
  page.on("request",r=>{if(new URL(r.url()).pathname==="/api/workspace-intake/requests")journalReads.push(r.url());});
- await page.getByRole('dialog',{name:'Repositories',exact:true}).getByRole('button',{name:'Continue onboarding in Registry',exact:true}).click();
+ await page.getByRole('dialog',{name:'Repositories',exact:true}).getByRole('button',{name:'Start onboarding in Registry',exact:true}).click();
  const onboarding=page.getByRole('dialog',{name:'Repository onboarding',exact:true});
  await expect(onboarding.getByRole('table',{name:'Repository onboarding status'})).toContainText('Visibility');
  await page.setViewportSize({width:2560,height:1440});
@@ -156,12 +180,12 @@ test("unavailable registration explains the blocker and preserves read-only insp
  const {writes}=await setup(page,{posture:"unregistered",intakeAvailable:false});
  const control=page.getByRole("dialog",{name:"Repositories",exact:true});
  const reason="Workspace registration is unavailable with the current connection or permissions.";
- await expect(control.getByRole("button",{name:"Continue onboarding in Registry",exact:true})).toBeDisabled();
+ await expect(control.getByRole("button",{name:"Start onboarding in Registry",exact:true})).toBeDisabled();
  await expect(control.getByText(reason,{exact:true})).toBeVisible();
  await control.getByRole("button",{name:"Inspect Repository",exact:true}).click();
  const details=page.getByRole("dialog",{name:"Repository details",exact:true});
  await expect(details.getByText(reason,{exact:true})).toBeVisible();
- await expect(details.getByRole("button",{name:"Continue onboarding in Registry",exact:true})).toBeDisabled();
+ await expect(details.getByRole("button",{name:"Start onboarding in Registry",exact:true})).toBeDisabled();
  await expect(details.getByRole("button",{name:"Start Admission Review",exact:true})).toHaveCount(0);
  await expect(page.getByRole("button",{name:"Run Local Admission Review",exact:true})).toHaveCount(0);
  expect(writes).toEqual([]);
@@ -170,7 +194,7 @@ test("unavailable registration explains the blocker and preserves read-only insp
 test("missing current Inventory cannot revive the local admission route",async({page})=>{
  const {writes}=await setup(page,{inventoryAvailable:false});
  const control=page.getByRole("dialog",{name:"Repositories",exact:true});
- await expect(control.getByRole("button",{name:"Continue onboarding in Registry",exact:true})).toHaveCount(0);
+ await expect(control.getByRole("button",{name:"Start onboarding in Registry",exact:true})).toHaveCount(0);
  await control.getByRole("row").filter({hasText:"synthetic-source"}).getByRole("button",{name:"Inspect",exact:true}).click();
  const details=page.locator('[data-repository-detail-modal]');
  await expect(details.getByText("Unknown",{exact:true})).toBeVisible();
@@ -197,10 +221,16 @@ test("retained identity-bound provisioning history reports unavailable lifecycle
  await page.getByRole("button",{name:"View History",exact:true}).click();
  const history=page.getByRole("dialog",{name:"Repository History",exact:true});
  await expect(history.getByText("Repository creation",{exact:true})).toBeVisible();
- await expect(history.getByText("Some history sources are unavailable.",{exact:false})).toBeVisible();
+ const timeline=history.getByRole('region',{name:'Repository timeline'});
+ const notice=timeline.getByRole('status').filter({hasText:'Limited history'});
+ await expect(notice).toContainText('Archive, restore and workspace changes aren’t tracked on this installation.');
+ await expect(notice.locator('[data-tone="warn"]')).toBeVisible();
+ await expect(timeline.getByRole('alert')).toHaveCount(0);
+ await expect(timeline.getByRole('table')).toHaveCount(0);
+ await expect(timeline.getByText('History could not be loaded')).toHaveCount(0);
  await expect(history.getByText("No Repository receipts are recorded.",{exact:true})).toHaveCount(0);
   await expect(history.getByRole("status").filter({hasText:"1 event"})).toBeVisible();
-  await expect(history.getByText(/Partial history\. Some history sources are unavailable/)).toBeVisible();
+ await expect(notice).toHaveAttribute('data-fit','content');
  await expect(history.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
  await expect(history.getByRole('button',{name:'Refresh history',exact:true})).toHaveCount(0);
  for(const width of [1200,1440,1700,1920]){
@@ -221,7 +251,8 @@ for(const lifecycle of ["unavailable","not-initialized"])test(`lifecycle ${lifec
  await expect(review).toBeDisabled();
  if(lifecycle==="unavailable"){
   await expect(archive).toBeDisabled();
-  await expect(dialog).toContainText("The repository lifecycle runtime is not configured.");
+  await expect(dialog).toContainText("Repository history and ownership must be verified before changing GitHub.");
+  await expect(dialog.getByRole("radiogroup",{name:"In this workspace"})).toBeVisible();
  }else{
   await archive.click();
   await expect(review).toBeEnabled();
@@ -247,6 +278,7 @@ test("canonical gate dialog remains usable with an empty repository register",as
 });
 
 test("moving the gate to its dialog preserves custody selection and unrecorded-draft protection",async({page},info)=>{
+ await page.setViewportSize({width:2560,height:1440});
  const {result,writes}=await setup(page);
  await page.getByRole("radio",{name:/^Requests/}).click();
  await page.locator('[data-repository-requests-surface] tbody').getByRole("button",{name:'Inspect',exact:true}).first().click();
@@ -254,6 +286,38 @@ test("moving the gate to its dialog preserves custody selection and unrecorded-d
  await expect(gate.getByRole("button",{name:"Created repository",exact:true})).toHaveCount(0);
  await expect(gate.getByRole("link",{name:"synthetic-workspace/synthetic-source",exact:true})).toHaveAttribute("href",result.provider_readback.canonical_url);
  await expect(gate.getByRole("button",{name:"Create repository for this request",exact:true})).toHaveCount(0);
+ const verified=gate.getByRole("heading",{name:"Verified repository",exact:true});
+ const disclosure=gate.getByText("Technical details",{exact:true});
+ const reference=gate.getByText(result.receipt_ref.uri,{exact:true});
+ const checkSpacing=async title=>{
+   const gap=heading=>heading.evaluate(node=>{
+     const tray=node.closest("section");
+     const description=Array.from(tray.querySelectorAll("p")).find(p=>node.compareDocumentPosition(p)&Node.DOCUMENT_POSITION_FOLLOWING);
+     return description.getBoundingClientRect().top-node.getBoundingClientRect().bottom;
+   });
+   const readiness=gate.getByRole("heading",{name:title,exact:true});
+   await expectDisclosureSpacing(disclosure);
+   const referenceGap=await gap(verified);
+   expect(Math.abs(await gap(readiness)-referenceGap)).toBeLessThanOrEqual(1);
+   const [repository,details,check,notes,confirm]=await Promise.all([
+     verified,disclosure,readiness,gate.getByRole("textbox",{name:"Repository resolution notes"}),
+     gate.getByRole("button",{name:"Confirm repository",exact:true}),
+   ].map(locator=>locator.boundingBox()));
+   expect(repository.y+repository.height).toBeLessThan(details.y);
+   expect(details.y+details.height).toBeLessThan(check.y);
+   expect(check.y+check.height).toBeLessThan(notes.y);
+   expect(notes.y+notes.height).toBeLessThan(confirm.y);
+   expect(confirm.width).toBeLessThan(notes.width);
+   expect(Math.abs(confirm.x+confirm.width-notes.x-notes.width)).toBeLessThanOrEqual(1);
+   await expect(gate.getByRole("button",{name:"Confirm repository",exact:true})).toBeInViewport({ratio:1});
+ };
+ await expect(verified).toBeVisible();
+ await expect(reference).toBeHidden();
+ await checkSpacing("Check before confirming");
+ await disclosure.click();
+ await expect(reference).toBeVisible();
+ await checkSpacing("Check before confirming");
+ await disclosure.click();
  await gate.getByRole("textbox",{name:"Repository resolution notes",exact:true}).fill("Use this repository for the Proposal.");
  await expect(gate.getByRole("button",{name:"Confirm repository",exact:true})).toBeDisabled();
  await page.route("**/api/proposals/*/repository-readiness",route=>{
@@ -264,7 +328,7 @@ test("moving the gate to its dialog preserves custody selection and unrecorded-d
  await expect(gate.getByRole("heading",{name:"Onboarding required",exact:true})).toBeVisible();
  await expect(gate.getByRole("button",{name:"Confirm repository",exact:true})).toBeDisabled();
  await expect(gate.getByRole("button",{name:"Continue onboarding in Registry",exact:true})).toBeVisible();
- await page.setViewportSize({width:2560,height:1440});
+ await checkSpacing("Onboarding required");
  await gate.getByRole("heading",{name:"Onboarding required",exact:true}).scrollIntoViewIfNeeded();
  await page.screenshot({path:info.outputPath('27-confirmation-blocked-by-readiness.png'),animations:'disabled'});
  await gate.getByRole("button",{name:"Continue onboarding in Registry",exact:true}).click();
@@ -276,6 +340,7 @@ test("moving the gate to its dialog preserves custody selection and unrecorded-d
  await gate.getByRole("button",{name:"Check readiness again",exact:true}).click();
  await expect(gate.getByRole("button",{name:"Confirm repository",exact:true})).toBeEnabled();
  await expect(gate.getByRole("heading",{name:"Repository ready for this Proposal",exact:true})).toBeVisible();
+ await checkSpacing("Repository ready for this Proposal");
  await page.screenshot({path:info.outputPath("27-ready-for-confirmation.png"),animations:"disabled"});
  await gate.getByRole("button",{name:"Back to Requests",exact:true}).click();
  const guard=page.getByRole("alertdialog",{name:"Discard request changes?",exact:true});
@@ -284,7 +349,7 @@ test("moving the gate to its dialog preserves custody selection and unrecorded-d
  expect(writes).toEqual([]);
 });
 
-test("Repository filters, details and View records use the same selected owner record",async({page})=>{
+test("Repository filters, details and View setup record use the same selected owner record",async({page})=>{
  const {writes}=await setup(page);const control=page.getByRole("dialog",{name:"Repositories",exact:true});
  await control.getByRole("button",{name:"Filter repository status",exact:true}).click();
  await page.getByRole("option",{name:"Registered",exact:true}).click();
@@ -294,8 +359,8 @@ test("Repository filters, details and View records use the same selected owner r
  await expect(row).toBeVisible();await control.screenshot({path:test.info().outputPath("repository-control.png")});
  await row.getByRole("button",{name:"Review",exact:true}).click();
  const details=page.getByRole("dialog",{name:"Repository details",exact:true});await expect(details).toBeVisible();
- await details.getByRole("button",{name:"View records",exact:true}).click();
- await expect(page.getByRole("dialog",{name:"Repository records",exact:true})).toContainText("synthetic-source");
+ await details.getByRole("button",{name:"View setup record",exact:true}).click();
+ await expect(page.getByRole("dialog",{name:"Setup record",exact:true})).toContainText("synthetic-source");
  await page.keyboard.press("Escape");await expect(details).toBeVisible();expect(writes).toEqual([]);
 });
 
@@ -383,15 +448,106 @@ test("reviewing retirement opens the exact Workspace Registry action", async ({p
  expect(writes).toEqual([]);
 });
 
-test("provisioning remains reachable and retained provisioning requests remain inspectable",async({page})=>{
+test("a fresh creation form does not request or display creation history",async({page})=>{
+ const reads=[];
+ page.on("request",request=>{
+   const url=new URL(request.url());
+   if(url.pathname==="/api/repositories/custody/requests" && url.searchParams.get("view")==="requests") reads.push(url.search);
+ });
  const {writes}=await setup(page);
  await page.getByRole("button",{name:"Create repository",exact:true}).click();
  const request=page.getByRole("dialog",{name:"Create a repository",exact:true});
- await expect(request).toBeVisible();
- await request.getByRole("button",{name:"Repository request",exact:true}).click();
- await expect(page.getByRole("option",{name:/synthetic-source.*Completed/})).toBeVisible();
+ await expect(request.getByRole("textbox",{name:"Repository name",exact:true})).toHaveValue("");
+ await expect(request.getByText("Creation history",{exact:true})).toHaveCount(0);
+ await expect(request.getByRole("button",{name:"Repository request",exact:true})).toHaveCount(0);
+ expect(reads).toEqual([]);
  expect(writes).toEqual([]);
 });
+
+test("creation review shows the final details and settings and sends only the approved version once",async({page})=>{
+ const {writes,result}=await setup(page,{custodyOrigin:'standalone',empty:true});
+ const sent=[];
+ let finish;
+ const wait=new Promise(resolve=>{finish=resolve});
+ await page.route('**/api/repositories/provisioning/requests',async route=>{
+   const body=route.request().postDataJSON();
+   sent.push(body);
+   await wait;
+   const target={...result.request.target,name:body.repositoryName,owner:body.repositoryOwner};
+   const provisioning={...result.request.provisioning,description:body.repositoryDescription,visibility:body.visibility};
+   const requested_custody={...result.request.requested_custody,workspace_owner_ref:body.workspaceOwnerRef,custody_kind:body.custodyKind};
+   await route.fulfill({json:provisioningResult({...result.request,request_id:body.requestId,target,provisioning,requested_custody})});
+ });
+ await page.getByRole('button',{name:'Create repository',exact:true}).click();
+ const form=page.getByRole('dialog',{name:'Create a repository',exact:true});
+ const next=form.getByRole('button',{name:'Review creation',exact:true});
+ const name=form.getByRole('textbox',{name:'Repository name',exact:true});
+ const purpose=form.getByRole('textbox',{name:'Repository purpose',exact:true});
+ await expect(next).toBeDisabled();
+ await expect(form.getByRole('textbox',{name:'Approval note'})).toHaveCount(0);
+ await expect(form.locator('footer')).not.toContainText('Review the repository defaults.');
+ await name.fill('original-name');
+ await purpose.fill('   ');
+ await expect(next).toBeDisabled();
+ await purpose.fill('Track work for the team.');
+ await next.click();
+ const review=page.getByRole('dialog',{name:'Review creation',exact:true});
+ const note=review.getByRole('textbox',{name:'Approval note',exact:true});
+ const submit=review.getByRole('button',{name:'Create repository',exact:true});
+ await expect(review.getByText('synthetic-workspace/original-name',{exact:true})).toBeVisible();
+ await expect(review.getByText('Private',{exact:true})).toBeVisible();
+ await expect(review.getByText('Track work for the team.',{exact:true})).toBeVisible();
+ await expect(review.getByText('Projects, Wiki, Discussions',{exact:true})).toBeVisible();
+ await expect(review.getByText('Squash only',{exact:true})).toBeVisible();
+ await expect(review.getByRole('checkbox')).toHaveCount(0);
+ await expect(submit).toBeDisabled();
+ await note.fill(' 12345678901   ');
+ await expect(submit).toBeDisabled();
+ await expect(note).toHaveAccessibleDescription('Enter 1 more character.');
+ await note.fill('123456789012');
+ await expect(submit).toBeEnabled();
+ const reason='Create a shared project for the team.';
+ await note.fill(reason);
+ await page.keyboard.press('Escape');
+ await expect(review).toHaveCount(0);
+ await expect(name).toHaveValue('original-name');
+ await next.click();
+ await expect(note).toHaveValue(reason);
+ await review.getByRole('button',{name:'Edit details'}).click();
+ await name.fill('corrected-name');
+ await form.getByRole('button',{name:'Repository visibility'}).click();
+ await page.getByRole('option',{name:'Public',exact:true}).click();
+ await form.getByRole('button',{name:'Repository use'}).click();
+ await page.getByRole('option',{name:'Shared — several projects'}).click();
+ await next.click();
+ await expect(review.getByText('synthetic-workspace/corrected-name',{exact:true})).toBeVisible();
+ await expect(review.getByText(/Anyone can view/)).toBeVisible();
+ await expect(review.getByText('Shared — several projects')).toBeVisible();
+ await expect(note).toHaveValue(reason);
+ expect(sent).toHaveLength(0);
+ try {
+   await submit.click();
+   await expect.poll(()=>sent.length).toBe(1);
+   await expect(review.getByText('Creating repository…').first()).toBeVisible();
+   await expect(review.getByRole('button',{name:'Edit details'})).toBeDisabled();
+   await expect(note).toBeDisabled();
+   await page.keyboard.press('Escape');
+   await expect(review).toBeVisible();
+ }finally{finish();}
+ await expect(page.getByRole('heading',{name:'Repository created',exact:true})).toBeVisible();
+ await expect(review).toHaveCount(0);
+ expect(sent).toHaveLength(1);
+ expect(sent[0]).toMatchObject({repositoryName:'corrected-name',repositoryOwner:'synthetic-workspace',visibility:'public',
+   approvalNote:reason,templateReviewed:true,custodyKind:'shared-owner-repo',workspaceOwnerRef:'repo:synthetic-workspace--corrected-name'});
+ expect(writes).toEqual([]);
+});
+
+async function creationHistory(page){
+ await page.getByRole('button',{name:'Creation history',exact:true}).click();
+ const history=page.getByRole('dialog',{name:'Creation history',exact:true});
+ await expect(history).toBeVisible();
+ return history;
+}
 
 test("completed repository requests are immutable readback and do not request fresh approval",async({page})=>{
  const {writes}=await setup(page);
@@ -399,15 +555,17 @@ test("completed repository requests are immutable readback and do not request fr
  await expect(control.getByText("Workspace registration complete",{exact:true})).toBeVisible();
  await expect(control.locator('[data-repository-intake-open]')).toHaveCount(0);
  await expect(control.locator('[data-teras-record-control-overview-grid]').getByRole('button',{name:'Proposal requests',exact:true})).toHaveCount(0);
- await control.getByRole('button',{name:'Create repository',exact:true}).click();
- let request=page.getByRole('dialog',{name:'Create a repository',exact:true});
- await request.getByRole('button',{name:'Repository request',exact:true}).click();
- await page.getByRole('option',{name:/synthetic-source.*Completed/}).click();
- request=page.getByRole('dialog',{name:'Repository request',exact:true});
+ const history=await creationHistory(page);
+ await history.getByRole('button',{name:/synthetic-source.*Completed/}).click();
+ const request=page.getByRole('dialog',{name:'Repository request',exact:true});
  await expect(request.getByRole('heading',{name:'Repository created',exact:true})).toBeVisible();
  await expect(request.getByRole('textbox')).toHaveCount(0);
  await expect(request.locator('[data-repository-request-submit]')).toHaveCount(0);
  await expect(request.getByText('Required',{exact:true})).toHaveCount(0);
+ await request.getByRole('button',{name:'Back to creation history'}).click();
+ await history.getByRole('button',{name:'Close creation history'}).click();
+ await control.getByRole('button',{name:'Create repository',exact:true}).click();
+ await expect(page.getByRole('textbox',{name:'Repository name',exact:true})).toHaveValue('');
  expect(writes).toEqual([]);
 });
 
@@ -422,21 +580,135 @@ test("Proposal requests open from the workspace header outside repository creati
  expect(writes).toEqual([]);
 });
 
-test("switching repository requests preserves unsaved input until explicit discard",async({page})=>{
+test("a creation draft requires explicit discard before returning to Repository actions",async({page})=>{
  const {writes}=await setup(page);
  await page.getByRole('button',{name:'Create repository',exact:true}).click();
  const request=page.getByRole('dialog',{name:'Create a repository',exact:true});
- await request.getByRole('textbox',{name:'Repository name',exact:true}).fill('new-unsaved-repository');
- const switchRequest=async()=>{
-  await request.getByRole('button',{name:'Repository request',exact:true}).click();
-  await page.getByRole('option',{name:/synthetic-source.*Completed/}).click();
-  return page.getByRole('alertdialog',{name:'Switch repository request?',exact:true});
- };
- let guard=await switchRequest();await expect(guard).toBeVisible();
+ const name=request.getByRole('textbox',{name:'Repository name',exact:true});
+ await name.fill('new-unsaved-repository');
+ const back=request.getByRole('button',{name:'Back to Repository',exact:true});
+ const guard=page.getByRole('alertdialog',{name:'Close repository draft?',exact:true});
+ await back.click();
  await guard.getByRole('button',{name:'Keep Editing',exact:true}).click();
- await expect(request.getByRole('textbox',{name:'Repository name',exact:true})).toHaveValue('new-unsaved-repository');
- guard=await switchRequest();await guard.getByRole('button',{name:'Discard draft',exact:true}).click();
- await expect(page.getByRole('dialog',{name:'Repository request',exact:true}).getByRole('heading',{name:'Repository created',exact:true})).toBeVisible();
+ await expect(name).toHaveValue('new-unsaved-repository');
+ await back.click();
+ await guard.getByRole('button',{name:'Discard draft',exact:true}).click();
+ await expect(request).toHaveCount(0);
+ await creationHistory(page);
+ expect(writes).toEqual([]);
+});
+
+test("creation history distinguishes a failed read, a page with no creations and an exhausted history",async({page})=>{
+ const {writes,result}=await setup(page,{provisionAvailable:false});
+ const linked=attachmentResponse({
+   requestId:'repository-custody-request:linked',repositoryId:'repo-provider-123456789',providerRepositoryId:'123456789',
+   providerHost:'github.com',repositoryOwner:'example-org',repositoryName:'manual-source',requestedAt:'2026-09-11T08:00:00Z',
+   workspaceOwnerRef:'repo:manual-source',custodyKind:'dedicated-owner-repo',approvalNote:'Link this existing repository.',
+ });
+ const cursor='a'.repeat(64),reads=[];
+ await page.route('**/api/repositories/custody/requests*',route=>{
+   const query=new URL(route.request().url()).searchParams;
+   reads.push(query.get('cursor'));
+   if(reads.length===1)return route.fulfill({status:503,json:{error:"Offline",retryable:true}});
+   if(reads.length===2)return route.fulfill({json:{schema_version:1,mode:'live',status:'current',error:null,records:[linked],next_cursor:cursor}});
+   return custodyPageFor(route,reads.length===3?[result]:[]);
+ });
+ const history=await creationHistory(page);
+ await expect(history.getByText('Creation history could not be loaded')).toBeVisible();
+ await history.getByRole('button',{name:/Retry/}).click();
+ await expect(history.getByText('No repository creation requests yet.')).toHaveCount(0);
+ await expect(history.getByText(/manual-source/)).toHaveCount(0);
+ await history.getByRole('button',{name:'Continue history'}).click();
+ await expect(history.getByRole('button',{name:/synthetic-source.*Completed/})).toBeVisible();
+ await history.getByRole('button',{name:'Close creation history'}).click();
+ await creationHistory(page);
+ await expect(history.getByText('No repository creation requests yet.')).toBeVisible();
+ expect(reads).toEqual([null,null,cursor,null]);
+ expect(writes).toEqual([]);
+});
+
+for(const correct of [false,true])test(`creation history ${correct?'corrects a partial creation':'resumes the original request'} without a second creation`,async({page})=>{
+ const {result,writes}=await setup(page,{custodyOrigin:'standalone',empty:true});
+ const original=result.request.request_id;
+ let record=provisioningResult(result.request,{status:'failed'});
+ if(correct){
+   record.retryable=record.failure.retryable=false;
+   record.next_action='request-correction';
+   record.provider_operation.provider_repository_id=result.provider_operation.provider_repository_id;
+ }
+ await page.route('**/api/repositories/custody/requests*',route=>custodyPageFor(route,[record]));
+ const submissions=[];
+ await page.route('**/api/repositories/provisioning/requests',route=>{
+   const intent=route.request().postDataJSON();
+   submissions.push(intent);
+   record=provisioningResult({...result.request,request_id:intent.requestId});
+   return route.fulfill({json:record});
+ });
+ const history=await creationHistory(page);
+ await history.getByRole('button',{name:/synthetic-source.*Failed/}).click();
+ const request=page.getByRole('dialog',{name:'Repository request',exact:true});
+ const review=page.getByRole('dialog',{name:'Review correction',exact:true});
+ const submit=correct ? review.getByRole('button',{name:'Apply reviewed correction'}) : request.getByRole('button',{name:'Resume original request'});
+ if(correct){
+   await request.getByRole('button',{name:'Review correction'}).click();
+   await expect(submit).toBeDisabled();
+   await expect(review.getByRole('textbox',{name:'Approval note'})).toHaveValue('');
+   await expect(review.getByText('Initial file')).toHaveCount(0);
+   await review.getByRole('textbox',{name:'Approval note'}).fill('Approve only the settings on the same repository.');
+ }
+ await submit.click();
+ await expect(request.getByRole('heading',{name:'Repository created',exact:true})).toBeVisible();
+ expect(submissions).toHaveLength(1);
+ if(correct){
+   expect(submissions[0].requestId).not.toBe(original);
+   expect(submissions[0].correctionOfRequestId).toBe(original);
+ }else expect(submissions[0]).toEqual({requestId:original,resume:true});
+ await request.getByRole('button',{name:'Back to creation history'}).click();
+ await expect(history.getByRole('button',{name:/synthetic-source.*Completed/})).toBeVisible();
+ expect(writes).toEqual([]);
+});
+
+test("creation history scrolls inside the list and keeps the selected page on return",async({page})=>{
+ const {writes,result}=await setup(page,{custodyOrigin:'standalone'});
+ const requests=Array.from({length:26},(_,i)=>provisioningResult({...result.request,
+   request_id:'repository-custody-request:archive-'+i,target:{...result.request.target,name:'archive-'+i},
+   requested_at:new Date(Date.parse(result.request.requested_at)-i*60000).toISOString(),
+ }));
+ const cursor='b'.repeat(64),reads=[];
+ await page.route('**/api/repositories/custody/requests*',route=>{
+   const after=new URL(route.request().url()).searchParams.get('cursor');
+   reads.push(after);
+   return route.fulfill({json:{schema_version:1,mode:'live',status:'current',error:null,
+     records:after?requests.slice(25):requests.slice(0,25),next_cursor:after?null:cursor}});
+ });
+ const history=await creationHistory(page);
+ const list=history.getByRole('list',{name:'Repository creation requests'});
+ await expect(list.getByRole('listitem')).toHaveCount(25);
+ expect(await list.evaluate(el=>el.scrollHeight>el.clientHeight && el.clientHeight>0)).toBe(true);
+ await list.evaluate(el=>{el.scrollTop=el.scrollHeight;});
+ await list.getByRole('button',{name:/archive-25 .*Completed/}).click();
+ await page.getByRole('button',{name:'Back to creation history'}).click();
+ await expect(list.getByRole('button',{name:/archive-25 .*Completed/})).toBeInViewport();
+ expect(reads).toEqual([null,cursor]);
+ expect(writes).toEqual([]);
+});
+
+test("Proposal can replace a denied creation only from its own request after all pages are checked",async({page})=>{
+ const {result,writes}=await setup(page,{empty:true});
+ const denied=provisioningResult(result.request,{status:"denied"});
+ await page.route('**/api/repositories/custody/requests*',route=>custodyPageFor(route,[denied]));
+ const history=await creationHistory(page);
+ await history.getByRole('button',{name:/synthetic-source.*Not approved/}).click();
+ await expect(page.getByRole('button',{name:'Start a new request'})).toHaveCount(0);
+ await page.getByRole('button',{name:'Back to creation history'}).click();
+ await history.getByRole('button',{name:'Close creation history'}).click();
+ await page.getByRole('radio',{name:/^Requests/}).click();
+ await page.locator('[data-repository-requests-surface] tbody').getByRole('button',{name:'Inspect',exact:true}).click();
+ await page.getByRole('button',{name:'Review repository creation'}).click();
+ await page.getByRole('button',{name:'Start a new request'}).click();
+ const form=page.getByRole('dialog',{name:'Create a repository',exact:true});
+ await expect(form.getByText('Synthetic pending repository gate',{exact:true})).toBeVisible();
+ await expect(form.getByRole('textbox',{name:'Repository name',exact:true})).toHaveValue('');
  expect(writes).toEqual([]);
 });
 
@@ -455,7 +727,7 @@ for(const requests of ["resolved","implemented"])test(`resolved request history 
  await expect(confirmation.getByRole('button',{name:'Confirm repository',exact:true})).toHaveCount(0);
  await confirmation.getByRole('button',{name:'Back to Requests',exact:true}).click();
  await control.getByRole('button',{name:'Open Proposal',exact:true}).click();
- const proposal=page.getByRole('dialog',{name:'Proposal Control',exact:true});
+ const proposal=page.getByRole('dialog',{name:'Proposals',exact:true});
  await expect(proposal.getByRole('row').filter({hasText:'Synthetic pending repository gate'})).toBeVisible();
  expect(writes).toEqual([]);
 });
@@ -470,7 +742,7 @@ test('resolved source decision without a historical receipt remains inspectable 
  await control.getByRole('button',{name:'View recorded decision',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Repository request',exact:true});
  await expect(dialog).toContainText('original confirmation receipt is not available');
- await expect(dialog).toContainText(result.provider_readback.canonical_url);
+ await expect(dialog.getByRole('link')).toHaveAttribute('href',result.provider_readback.canonical_url);
  await expect(dialog.getByRole('button',{name:'Create repository for this request',exact:true})).toHaveCount(0);
  await expect(dialog.getByRole('button',{name:'Confirm repository',exact:true})).toHaveCount(0);expect(writes).toEqual([]);
 });
@@ -480,7 +752,7 @@ test('incomplete request coverage never presents a first-page empty result as no
  const control=page.getByRole('dialog',{name:'Repositories',exact:true});
  await expect(control.locator('[data-repository-request-count]')).toHaveText('(—)');
  await control.getByRole('radio',{name:/^Requests/}).click();
- await expect(control.getByRole('navigation',{name:'Repository requests pages',exact:true}).getByRole('alert')).toContainText('Synthetic request source unavailable');
+ await expect(control.getByRole('alert')).toContainText('Synthetic request source unavailable');
  await expect(control.getByText('No repository requests need attention.',{exact:false})).toHaveCount(0);
  expect(writes).toEqual([]);
 });
@@ -508,8 +780,12 @@ test('an inspected original stays independently reachable when a later request p
  await expect(dialog.getByRole('textbox',{name:'Repository resolution notes',exact:true})).toBeEnabled();
  await dialog.getByRole('button',{name:'Back to Requests',exact:true}).click();
  await page.route('**/api/repositories/requests/register?*',r=>r.fulfill({status:503,json:{error:'Synthetic request page unavailable'}}));
- await control.getByRole('searchbox', {name:'Search repository requests'}).fill('pending');
- await expect(control.getByRole('navigation',{name:'Repository requests pages',exact:true}).getByRole('alert')).toContainText('Synthetic request page unavailable');
+ const search=control.getByRole('searchbox', {name:'Search repository requests'});
+ await search.fill('x'.repeat(129));
+ await expect(search).toHaveValue('x'.repeat(128));
+ await expect(control.getByText(/characters.*remaining/)).toHaveCount(0);
+ await search.fill('pending');
+ await expect(control.getByRole('alert')).toContainText('Synthetic request page unavailable');
  await expect(control.locator('[data-repository-request-count]')).toHaveText('(1)');
  await expect(control.locator('[data-repository-requests-surface] tbody tr')).toHaveCount(0);
  await expect(control.getByText('Read-only',{exact:true}).first()).toBeVisible();
@@ -524,9 +800,10 @@ for(const requests of ['stale','offline'])test(`${requests} request source canno
  const control=page.getByRole('dialog',{name:'Repositories',exact:true});
  await expect(control.locator('[data-repository-request-count]')).toHaveText('(—)');
  await control.getByRole('radio',{name:/^Requests/}).click();
- await expect(control.getByText('Current request count is unavailable.',{exact:false})).toBeVisible();
+ if(requests==='offline'){await expect(control.getByRole('alert')).toContainText('Synthetic request source unavailable');await expect(control.getByRole('button',{name:'Retry',exact:true})).toBeVisible();await expect(control.getByText('No repository requests need attention.',{exact:false})).toHaveCount(0)}
  if(requests==='stale'){
-  await expect(control.getByText('The request source is unavailable or incomplete. Refresh to check for current requests.',{exact:true})).toBeVisible();
+  await expect(control.getByRole('alert')).toContainText('The request source is unavailable or incomplete.');
+  await expect(control.getByRole('button',{name:'Retry',exact:true})).toBeVisible();
   await expect(control.locator('tbody tr')).toHaveCount(0);
   await expect(control.getByText('No repository requests need attention. Resolved requests remain available in history.',{exact:true})).toHaveCount(0);
   await expect(control.getByRole('button',{name:'Confirm repository',exact:true})).toHaveCount(0);
@@ -588,8 +865,10 @@ for(const custodyOrigin of ['other','standalone'])test(`${custodyOrigin} reposit
  await create.getByRole('textbox',{name:'Repository purpose',exact:true}).fill('New source created to fulfil this exact request.');
  await create.getByRole('button',{name:'Repository visibility',exact:true}).click();
  await page.getByRole('option',{name:'Private',exact:true}).click();
- await create.getByRole('button',{name:'Confirm provider baseline review',exact:true}).click();
- await create.getByRole('textbox',{name:'Provisioning approval note',exact:true}).fill('Approve creation for this exact Proposal request.');
+ await create.getByRole('button',{name:'Review creation',exact:true}).click();
+ const review=page.getByRole('dialog',{name:'Review creation',exact:true});
+ await expect(review.getByText('Synthetic pending repository gate',{exact:true})).toBeVisible();
+ await review.getByRole('textbox',{name:'Approval note',exact:true}).fill('Approve creation for this exact Proposal request.');
  let submitted, submissions=0;
  const statusReads=[];
  await page.route('**/api/repositories/provisioning/requests',async r=>{
@@ -601,7 +880,7 @@ for(const custodyOrigin of ['other','standalone'])test(`${custodyOrigin} reposit
    statusReads.push(decodeURIComponent(new URL(r.request().url()).pathname.split('/').at(-1)));
    await r.fulfill({status:503,json:{error:'Original creation unavailable',code:'synthetic_status_unavailable',mode:'live',status:'offline',retryable:true}});
  });
- await create.locator('[data-repository-request-submit]').click();
+ await review.getByRole('button',{name:'Create repository',exact:true}).click();
  await expect.poll(()=>submitted?.proposalId).toBe('idea-851');
  expect(submitted.repositoryName).toBe('new-request-source');
  await create.getByRole('button',{name:'Check creation status',exact:true}).click();
@@ -623,7 +902,7 @@ test('Proposal reuse chooses current Inventory and new-repository choice explain
  await disposition.getByRole('radio',{name:'Accept',exact:true}).click();
  await disposition.getByRole('radio',{name:'Existing Repo',exact:true}).click();
  await disposition.getByRole('button',{name:"Main implementation repository",exact:true}).click();
- await expect(page.getByRole('option',{name:'synthetic-source / repo:synthetic-source',exact:true})).toBeVisible();
+ await expect(page.getByRole('option',{name:'synthetic-source',exact:true})).toBeVisible();
  await expect(page.getByRole('option')).toHaveCount(2);
  await page.keyboard.press('Escape');
  await disposition.getByRole('radio',{name:'New Repo',exact:true}).click();
@@ -653,14 +932,17 @@ async function openStandaloneLink(page){
 
 test('standalone link works from an empty register without creation access and retains the actual result',async({page},testInfo)=>{
  const {writes}=await setup(page,{empty:true,requests:'none',provisionAvailable:false});
- let submitted,linked,release;
+ let submitted,linked,release,finishLookup;
  await page.route('**/api/repositories/register?*',r=>{
   const q=new URL(r.request().url()).searchParams,selection={query:q.get('q')??'',status:q.get('status')??'all',account:q.get('account')??'all'};
   const source=linked?projectRepositoryCustodyResults([], {[linked.request.request_id]:linked}):[];
   const records=projectRepositoryCurrentInventory(source,fixture.continuity,{mode:'not-configured'}).filter(row=>repositoryMatchesSelection(row,selection));
   return r.fulfill({json:{mode:'live',status:'current',error:null,records,page:{selection,next_cursor:null,total:null}}});
  });
- await page.route('**/api/repositories/custody/provider-repository?*',r=>r.fulfill({json:lookupFixture}));
+ await page.route('**/api/repositories/custody/provider-repository?*',async r=>{
+  await new Promise(resolve=>{finishLookup=resolve});
+  return r.fulfill({json:lookupFixture});
+ });
  await page.route(url=>url.pathname==='/api/repositories/custody/requests',async r=>{
   if(r.request().method()==='POST'){
    submitted=r.request().postDataJSON();linked=attachmentResponse(submitted);
@@ -673,29 +955,83 @@ test('standalone link works from an empty register without creation access and r
  await control.getByRole('searchbox',{name:'Search repositories',exact:true}).fill('unrelated previous search');
  const dialog=await openStandaloneLink(page);
  await dialog.getByRole('textbox',{name:'GitHub repository URL',exact:true}).fill(lookupFixture.canonical_url);
- await dialog.getByRole('button',{name:'Check repository',exact:true}).click();
+ const check=dialog.getByRole('button',{name:'Check repository',exact:true});
+ const idleBounds=await check.boundingBox();
+ await check.click();
+ const checking=dialog.getByRole('button',{name:'Checking…',exact:true});
+ await expect(checking).toBeDisabled();
+ await expect(checking).toHaveAttribute('aria-busy','true');
+ await expect(checking.locator('[data-teras-loading-signal]')).toHaveCount(1);
+ await expect(dialog.locator('[data-teras-loading-signal]')).toHaveCount(1);
+ await expect(dialog.locator('[data-teras-loading]')).toHaveCount(0);
+ await expect(dialog.getByRole('status')).toHaveCount(1);
+ await expect(dialog.getByRole('status')).toContainText('Checking repository details…');
+ await expect.poll(()=>checking.boundingBox()).toEqual(idleBounds);
+ await expect(dialog.getByRole('button',{name:'Back to Repository',exact:true})).toBeDisabled();
+ await expect(dialog.getByRole('button',{name:'Review link',exact:true})).toHaveCount(0);
+ await expect.poll(()=>!!finishLookup).toBe(true);
+ finishLookup();
  await expect(dialog.getByRole("link",{name:`${lookupFixture.owner}/${lookupFixture.name}`,exact:true})).toHaveAttribute("href",lookupFixture.canonical_url);
  await dialog.getByText('Workspace technical details',{exact:true}).click();
- await expect(dialog.getByRole('textbox',{name:'Workspace repository',exact:true})).toHaveValue('repo:example-org--manual-source');
+ await expect(dialog.getByRole('textbox',{name:'Workspace identifier',exact:true})).toHaveValue('repo:example-org--manual-source');
  await expect(dialog.getByRole('textbox',{name:/provider.*id/i})).toHaveCount(0);
  await expect(dialog.getByRole('button',{name:'Confirm repository was created for this request',exact:true})).toHaveCount(0);
- await dialog.getByRole('textbox',{name:'Link approval',exact:true}).fill('Link this existing source repository for the workspace.');
+ await expect(dialog.getByRole('textbox',{name:'Approval note',exact:true})).toHaveCount(0);
+ await expect(dialog.getByText('Checking repository details…',{exact:true})).toHaveCount(0);
+ await expect(check).toBeEnabled();
+ await expect(checking).toHaveCount(0);
+ await expect(check.locator('[data-teras-loading-signal]')).toHaveCount(0);
  for(const width of [1280,1700]){
   await page.setViewportSize({width,height:1000});
   await dialog.screenshot({path:testInfo.outputPath(`standalone-link-${width}.png`)});
  }
- await dialog.getByRole('button',{name:'Verify and link repository',exact:true}).click();
+ const next=dialog.locator('footer').getByRole('button',{name:'Review link',exact:true});
+ await next.click();
+ const review=page.getByRole('dialog',{name:'Review link',exact:true});
+ const facts=review.getByRole('table',{name:'Repository to approve'});
+ await expect(facts.getByRole('link')).toHaveAttribute('href',lookupFixture.canonical_url);
+ await expect(facts).toContainText('Private');
+ await expect(facts).toContainText('Dedicated');
+ await expect(facts).toContainText('example-org--manual-source');
+ const note=review.getByRole('textbox',{name:'Approval note',exact:true});
+ const confirm=review.getByRole('button',{name:'Verify and link repository',exact:true});
+ await expect(confirm).toBeDisabled();
+ await note.fill('  12345678901  ');
+ await expect(confirm).toBeDisabled();
+ await expect(review.getByText('Enter 1 more character.')).toBeVisible();
+ await note.fill('  123456789012  ');
+ await expect(confirm).toBeEnabled();
+ await review.getByRole('button',{name:'Edit details',exact:true}).click();
+ await expect(review).toHaveCount(0);
+ await expect(next).toBeFocused();
+ await dialog.getByRole('textbox',{name:'Workspace identifier',exact:true}).fill('repo:reviewed-alias');
+ await next.click();
+ await expect(facts).toContainText('reviewed-alias');
+ await expect(note).toHaveValue('  123456789012  ');
+ expect(submitted).toBeUndefined();
+ await confirm.click();
  await expect.poll(()=>Boolean(release)).toBe(true);
- await expect(dialog.getByRole('button',{name:'Back to Repository',exact:true})).toBeDisabled();
- await expect(dialog.getByRole('textbox',{name:'GitHub repository URL',exact:true})).toBeDisabled();
- await page.keyboard.press('Escape');await expect(dialog).toBeVisible();release();
+ await expect(confirm).toBeDisabled();
+ await expect(review.getByRole('button',{name:'Edit details'})).toBeDisabled();
+ await expect(review.getByText('Linking repository…',{exact:true})).toBeVisible();
+ await page.keyboard.press('Escape');await expect(review).toBeVisible();release();
+ await expect(review).toHaveCount(0);
+ expect(submitted.approvalNote).toBe('123456789012');
+ expect(submitted.workspaceOwnerRef).toBe('repo:reviewed-alias');
  await expect(dialog.getByRole('heading',{name:'Repository linked',exact:true})).toBeVisible();
  expect(submitted.providerRepositoryId).toBe(lookupFixture.provider_repository_id);
  expect(submitted.repositoryName).toBe(lookupFixture.name);expect(submitted.repositoryOwner).toBe(lookupFixture.owner);
  expect(submitted.proposalId).toBeUndefined();expect(submitted.createdForRequest).toBeUndefined();
- await expect(dialog.getByText('Workspace registration is a separate review',{exact:false})).toBeVisible();
+ await expect(dialog.getByText('Continue onboarding in Workspace Registry to use this repository in managed project work.',{exact:false})).toBeVisible();
  await dialog.getByRole('button',{name:'Open repository',exact:true}).click();
  await expect(dialog).toHaveCount(0);await expect(control.getByRole('row').filter({hasText:'manual-source'})).toBeVisible();
+ await control.getByRole('button',{name:'Inspect Repository',exact:true}).click();
+ await page.getByRole('button',{name:'View setup record',exact:true}).click();
+ const record=page.getByRole('dialog',{name:'Setup record',exact:true});
+ await expect(record.getByText('example-org/manual-source',{exact:true})).toBeVisible();
+ await expect(record.getByText('Linked',{exact:true})).toBeVisible();
+ await expect(record.getByText(/GitHub repository ID matched/)).toBeVisible();
+ await expect(record.getByText(/README|merge settings/)).toHaveCount(0);
  expect(writes).toEqual([]);
 });
 
@@ -716,14 +1052,20 @@ test('standalone link reads the same request after a lost response without submi
  const dialog=await openStandaloneLink(page);
  await dialog.getByRole('textbox',{name:'GitHub repository URL',exact:true}).fill(lookupFixture.canonical_url);
  await dialog.getByRole('button',{name:'Check repository',exact:true}).click();
- await dialog.getByRole('textbox',{name:'Link approval',exact:true}).fill('Approve this exact existing repository link.');
+ const review=page.getByRole('dialog',{name:'Review link',exact:true});
+ const next=dialog.getByRole('button',{name:'Review link',exact:true});
+ await next.click();
+ const note=review.getByRole('textbox',{name:'Approval note',exact:true});
+ await note.fill('Approve this exact existing repository link.');
+ await page.keyboard.press('Escape');await expect(review).toHaveCount(0);
  await dialog.getByRole('button',{name:'Back to Repository',exact:true}).click();
  const guard=page.getByRole('alertdialog',{name:'Discard repository link draft?',exact:true});await expect(guard).toBeVisible();
  await guard.getByRole('button',{name:/Keep Editing/i}).click();
- await expect(dialog.getByRole('textbox',{name:'Link approval',exact:true})).toHaveValue('Approve this exact existing repository link.');
- await dialog.getByRole('button',{name:'Verify and link repository',exact:true}).click();
+ await next.click();
+ await expect(note).toHaveValue('Approve this exact existing repository link.');
+ await review.getByRole('button',{name:'Verify and link repository',exact:true}).click();
  await expect(dialog.getByText('Synthetic link unavailable',{exact:true})).toBeVisible();
- await expect(dialog.getByRole('button',{name:'Verify and link repository',exact:true})).toBeDisabled();
+ await expect(next).toHaveCount(0);
  await dialog.getByRole('button',{name:'Check link status',exact:true}).click();
  await expect(dialog.getByRole('heading',{name:'Repository linked',exact:true})).toBeVisible();
  expect(submissions).toHaveLength(1);
@@ -739,13 +1081,15 @@ test('standalone link rejects mismatched and archived lookups and invalidates an
  await dialog.getByRole('textbox',{name:'GitHub repository URL',exact:true}).fill(lookupFixture.canonical_url);
  await dialog.getByRole('button',{name:'Check repository',exact:true}).click();
  await expect(dialog.getByText('The lookup returned another repository.',{exact:true})).toBeVisible();
- await expect(dialog.getByRole('textbox',{name:'Link approval',exact:true})).toHaveCount(0);
+ await expect(dialog.getByRole('button',{name:'Check repository',exact:true})).toBeEnabled();
+ await expect(dialog.locator('[data-teras-loading-signal]')).toHaveCount(0);
+ await expect(dialog.getByRole('button',{name:'Checking…',exact:true})).toHaveCount(0);
+ await expect(dialog.getByRole('button',{name:'Review link',exact:true})).toHaveCount(0);
  await dialog.getByRole('button',{name:'Check repository',exact:true}).click();
  await expect(dialog.getByText('Archived repositories cannot be linked.',{exact:false})).toBeVisible();
- await dialog.getByRole('textbox',{name:'Link approval',exact:true}).fill('Link this existing source repository for the workspace.');
- await expect(dialog.getByRole('button',{name:'Verify and link repository',exact:true})).toBeDisabled();
+ await expect(dialog.getByRole('button',{name:'Review link',exact:true})).toBeDisabled();
  await dialog.getByRole('textbox',{name:'GitHub repository URL',exact:true}).fill('https://github.com/example-org/another-source');
- await expect(dialog.getByRole('button',{name:'Verify and link repository',exact:true})).toHaveCount(0);
+ await expect(dialog.getByRole('button',{name:'Review link',exact:true})).toHaveCount(0);
  expect(writes).toEqual([]);
 });
 
@@ -755,7 +1099,7 @@ test('standalone link opens a known recorded repository without creating another
  await dialog.getByRole('textbox',{name:'GitHub repository URL',exact:true}).fill(result.provider_readback.canonical_url);
  await dialog.getByRole('button',{name:'Check repository',exact:true}).click();
  await expect(dialog.getByText('Already in Repositories',{exact:true})).toBeVisible();
- await expect(dialog.getByRole('textbox',{name:'Link approval',exact:true})).toHaveCount(0);
+ await expect(dialog.getByRole('button',{name:'Review link',exact:true})).toHaveCount(0);
  await dialog.getByRole('button',{name:'Open repository',exact:true}).click();
  await expect(dialog).toHaveCount(0);
  await expect(page.getByRole('dialog',{name:'Repositories',exact:true}).getByRole('row').filter({hasText:'synthetic-source'})).toBeVisible();
@@ -770,8 +1114,11 @@ test('standalone link allows lookup while missing approval authority blocks only
  await dialog.getByRole('textbox',{name:'GitHub repository URL',exact:true}).fill(lookupFixture.canonical_url);
  await dialog.getByRole('button',{name:'Check repository',exact:true}).click();
  await expect(dialog.getByRole("link",{name:`${lookupFixture.owner}/${lookupFixture.name}`,exact:true})).toHaveAttribute("href",lookupFixture.canonical_url);
- await dialog.getByRole('textbox',{name:'Link approval',exact:true}).fill('Prepare this link while approval setup is unavailable.');
- await expect(dialog.getByRole('button',{name:'Verify and link repository',exact:true})).toBeDisabled();
+ await dialog.getByRole('button',{name:'Review link',exact:true}).click();
+ const review=page.getByRole('dialog',{name:'Review link',exact:true});
+ await expect(review.getByRole('alert')).toContainText('The approval connection is unavailable');
+ await review.getByRole('textbox',{name:'Approval note',exact:true}).fill('Prepare this link while approval setup is unavailable.');
+ await expect(review.getByRole('button',{name:'Verify and link repository',exact:true})).toBeDisabled();
  expect(writes).toEqual([]);
 });
 
@@ -781,6 +1128,10 @@ test('method choice keeps creation separate and preserves an attachment draft th
  await expect(dialog.getByRole('button',{name:'Create repository for this request',exact:true})).toHaveCount(0);
  await dialog.getByRole('button',{name:'Repository to attach',exact:true}).click();
  await page.getByRole('option',{name:result.provider_readback.canonical_url,exact:true}).click();
+ const facts=dialog.getByRole('table',{name:'Recorded repository use',exact:true});
+ await expect(facts.getByText('Workspace identifier',{exact:true})).toBeVisible();
+ await expect(facts.getByText(result.request.requested_custody.workspace_owner_ref,{exact:true})).toBeVisible();
+ await expect(dialog.getByRole('textbox',{name:'Workspace identifier',exact:true})).toHaveCount(0);
  await dialog.getByRole('textbox',{name:'Attachment approval',exact:true}).fill('This repository was created manually for the requested project.');
  await expect(dialog.getByRole('button',{name:'Verify and attach repository',exact:true})).toBeDisabled();
  await dialog.getByRole('radio',{name:'Create new',exact:true}).click();
@@ -820,7 +1171,12 @@ test('manual repository URL resolves identity, requires purpose approval, attach
  await expect(page.getByRole('option')).toHaveCount(2);
  await page.getByRole('option',{name:'Shared — several projects',exact:true}).click();
  await dialog.getByText("Workspace technical details",{exact:true}).click();
- await expect(dialog.getByRole('textbox',{name:"Attachment workspace repository",exact:true})).toHaveValue('repo:example-org--manual-source');
+ const identifier=dialog.getByRole('textbox',{name:'Workspace identifier',exact:true});
+ await expect(identifier).toHaveValue('repo:example-org--manual-source');
+ await expect(dialog.getByText('Workspace identifier',{exact:true})).toBeVisible();
+ await expect(identifier).toHaveAccessibleDescription(/Generated from the GitHub account/);
+ await expect(dialog.locator('table input, table textarea')).toHaveCount(0);
+ await expect(identifier).toBeEditable();
  await expect(dialog.getByRole('textbox',{name:/provider.*id/i})).toHaveCount(0);
  const approve=dialog.getByRole('button',{name:'Verify and attach repository',exact:true});
  await expect(approve).toBeDisabled();
@@ -875,7 +1231,8 @@ test('attachment with no known repositories opens URL entry directly',async({pag
 
 async function registrationForm(page,options={}){
  const state=await setup(page,{posture:'unregistered',...options});
- await page.getByRole('dialog',{name:'Repositories',exact:true}).getByRole('button',{name:'Continue onboarding in Registry',exact:true}).click();
+ const action = options.internalRegistration === 'proposed' ? 'Continue review in Registry' : 'Start onboarding in Registry';
+ await page.getByRole('dialog',{name:'Repositories',exact:true}).getByRole('button',{name:action,exact:true}).click();
  await page.getByRole('dialog',{name:'Repository onboarding',exact:true}).getByRole('button',{name:'Continue onboarding',exact:true}).click();
  const form=page.getByRole('dialog',{name:'Repository onboarding details',exact:true});
  await expect(form.getByRole('button',{name:'Review onboarding',exact:true})).toBeEnabled();
@@ -1023,14 +1380,14 @@ test('active repository verification loads existing controls and prepares manual
  await page.route('**/api/repository-owner-bootstrap/requests?*',r=>r.fulfill({json:{mode:'live',projection:{records:[],pendingRequest:null}}}));
  await page.route('**/api/repository-owner-bootstrap/preparations',r=>{
   const input=r.request().postDataJSON();submitted.push(input);
-  if(input.evidenceProfile===null)return r.fulfill({json:{mode:'live',projection:{existing_owner_controls:{evidence_profile:profile},plan:null,preparation_digest:`sha256:${'a'.repeat(64)}`}}});
+  if(input.evidenceProfile===null)return r.fulfill({json:{mode:'live',projection:{existing_owner_controls:{evidence_profile_digest:'sha256:'+'a'.repeat(64),evidence_profile:profile},plan:null,preparation_digest:`sha256:${'a'.repeat(64)}`}}});
   return r.fulfill({status:409,json:{mode:'live',error:'Synthetic review checkpoint: no source request submitted.'}});
  });
  const control=page.getByRole('dialog',{name:'Repositories',exact:true});
- await control.getByRole('button',{name:'Application verification',exact:true}).click();
+ await control.getByRole('button',{name:'Verification plan',exact:true}).click();
  const form=page.locator('[data-surface-id="repository-owner-bootstrap"]');
- const dialog=page.getByRole('dialog',{name:'Application verification',exact:true});
- await expect(dialog.getByRole('heading',{name:'Application verification',exact:true})).toBeVisible();
+ const dialog=page.getByRole('dialog',{name:'Verification plan',exact:true});
+ await expect(dialog.getByRole('heading',{name:'Verification plan',exact:true})).toBeVisible();
  await expect(dialog.locator('header').getByText('synthetic-source',{exact:true})).toBeVisible();
  await expect(dialog.getByRole('button',{name:'Previous requests',exact:true})).toBeVisible();
  await expect(dialog.getByRole('button',{name:'Review verification change',exact:true})).toBeVisible();
@@ -1044,6 +1401,7 @@ test('active repository verification loads existing controls and prepares manual
  await expect(dialog.getByText('Synthetic review checkpoint: no source request submitted.',{exact:true})).toBeVisible();
  expect(submitted).toHaveLength(2);expect(submitted[0].evidenceProfile).toBeNull();
  expect(submitted[1].operation).toBe('configure-verification');
+ expect(submitted[1].expectedProfileDigest).toBe('sha256:'+'a'.repeat(64));
  expect(submitted[1].evidenceProfile.application_verification).toEqual({mode:'manual',manual_checks:[{id:'manual-1',action:'Add a task and refresh',expected_result:'The task remains visible'}]});
  expect(submitted[1].evidenceProfile.commands).toEqual(profile.commands);expect(writes).toEqual([]);
 });
@@ -1062,9 +1420,9 @@ test('verification history separates readable requests from the form and keeps e
   const id=decodeURIComponent(new URL(r.request().url()).pathname.split('/').at(-1));reads.push(id);
   return r.fulfill({json:{mode:'live',projection:id===previous.requestId?previous:verification}});
  });
- await page.route('**/api/repository-owner-bootstrap/preparations',r=>r.fulfill({json:{mode:'live',projection:{existing_owner_controls:{evidence_profile:{profile_id:'owner-source-controls',commands:[],application_verification:{mode:'manual',manual_checks:[]}}}}}}));
- await page.getByRole('dialog',{name:'Repositories',exact:true}).getByRole('button',{name:'Application verification',exact:true}).click();
- const dialog=page.getByRole('dialog',{name:'Application verification',exact:true});
+ await page.route('**/api/repository-owner-bootstrap/preparations',r=>r.fulfill({json:{mode:'live',projection:{existing_owner_controls:{evidence_profile_digest:'sha256:'+'a'.repeat(64),evidence_profile:{profile_id:'owner-source-controls',commands:[],application_verification:{mode:'manual',manual_checks:[]}}}}}}));
+ await page.getByRole('dialog',{name:'Repositories',exact:true}).getByRole('button',{name:'Verification plan',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Verification plan',exact:true});
  await dialog.getByRole('textbox',{name:'Check 1: action',exact:true}).fill('Draft change kept during inspection');
  await dialog.getByRole('button',{name:'Previous requests',exact:true}).click();
  const history=page.getByRole('dialog',{name:'Previous requests',exact:true});
@@ -1075,10 +1433,19 @@ test('verification history separates readable requests from the form and keeps e
  await expect(history.getByText(previous.requestId,{exact:true})).toHaveCount(0);
  await page.setViewportSize({width:2560,height:1440});
  await page.screenshot({path:testInfo.outputPath('setup-request-history-desktop.png'),animations:'disabled'});
- await history.getByRole('button',{name:'Inspect repository setup request 2',exact:true}).click();
+ const list=history.getByRole('list',{name:'Requests by last update'});
+ const cancelled=list.getByRole('listitem').first();
+ await expect(cancelled.locator('strong')).toHaveText('Verification plan');
+ await expect(cancelled.locator('time')).toHaveAttribute('datetime',verification.revision);
+ await expect(cancelled).toContainText('Cancelled');
+ await expect(list.getByText('Inspect request',{exact:true})).toHaveCount(0);
+ const inspect=list.getByRole('button',{name:'Inspect repository setup request 2',exact:true});
+ await inspect.press('Enter');
  const detail=page.getByRole('dialog',{name:'Repository setup',exact:true});
  await expect(detail.getByRole('button',{name:'Resume request',exact:true})).toHaveCount(0);
  await expect(detail.getByRole('heading',{name:'Merged source verified',exact:true})).toBeVisible();
+ const back=detail.getByRole('button',{name:'Back to requests',exact:true});
+ await expect(back).toBeFocused();
  await expect(detail).toContainText('Temporary source access is closed.');
  await expect(detail.getByRole('button',{name:'Open merged pull request',exact:true})).toBeVisible();
  await page.screenshot({path:testInfo.outputPath('setup-verified-source-desktop.png'),animations:'disabled'});
@@ -1088,16 +1455,23 @@ test('verification history separates readable requests from the form and keeps e
  await technical.click();
  await expect(detail.getByText(previous.requestId,{exact:true})).toBeVisible();
  await expect(detail.getByText(previous.completion.revision,{exact:true})).toBeVisible();
- await detail.getByRole('button',{name:'Back to requests',exact:true}).click();
+ await back.press('Enter');
+ await expect(inspect).toBeFocused();
  await expect(history.getByRole('listitem')).toHaveCount(2);
+ await cancelled.getByRole('button').click();
+ const withdrawn=page.getByRole('dialog',{name:'Verification plan',exact:true}).filter({hasText:verification.requestId});
+ await expect(withdrawn.getByText(verification.requestId,{exact:true})).toBeVisible();
+ await expect(withdrawn.getByText('Technical details',{exact:true})).toHaveCount(0);
+ await expect(withdrawn.getByRole('button',{name:'Resume request'})).toHaveCount(0);
+ await withdrawn.getByRole('button',{name:'Back to requests',exact:true}).click();
  await history.getByRole('button',{name:'Back to draft',exact:true}).click();
  await expect(dialog.getByRole('textbox',{name:'Check 1: action',exact:true})).toHaveValue('Draft change kept during inspection');
- expect(reads).toEqual([previous.requestId]);expect(writes).toEqual([]);
+ expect(reads).toEqual([previous.requestId,verification.requestId]);expect(writes).toEqual([]);
 });
 
 test('verification edits preserve saved IDs and keep drafts across mode switches', async ({page}, info) => {
  const {writes}=await setup(page,{requests:'none'});
- const profile={profile_id:'owner-source-controls',commands:[{
+ const profile={schema_version:1,owner_repo:'synthetic-source',profile_id:'owner-source-controls',commands:[{
   id:'retained-command',kind:'tests',scope:'application',name:'Existing tests',executable:'npm',args:['test'],
   fidelity:'pure-unit',conformance_binding:'none',timeout_seconds:120,
  }],application_verification:{mode:'mixed',manual_checks:[
@@ -1108,12 +1482,12 @@ test('verification edits preserve saved IDs and keep drafts across mode switches
  await page.route('**/api/repository-owner-bootstrap/requests?*',r=>r.fulfill({json:{mode:'live',projection:{records:[],pendingRequest:null}}}));
  await page.route('**/api/repository-owner-bootstrap/preparations',r=>{
   const input=r.request().postDataJSON();
-  if(input.evidenceProfile===null)return r.fulfill({json:{mode:'live',projection:{existing_owner_controls:{evidence_profile:profile}}}});
+  if(input.evidenceProfile===null)return r.fulfill({json:{mode:'live',projection:{existing_owner_controls:{evidence_profile_digest:'sha256:'+'a'.repeat(64),evidence_profile:profile}}}});
   preparations.push(input.evidenceProfile);return r.fulfill({status:409,json:{error:'Stopped after inspecting the exact draft.'}});
  });
- await page.getByRole('button',{name:'Application verification',exact:true}).click();
- const form=page.getByRole('dialog',{name:'Application verification',exact:true});
- const mode='How will you verify application behavior?';
+ await page.getByRole('button',{name:'Verification plan',exact:true}).click();
+ const form=page.getByRole('dialog',{name:'Verification plan',exact:true});
+ const mode='How should this project be checked?';
  await expect(form.getByRole('table',{name:'Saved verification plan'})).toContainText('Both manual checks and automated tests');
  await form.getByRole('button',{name:'Remove selected check',exact:true}).click();
  const first=form.getByRole('textbox',{name:'Check 1: action',exact:true});
@@ -1122,7 +1496,7 @@ test('verification edits preserve saved IDs and keep drafts across mode switches
  await form.getByRole('button',{name:'Add manual check',exact:true}).click();
  await form.getByRole('textbox',{name:'Check 2: action',exact:true}).fill('Refresh the app');
  await form.getByRole('textbox',{name:'Expected result',exact:true}).fill('The saved item remains');
- await chooseRegistration(page,form,mode,'Run existing automated tests');
+ await chooseRegistration(page,form,mode,'Existing automated tests');
  await expect(form.getByRole('textbox',{name:'Check 2: action',exact:true})).toHaveCount(0);
  await chooseRegistration(page,form,mode,'Both manual checks and automated tests');
  await expect(form.getByRole('textbox',{name:'Check 2: action',exact:true})).toHaveValue('Refresh the app');
@@ -1173,9 +1547,9 @@ test('closing repository access shows its pending state and the verified result 
   return route.fulfill({json:{mode:'live',projection:request}});
  });
  await page.setViewportSize({width:2560,height:1440});
- await page.getByRole('button',{name:'Application verification',exact:true}).click();
- const dialog=page.getByRole('dialog',{name:'Application verification',exact:true});
- await dialog.getByRole('button',{name:'Open application verification request',exact:true}).click();
+ await page.getByRole('button',{name:'Verification plan',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Verification plan',exact:true});
+ await dialog.getByRole('button',{name:'Open verification plan request',exact:true}).click();
  await dialog.getByRole('button',{name:'Verify merge and close access',exact:true}).click();
  await expect(dialog.getByText('Merged · closing access',{exact:true})).toBeVisible();
  await expect(dialog.getByRole('button',{name:'Withdraw request',exact:true})).toHaveCount(0);
@@ -1212,8 +1586,8 @@ test('a pending setup opens its exact operation and distinguishes withdrawal sta
   }
   return route.fulfill({json:{mode:'live',projection:request}});
  });
- await page.getByRole('button',{name:'Application verification',exact:true}).click();
- const verification=page.getByRole('dialog',{name:'Application verification',exact:true});
+ await page.getByRole('button',{name:'Verification plan',exact:true}).click();
+ const verification=page.getByRole('dialog',{name:'Verification plan',exact:true});
  await expect(verification).toContainText('Finish or withdraw this repository setup before changing its verification plan.');
  await verification.getByRole('button',{name:'Open repository setup request',exact:true}).click();
  const setupDialog=page.getByRole('dialog',{name:'Repository setup',exact:true});
@@ -1243,14 +1617,20 @@ test('History has no permanent refresh and replaces a failed provider section wi
  await page.route('**/api/repositories/lifecycle/repositories/**',route=>route.fulfill({json:{mode:'live',status:'current',audit:lifecycleAuditFor(result,'active'),error:null,observedAt:'2026-06-21T10:00:00Z'}}));
  await page.getByRole('button',{name:'Review Repository',exact:true}).click();
  const details=page.getByRole('dialog',{name:'Repository details',exact:true});
- await details.getByRole('button',{name:'View records',exact:true}).click();
- const records=page.getByRole('dialog',{name:'Repository records',exact:true});
- const checkGitHub=records.getByRole('button',{name:'Check GitHub status',exact:true});
+ const checkGitHub=details.getByRole('button',{name:'Check GitHub status',exact:true});
  await expect(lookups).toBe(0);
  await checkGitHub.click();
  const history=page.getByRole('dialog',{name:'Repository History',exact:true});
  await expect(history.getByText('Archived',{exact:true})).toBeVisible();
- await expect(history.getByText('Registered',{exact:true}).first()).toBeVisible();
+ const registration=history.getByRole('region',{name:'Workspace registration',exact:true});
+ await expect(registration.getByText('Registered',{exact:true})).toHaveCount(1);
+ await expect(registration.getByText('Workspace name',{exact:true})).toBeVisible();
+ const references=registration.getByText('Technical details',{exact:true});
+ await expect(history.getByText('Technical details',{exact:true})).toHaveCount(1);
+ await references.click();
+ await expect(registration.getByText('Record source',{exact:true})).toBeVisible();
+ await expect(registration.getByText('Lifecycle record',{exact:true})).toBeVisible();
+ await references.click();
  await history.getByRole('button',{name:/Repository creation,/}).click();
  const event = history.getByRole('region',{name:'Event details',exact:true});
  await expect(event.getByRole('heading',{name:'Repository creation',exact:true})).toBeVisible();
@@ -1273,13 +1653,34 @@ test('History has no permanent refresh and replaces a failed provider section wi
  const failure=history.getByRole('alert').filter({hasText:'GitHub status could not be loaded'});
  await expect(failure.getByRole('button',{name:'Retry',exact:true})).toBeVisible();
  await expect(history.getByText('Observed at',{exact:true})).toHaveCount(0);
+ const github=history.getByRole('region',{name:'GitHub status',exact:true});
+ await expect(github.getByText('Earlier status',{exact:true})).toBeVisible();
+ await expect(github.getByText('Archived',{exact:true})).toBeVisible();
+ await expect(github.getByText('Last checked',{exact:true})).toHaveCount(0);
  await failure.screenshot({path:test.info().outputPath('provider-retry.png')});
  await failure.getByRole('button',{name:'Retry',exact:true}).click();
  await expect(history.getByText('Reading GitHub status…',{exact:true})).toBeVisible();
  pendingResolve();
  await expect(history.getByText('Archived',{exact:true})).toBeVisible();
  await expect(history.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
+ await expect(github.getByText('Earlier status',{exact:true})).toHaveCount(0);
+ await expect(github.getByText('Last checked',{exact:true})).toBeVisible();
  expect(lookups).toBe(3);expect(writes).toEqual([]);
+});
+
+test('repository timeline with tracking off limits the empty result to the records actually checked',async({page})=>{
+ const {writes}=await setup(page);
+ await page.route('**/api/repositories/custody/requests*',route=>
+  new URL(route.request().url()).searchParams.has('provider_repository_id')?custodyPageFor(route,[]):route.fallback());
+ await page.getByRole('button',{name:'Review Repository',exact:true}).click();
+ await page.getByRole('button',{name:'View History',exact:true}).click();
+ const timeline=page.getByRole('region',{name:'Repository timeline'});
+ await expect(timeline.getByText('No creation or linking records for this repository.')).toBeVisible();
+ await expect(timeline.getByRole('status')).toContainText('Limited history');
+ await expect(timeline.getByRole('alert')).toHaveCount(0);
+ await expect(timeline.getByText('0 events')).toHaveCount(0);
+ await expect(timeline.getByRole('button')).toHaveCount(0);
+ expect(writes).toEqual([]);
 });
 
 test('a temporary History source failure retains available events until Retry succeeds',async({page})=>{
@@ -1293,29 +1694,129 @@ test('a temporary History source failure retains available events until Retry su
  await page.getByRole('button',{name:'Review Repository',exact:true}).click();
  await page.getByRole('button',{name:'View History',exact:true}).click();
  const history=page.getByRole('dialog',{name:'Repository History',exact:true});
- const failure=history.getByRole('alert').filter({hasText:'History could not be loaded'});
- await expect(failure.getByRole('button',{name:'Retry',exact:true})).toBeVisible();
- await expect(history.getByRole('list',{name:'Repository receipt timeline'})).toContainText('Repository creation');
- const parent=failure.locator('..'),button=failure.getByRole('button',{name:'Retry',exact:true});
- const a=await parent.boundingBox(),b=await button.boundingBox();
- expect(Math.abs((b.x+b.width/2)-(a.x+a.width/2))).toBeLessThan(4);
- await history.screenshot({path:test.info().outputPath('history-retry.png')});
- await button.click();
- await expect(history.getByText(/Loading history|Reading the available history sources/).first()).toBeVisible();
- await expect(history.getByRole('list',{name:'Repository receipt timeline'})).toContainText('Repository creation');
+ const timeline=history.getByRole('region',{name:'Repository timeline'});
+ const warning=timeline.getByRole('alert');
+ const list=timeline.getByRole('list',{name:'Repository receipt timeline'});
+ await expect(warning).toContainText('Archive, restore and workspace changes are unavailable.');
+ await expect(timeline.getByText('History could not be loaded')).toHaveCount(0);
+ await expect(timeline.getByRole('table')).toHaveCount(0);
+ await expect(list).toContainText('Repository creation');
+ await list.getByRole('button',{name:/Repository creation/}).click();
+ const details=history.getByRole('region',{name:'Event details'});
+ const selected=details.getByRole('heading',{name:'Repository creation',exact:true});
+ await expect(selected).toBeVisible();
+ const button=warning.getByRole('button',{name:'Retry',exact:true});
+ const a=await warning.boundingBox(),b=await button.boundingBox(),c=await list.boundingBox();
+ // Keep the message and recovery together inside the frame, above the list.
+ const inset=a.x+a.width-(b.x+b.width);
+ expect(inset).toBeGreaterThan(0);
+ expect(inset).toBeLessThan(20);
+ expect(b.y).toBeGreaterThan(a.y);
+ expect(b.y+b.height).toBeLessThan(a.y+a.height);
+ expect(a.y+a.height).toBeLessThan(c.y);
+ await expect(warning.locator('[data-tone="danger"]')).toBeVisible();
+ expect(await warning.evaluate(el=>parseFloat(getComputedStyle(el).borderTopWidth))).toBeGreaterThan(0);
+ await page.screenshot({path:test.info().outputPath('history-retry.png'),animations:'disabled'});
+ await button.press('Enter');
+ await expect(timeline).toBeFocused();
+ await expect(timeline.getByText(/Loading history/)).toBeVisible();
+ await expect(timeline.locator('[data-teras-loading-signal]')).toHaveCount(1);
+ await expect(list).toContainText('Repository creation');
+ await expect(selected).toBeVisible();
+ await expect.poll(()=>typeof finish).toBe('function');
  finish();
- await expect(history.getByText('Repository creation',{exact:true})).toBeVisible();
- await expect(history.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
+ await expect(timeline.getByText('Select an event to see its details.')).toBeVisible();
+ await expect(timeline.getByRole('alert')).toHaveCount(0);
+ await expect(selected).toBeVisible();
+ await expect(timeline.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
  expect(reads).toBe(2);expect(writes).toEqual([]);
 });
 
-test('missing GitHub reader setup explains the failure without offering Retry',async({page})=>{
- const {writes}=await setup(page);
+test('repository timeline distinguishes a failed read from no events and retries only the unavailable sources',async({page})=>{
+ const {writes}=await setup(page,{lifecycle:'not-initialized'});
+ let links=0,changes=0,release,github=0;
+ await page.route('**/api/repositories/custody/provider-repository?*',route=>{github++;return route.fallback()});
+ await page.route('**/api/repositories/custody/requests*',route=>{
+  if(!new URL(route.request().url()).searchParams.has('provider_repository_id'))return route.fallback();
+  if(++links===1)return route.fulfill({status:503,json:{retryable:true}});
+  return custodyPageFor(route,[]);
+ });
+ await page.route('**/api/repositories/lifecycle/repositories/**',async route=>{
+  if(++changes===1){
+   await new Promise(resolve=>{release=resolve});
+   return route.fulfill({status:502,json:{mode:'live',status:'offline',retryable:true,code:'repository_lifecycle_oos_unavailable',error:'Temporary read failure'}});
+  }
+  return route.fallback();
+ });
+ await page.getByRole('button',{name:'Review Repository',exact:true}).click();
+ await page.getByRole('button',{name:'View History',exact:true}).click();
+ const timeline=page.getByRole('region',{name:'Repository timeline'});
+ const retry=timeline.getByRole('button',{name:'Retry',exact:true});
+ await expect(timeline.getByText('Reading repository history…',{exact:true})).toBeVisible();
+ await expect(timeline.getByText('0 events')).toHaveCount(0);
+ await expect(timeline.locator('[data-teras-loading-signal]')).toHaveCount(1);
+ await expect.poll(()=>typeof release).toBe('function');
+ release();
+ await expect(timeline.getByRole('alert')).toContainText('History could not be loaded');
+ await expect(timeline.getByRole('alert')).toContainText('Creation and linking');
+ await expect(timeline.getByRole('alert')).toContainText('Archive, restore');
+ await expect(timeline.getByText('0 events')).toHaveCount(0);
+ await expect(timeline.getByText(/No recorded actions/)).toHaveCount(0);
+ const box=await timeline.boundingBox(),action=await retry.boundingBox();
+ expect(Math.abs((box.x+box.width/2)-(action.x+action.width/2))).toBeLessThan(3);
+ await page.screenshot({path:test.info().outputPath('history-unavailable.png'),animations:'disabled'});
+ await retry.click();
+ await expect(timeline.getByText('No recorded actions for this repository.')).toBeVisible();
+ await expect(timeline.getByText('0 events',{exact:true})).toBeVisible();
+ await expect(timeline.getByRole('alert')).toHaveCount(0);
+ await expect(retry).toHaveCount(0);
+ expect([links,changes,github]).toEqual([2,2,1]);
+ expect(writes).toEqual([]);
+});
+
+test('repository timeline keeps archive events when creation history is denied and checks access independently',async({page})=>{
+ const {result,writes}=await setup(page);
+ let links=0,changes=0;
+ await page.route('**/api/repositories/custody/requests*',route=>{
+  if(!new URL(route.request().url()).searchParams.has('provider_repository_id'))return route.fallback();
+  return ++links===1?route.fulfill({status:403,json:{}}):custodyPageFor(route,[result]);
+ });
+ await page.route('**/api/repositories/lifecycle/repositories/**',route=>{
+  changes++;
+  const audit=lifecycleAuditFor(result,'archived');
+  audit.history.push({action:'archive-provider',outcome:'succeeded',completed_at:'2026-06-20T08:00:00Z',
+   receipt_ref:{uri:'oos://receipts/example-archive.json',digest:'sha256:'+'2'.repeat(64)},reversal_of_receipt_ref:null});
+  return route.fulfill({json:{mode:'live',status:'current',audit,error:null,observedAt:'2026-06-21T10:00:00Z'}});
+ });
+ await page.getByRole('button',{name:'Review Repository',exact:true}).click();
+ await page.getByRole('button',{name:'View History',exact:true}).click();
+ const timeline=page.getByRole('region',{name:'Repository timeline'});
+ await expect(timeline.getByRole('alert')).toContainText('Check your sign-in or permissions');
+ await expect(timeline.getByText('Repository creation',{exact:true})).toHaveCount(0);
+ const archive=timeline.getByRole('button',{name:/Archived on GitHub/});
+ await archive.click();
+ await timeline.getByRole('button',{name:'Check access again'}).click();
+ await expect(timeline.getByText('Repository creation',{exact:true})).toBeVisible();
+ await expect(timeline.getByRole('listitem')).toHaveCount(2);
+ await expect(archive).toHaveAttribute('aria-pressed','true');
+ await expect(timeline.getByRole('alert')).toHaveCount(0);
+ expect([links,changes]).toEqual([2,1]);expect(writes).toEqual([]);
+});
+
+test('missing GitHub reader setup leaves a healthy timeline untouched and offers no Retry',async({page})=>{
+ const {writes}=await setup(page,{lifecycle:'not-initialized'});
  await page.route('**/api/repositories/custody/provider-repository?*',route=>route.fulfill({status:503,json:{code:'repository_provider_not_configured',retryable:false,error:'The provider identity is not active'}}));
  await page.getByRole('button',{name:'Review Repository',exact:true}).click();
  await page.getByRole('button',{name:'View History',exact:true}).click();
  const history=page.getByRole('dialog',{name:'Repository History',exact:true});
  await expect(history.getByText('GitHub connection needs setup',{exact:true})).toBeVisible();
+ const timeline=history.getByRole('region',{name:'Repository timeline'});
+ await expect(timeline.getByText('Select an event to see its details.')).toBeVisible();
+ await expect(timeline.getByRole('listitem')).toHaveCount(1);
+ await expect(timeline.getByText('1 event',{exact:true})).toBeVisible();
+ await expect(timeline.getByRole('alert')).toHaveCount(0);
+ await expect(timeline.getByRole('table')).toHaveCount(0);
+ await page.screenshot({path:test.info().outputPath('history-current.png'),animations:'disabled'});
  await expect(history.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
  await expect(history.getByRole('button',{name:'Refresh history',exact:true})).toHaveCount(0);
  expect(writes).toEqual([]);
@@ -1335,6 +1836,33 @@ test('a repository in a different account explains the access boundary without o
  expect(writes).toEqual([]);
 });
 
+
+function reviewFor(result, count=0) {
+ return {action:"archive-provider",repository_id:result.provider_readback.repository_identity.provider_repository_id,
+  full_name:result.provider_readback.canonical_url.replace("https://github.com/","").replace(/\.git$/,""),
+  provider_version:"etag-before",binding_digest:"sha256:"+"a".repeat(64),
+  impact_assessment_ref:{digest:"sha256:"+"d".repeat(64),uri:"wgcf://repository-lifecycle/impact/"+"d".repeat(64)},
+  finding_count:count,blocking_finding_count:count,consumers:{repos:0,products:count,components:0}};
+}
+
+test("lifecycle cannot approve a missing check and retry only reads the selected repository",async ({page})=>{
+ const {writes,result}=await setup(page,{lifecycle:"not-initialized"});
+ let checks=0;
+ await page.route("**/api/repositories/lifecycle/reviews/*/*",r=>{
+   checks++;
+   return r.fulfill({json:{...reviewFor(result),...(checks===1?{repository_id:"7"}:{})}});
+ });
+ await page.getByRole("button",{name:"Review Repository",exact:true}).click();
+ await page.getByRole("button",{name:"Manage Lifecycle",exact:true}).click();
+ const dialog=page.getByRole("dialog",{name:"Repository Lifecycle"});
+ await dialog.getByRole("radio",{name:/^Archive on GitHub/}).click();
+ await dialog.getByRole("button",{name:"Review action"}).click();
+ await expect(dialog.getByText("Review unavailable")).toBeVisible();
+ await expect(dialog.getByRole("button",{name:"Confirm repository lifecycle action"})).toHaveCount(0);
+ await dialog.getByRole("button",{name:"Retry check"}).click();
+ await expect(dialog.getByRole("textbox",{name:"Approval note"})).toBeVisible();
+ expect(checks).toBe(2);expect(writes).toEqual([]);
+});
 
 test("lifecycle separates GitHub from Workspace Registry and protects an unsent approval", async ({page}) => {
  const {writes}=await setup(page,{lifecycle:"not-initialized"});
@@ -1436,7 +1964,8 @@ test("lifecycle retains the original archive after a lost reply and checks it be
 
 test("lifecycle recorded blockers require a response and justification without changing owner authority", async ({page},info) => {
  const {writes,result}=await setup(page,{lifecycle:"not-initialized"});
- const audit=lifecycleAuditFor(result);audit.impact_summary.blocking_finding_count=1;audit.impact_summary.finding_count=1;
+ const audit=lifecycleAuditFor(result);
+ await page.route("**/api/repositories/lifecycle/reviews/*/*",r=>r.fulfill({json:reviewFor(result,1)}));
  await page.route("**/api/repositories/lifecycle/repositories/**",r=>r.fulfill({json:{mode:"live",status:"current",audit,error:null,observedAt:new Date().toISOString()}}));
  await page.getByRole("button",{name:"Review Repository",exact:true}).click();
  await page.getByRole("button",{name:"Manage Lifecycle",exact:true}).click();
@@ -1444,7 +1973,7 @@ test("lifecycle recorded blockers require a response and justification without c
  await dialog.getByRole("radio",{name:/^Archive on GitHub/}).click();
  await dialog.getByRole("button",{name:"Review action",exact:true}).click();
  await expect(dialog.getByRole("radiogroup",{name:"Impact disposition",exact:true})).toBeVisible();
- await expect(dialog.getByText('The last impact check found 1 blocker. Review the blockers in History before choosing how to handle them.',{exact:true})).toBeVisible();
+ await expect(dialog.getByText(/Archiving affects 1 linked record/)).toBeVisible();
  await page.setViewportSize({width:2560,height:1440});
  await page.screenshot({path:info.outputPath('39-known-blocker.png'),animations:'disabled'});
  await dialog.getByRole("textbox",{name:"Approval note",exact:true}).fill("Review this synthetic archive after handling its recorded blocker.");
@@ -1499,11 +2028,11 @@ test("Repository review leads with identity, separates current status and explai
  const technical=review.getByRole("table",{name:"Repository technical details",exact:true});
  await expect(technical.getByRole("rowheader",{name:"Repository type",exact:true})).toBeVisible();
  await expect(technical.getByRole("button")).toHaveCount(0);
- const recordsButton=review.getByRole("button",{name:"View records",exact:true});
+ const recordsButton=review.getByRole("button",{name:"View setup record",exact:true});
  await expect(recordsButton).toBeVisible();
  await recordsButton.focus();
  await page.keyboard.press("Enter");
- await expect(page.getByRole("dialog",{name:"Repository records",exact:true})).toBeVisible();
+ await expect(page.getByRole("dialog",{name:"Setup record",exact:true})).toBeVisible();
  await page.keyboard.press("Escape");
  await expect(recordsButton).toBeFocused();
  expect(writes).toEqual([]);
@@ -1517,72 +2046,58 @@ test("Repository review keeps unknown registration and unchecked GitHub separate
  await expect(review.getByText("Not checked",{exact:true}).first()).toBeVisible();
  await expect(review.getByText("Current workspace registration could not be verified.",{exact:true})).toBeVisible();
  await expect(review.getByRole("button",{name:"Manage Lifecycle",exact:true})).toHaveCount(0);
- await expect(review.getByRole("button",{name:"Continue onboarding in Registry",exact:true})).toHaveCount(0);
+ await expect(review.getByRole("button",{name:"Start onboarding in Registry",exact:true})).toHaveCount(0);
  await expect(review.getByRole("button",{name:"View History",exact:true})).toBeEnabled();
  expect(writes).toEqual([]);
 });
 
 
-test("Repository records explain creation, registration and GitHub in one dialog",async({page})=>{
- const {writes,result}=await setup(page,{requests:"none"});
+test("Setup record shows the original creation without refreshing GitHub or duplicating current status",async({page})=>{
+ const {writes,result}=await setup(page,{requests:"none",posture:"unregistered",internalRegistration:"active"});
  await page.getByRole("button",{name:"Review Repository",exact:true}).click();
  const review=page.getByRole("dialog",{name:"Repository details",exact:true});
- await page.setViewportSize({width:2560,height:1440});
- await page.screenshot({path:test.info().outputPath("12-repository-records-entry.png"),animations:"disabled"});
+ const open=review.getByRole("button",{name:"View setup record",exact:true});
+ await expect(open).toBeVisible();
  await review.getByText("Technical details",{exact:true}).click();
- await page.screenshot({path:test.info().outputPath("12-repository-records-technical.png"),animations:"disabled"});
+ await expect(review.getByRole("row",{name:/Registration version/})).toContainText("v7");
  await review.getByText("Technical details",{exact:true}).click();
- await review.getByRole("button",{name:"View records",exact:true}).click();
- const records=page.getByRole("dialog",{name:"Repository records",exact:true});
- const creation=records.getByRole("region",{name:"Creation record",exact:true});
- const registration=records.getByRole("region",{name:"Workspace registration",exact:true});
- const github=records.getByRole("region",{name:"GitHub status",exact:true});
- await expect(creation.getByText("Repository identity",{exact:true})).toBeVisible();
- await expect(creation.getByText("Verified at setup",{exact:true})).toBeVisible();
- await expect(creation.getByText("Setup confirmation",{exact:true})).toBeVisible();
- await expect(creation.getByText("These checks were recorded at setup. For a current GitHub check, open History.",{exact:true})).toBeVisible();
+ const reads=[];
+ page.on("request",r=>{if(r.url().includes("/api/repositories/"))reads.push(r.url())});
+ await open.click();
+ const record=page.getByRole("dialog",{name:"Setup record",exact:true});
+ await expect(record.getByRole("table",{name:"Repository at setup"})).toBeVisible();
+ await expect(record.getByText("synthetic-workspace/synthetic-source",{exact:true})).toBeVisible();
+ const date=await page.evaluate(stamp=>new Date(stamp).toLocaleDateString("en-GB"),result.receipt.completed_at);
+ await expect(record.getByRole("row",{name:/Created/})).toContainText(date);
+ await expect(record.getByText(/README, repository features, visibility and merge settings/)).toBeVisible();
+ await expect(record.getByText(/Workspace registration|GitHub status/)).toHaveCount(0);
  const id=result.provider_readback.repository_identity.provider_repository_id;
- await expect(creation.getByText(id,{exact:true})).not.toBeVisible();
- for(const [width,height] of [[1280,720],[1700,1000]]){
-  await page.setViewportSize({width,height});
-  const content=records.locator("[data-teras-content-region]");
-  expect(await content.evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBe(true);
-  const [first,second,third]=await Promise.all([creation.boundingBox(),registration.boundingBox(),github.boundingBox()]);
-  expect(first.y+first.height).toBeLessThan(second.y);
-  expect(second.y+second.height).toBeLessThan(third.y);
- }
- await page.setViewportSize({width:2560,height:1440});
- const scrollRegion=records.locator("[data-teras-content-region]");
- expect(await scrollRegion.evaluate(n=>n.scrollHeight<=n.clientHeight+1)).toBe(true);
- await page.screenshot({path:test.info().outputPath("12-repository-records-dialog.png"),animations:"disabled"});
- await creation.getByText("Technical details",{exact:true}).click();
- await expect(creation.getByText(id,{exact:true})).toBeVisible();
- await expect(creation.getByText(result.receipt.receipt_id,{exact:true})).toBeVisible();
- await expect(registration.getByText("Registered",{exact:true})).toBeVisible();
- await expect(registration.getByText("This repository is included in the managed workspace.",{exact:true})).toBeVisible();
- await expect(registration.getByText("Authority revision",{exact:true})).not.toBeVisible();
- await expect(github.getByText("Not checked",{exact:true}).first()).toBeVisible();
- await expect(github.getByText("No current GitHub check is available here. Open History to check it.",{exact:true})).toBeVisible();
- await expect(github.getByRole("button",{name:"Check GitHub status",exact:true})).toBeVisible();
- await records.getByRole("button",{name:"Close repository records",exact:true}).click();
- await expect(review).toBeVisible();
- await expect(review.getByRole("button",{name:"View records",exact:true})).toBeFocused();
+ await expect(record.getByText(id,{exact:true})).not.toBeVisible();
+ await record.getByText("Technical details",{exact:true}).click();
+ await expect(record.getByText(id,{exact:true})).toBeVisible();
+ await expect(record.getByText(result.receipt.receipt_id,{exact:true})).toBeVisible();
+ await expect(record.getByText(result.request.request_id,{exact:true})).toBeVisible();
+ await record.getByRole("button",{name:"Close setup record",exact:true}).click();
+ await expect(open).toBeFocused();
+ await open.click();
+ await expect(record.getByText(id,{exact:true})).not.toBeVisible();
+ await page.keyboard.press("Escape");
+ await expect(open).toBeFocused();
+ expect(reads).toEqual([]);
  expect(writes).toEqual([]);
 });
 
-test("Repository records preserve unavailable workspace registration as unverified",async({page})=>{
+test("Setup record stays historical when current registration is unavailable",async({page})=>{
  const {writes}=await setup(page,{requests:"none",inventoryAvailable:false});
  await page.getByRole("row").filter({hasText:"synthetic-source"}).getByRole("button",{name:"Inspect",exact:true}).click();
  const review=page.getByRole("dialog",{name:"Repository details",exact:true});
- await review.getByRole("button",{name:"View records",exact:true}).click();
- const registration=page.getByRole("dialog",{name:"Repository records",exact:true})
-  .getByRole("region",{name:"Workspace registration",exact:true});
- await expect(registration.getByText("Not verified",{exact:true})).toBeVisible();
- await expect(registration.getByText("Workspace registration could not be verified from this record.",{exact:true})).toBeVisible();
- await expect(registration.getByText("Not registered",{exact:true})).toHaveCount(0);
+ await expect(review.getByText("Unknown",{exact:true})).toBeVisible();
+ await review.getByRole("button",{name:"View setup record",exact:true}).click();
+ const record=page.getByRole("dialog",{name:"Setup record",exact:true});
+ await expect(record.getByText("Verified at setup",{exact:true})).toBeVisible();
+ await expect(record.getByText(/Registered|Registration status/)).toHaveCount(0);
  expect(writes).toEqual([]);
 });
-
 
 for(const scenario of ['setup','activation','interrupted-save','missing-save','blocked'])test(`internal onboarding outcome directs ${scenario} without skipping the saved request`,async({page},info)=>{
  const {form,result,writes}=await registrationForm(page);let accepted=null,command=null,continued=0,submittedCount=0;const attempts=[];let releaseSave;const saveGate=new Promise(resolve=>{releaseSave=resolve;});
@@ -1710,7 +2225,7 @@ test('onboarding retries failed history, shows loading and restores completed an
   return r.fulfill({json:{schema_version:1,workflow_id:'workspace-intake',target:{kind:'repo',name:'synthetic-source',record_id:'repo:synthetic-source'},custody_request_id:result.request.request_id,
    revision:2,pending_request_count:0,updated_at:'2026-11-04T01:00:00Z',next_cursor:null,records:[{request_id:'workspace-intake-request:recorded-answers',classification:'proposed',status:'succeeded',revision:2,requested_at:'2026-11-04T01:00:00Z',updated_at:'2026-11-04T01:00:00Z',candidate:{schema_version:1,artifact_type:'workspace-intake-source-candidate',candidate_digest:digest,source,target:{kind:'repo',name:'synthetic-source',record_id:'repo:synthetic-source'},requested_record:record,evidence_refs:[source.ref]}}]}});
  });
- await page.getByRole('dialog',{name:'Repositories',exact:true}).getByRole('button',{name:'Continue onboarding in Registry',exact:true}).click();
+ await page.getByRole('dialog',{name:'Repositories',exact:true}).getByRole('button',{name:'Start onboarding in Registry',exact:true}).click();
  await page.getByRole('dialog',{name:'Repository onboarding',exact:true}).getByRole('button',{name:'Continue onboarding',exact:true}).click();
  const form=page.getByRole('dialog',{name:'Repository onboarding details',exact:true});
  await expect(form.getByRole('button',{name:'Review onboarding',exact:true})).toBeDisabled();
@@ -1718,6 +2233,9 @@ test('onboarding retries failed history, shows loading and restores completed an
  fail=false;await form.getByRole('button',{name:'Retry onboarding history',exact:true}).click();
  await expect(form.getByText('Loading onboarding history…',{exact:true})).toBeVisible();
  await expect(form.getByText('Recorded answers loaded',{exact:true})).toHaveCount(0);
+ await expect(form.locator('[data-teras-loading-signal]')).toHaveCount(1);
+ await expect(form.getByRole('button',{name:'Review onboarding',exact:true})).toBeDisabled();
+ await expect(form.getByText(/Preparing review/)).toHaveCount(0);
  releaseHistory();
  await expect(form.getByText('Recorded answers loaded',{exact:true})).toBeVisible();
  await expect(form.getByRole('textbox',{name:'What is this repository for?',exact:true})).toHaveValue(record.notes);
@@ -1741,8 +2259,8 @@ test('internal repository registration controls admission and verification witho
  const {writes}=await setup(page,{posture:'unregistered',internalRegistration:'active',requests:'none'});
  const control=page.getByRole('dialog',{name:'Repositories',exact:true});
  await expect(control.getByRole('button',{name:'Review Repository',exact:true})).toBeEnabled();
- await expect(control.getByRole('button',{name:'Application verification',exact:true})).toBeEnabled();
- await expect(control.getByRole('button',{name:'Continue onboarding in Registry',exact:true})).toHaveCount(0);
+ await expect(control.getByRole('button',{name:'Verification plan',exact:true})).toBeEnabled();
+ await expect(control.getByRole('button',{name:'Start onboarding in Registry',exact:true})).toHaveCount(0);
  await control.getByRole('button',{name:'Review Repository',exact:true}).click();
  const details=page.getByRole('dialog',{name:'Repository details',exact:true});
  await expect(details.getByText('Registered',{exact:true})).toBeVisible();
@@ -1764,8 +2282,8 @@ test('application verification retries history and eligibility independently bef
   return eligibilityReads===1 ? route.fulfill({status:503,json:{error:'Synthetic eligibility unavailable'}})
     : route.fulfill({status:409,json:{error:'This repository needs reviewed source controls before configuring verification.'}});
  });
- await page.getByRole('button',{name:'Application verification',exact:true}).click();
- const view=page.getByRole('dialog',{name:'Application verification',exact:true});
+ await page.getByRole('button',{name:'Verification plan',exact:true}).click();
+ const view=page.getByRole('dialog',{name:'Verification plan',exact:true});
  const history=view.getByRole('button',{name:'Retry history',exact:true});
  await expect(history).toBeVisible();
  expect(eligibilityReads).toBe(0);
@@ -1786,7 +2304,7 @@ test('application verification retries history and eligibility independently bef
 
 for(const recorded of [false,true])test(`verification shows action-specific waiting and recovers the ${recorded ? 'recorded' : 'missing'} original save`,async({page},testInfo)=>{
  const {writes}=await setup(page,{requests:'none'});
- const profile={profile_id:'owner-source-controls',commands:[],application_verification:{mode:'manual',manual_checks:[]}};
+ const profile={schema_version:1,owner_repo:'synthetic-source',profile_id:'owner-source-controls',commands:[],application_verification:{mode:'unconfigured',manual_checks:[]}};
  const file='contracts/delivery-art-work-session/evidence-profile.json';
  const fileContent='{"application_verification":{"mode":"manual"}}';
  const saved={operation:'configure-verification',requestId:'',ownerRepo:'synthetic-source',state:'existing-controls-inspected',revision:'2026-11-05T09:00:00Z',sourceRevision:null,
@@ -1800,7 +2318,7 @@ for(const recorded of [false,true])test(`verification shows action-specific wait
  });
  await page.route('**/api/repository-owner-bootstrap/preparations',async r=>{
   const input=r.request().postDataJSON();
-  if(input.evidenceProfile===null)return r.fulfill({json:{mode:'live',projection:{existing_owner_controls:{evidence_profile:profile}}}});
+  if(input.evidenceProfile===null)return r.fulfill({json:{mode:'live',projection:{existing_owner_controls:{evidence_profile_digest:'sha256:'+'a'.repeat(64),evidence_profile:profile}}}});
   await new Promise(resolve=>{releasePreparation=resolve;});
   return r.fulfill({json:{mode:'live',projection:{preparation_digest:`sha256:${'b'.repeat(64)}`,plan:{source_change_required:true,requires_workflow_permission:false,files:[{path:file,action:'replace',content:fileContent}]}}}});
  });
@@ -1813,8 +2331,8 @@ for(const recorded of [false,true])test(`verification shows action-specific wait
   }
   saved.requestId=posted[0].requestId;complete=true;return r.fulfill({json:{mode:'live',projection:saved}});
  });
- await page.getByRole('dialog',{name:'Repositories',exact:true}).getByRole('button',{name:'Application verification',exact:true}).click();
- const dialog=page.getByRole('dialog',{name:'Application verification',exact:true});
+ await page.getByRole('dialog',{name:'Repositories',exact:true}).getByRole('button',{name:'Verification plan',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Verification plan',exact:true});
  await dialog.getByRole('textbox',{name:'Check 1: action',exact:true}).fill('Add a task and refresh');
  await dialog.getByRole('textbox',{name:'Expected result',exact:true}).fill('The task remains visible');
  await dialog.getByRole('button',{name:'Review verification change',exact:true}).click();
@@ -1845,7 +2363,7 @@ for(const recorded of [false,true])test(`verification shows action-specific wait
   await page.keyboard.press('Escape');
   const guard=page.getByRole('alertdialog',{name:'Leave this unconfirmed request?',exact:true});
   await guard.getByRole('button',{name:'Return to repository',exact:true}).click();
-  await page.getByRole('dialog',{name:'Repositories',exact:true}).getByRole('button',{name:'Application verification',exact:true}).click();
+  await page.getByRole('dialog',{name:'Repositories',exact:true}).getByRole('button',{name:'Verification plan',exact:true}).click();
  }
  await dialog.getByRole('button',{name:'Check original request',exact:true}).click();
  if(!recorded){
@@ -1888,7 +2406,7 @@ test('onboarding request pages retain global pending protection and edited answe
  const candidate={schema_version:1,artifact_type:'workspace-intake-source-candidate',candidate_digest:digest,source,target:{kind:'repo',name:'synthetic-source',record_id:'repo:synthetic-source'},requested_record:{kind:'repo',repo_class:'product-source',notes:'Recorded application purpose.',requires_security_bindings:true,security_owner:'example-security',validation_behavior:{posture:'covered-by-owner-repo',wgcf_graph_role:'product-runtime-source',catalog_refs:[],notes:'Recorded source checks.'}},evidence_refs:[source.ref]};
  const records=Array.from({length:61},(_,i)=>({request_id:'workspace-intake-request:page-'+i,classification:'proposed',status:'succeeded',revision:2,requested_at:'2026-11-04T01:00:00Z',updated_at:'2026-11-04T01:00:00Z',candidate}));
  await page.route('**/api/workspace-intake/requests?*',r=>{if(fail)return r.fulfill({status:503,json:{error:'Synthetic history unavailable'}});const cursor=new URL(r.request().url()).searchParams.get('cursor'),offset=cursor?parseInt(cursor,16):0;cursors.push(offset);return r.fulfill({json:{schema_version:1,workflow_id:'workspace-intake',target:candidate.target,custody_request_id:result.request.request_id,revision:1000,pending_request_count:1,updated_at:'2026-11-04T01:00:00Z',next_cursor:offset+25<records.length?(offset+25).toString(16).padStart(64,'0'):null,records:records.slice(offset,offset+25)}});});
- await page.getByRole('dialog',{name:'Repositories',exact:true}).getByRole('button',{name:'Continue onboarding in Registry',exact:true}).click();await page.getByRole('dialog',{name:'Repository onboarding',exact:true}).getByRole('button',{name:'Continue onboarding',exact:true}).click();
+ await page.getByRole('dialog',{name:'Repositories',exact:true}).getByRole('button',{name:'Start onboarding in Registry',exact:true}).click();await page.getByRole('dialog',{name:'Repository onboarding',exact:true}).getByRole('button',{name:'Continue onboarding',exact:true}).click();
  const form=page.getByRole('dialog',{name:'Repository onboarding details',exact:true}),pager=form.getByRole('navigation',{name:'Repository onboarding requests pages',exact:true});
  await expect(pager.getByRole('status')).toHaveText('Showing 1–25 · Page 1');await pager.getByRole('button',{name:'Repository onboarding requests rows per page',exact:true}).click();await page.getByRole('option',{name:'100',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 1–61 · Page 1');await pager.getByRole('button',{name:'Repository onboarding requests rows per page',exact:true}).click();await page.getByRole('option',{name:'25',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 1–25 · Page 1');await form.getByRole('textbox',{name:'What is this repository for?',exact:true}).fill('Keep these edited answers while paging.');await expect(form.getByRole('button',{name:'Review onboarding',exact:true})).toBeDisabled();
  await pager.getByRole('button',{name:'Next page',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 26–50 · Page 2');await pager.getByRole('button',{name:'Next page',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 51–61 · Page 3');await pager.getByRole('button',{name:'Previous',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 26–50 · Page 2');
@@ -1896,48 +2414,144 @@ test('onboarding request pages retain global pending protection and edited answe
  fail=true;await pager.getByRole('button',{name:'Next page',exact:true}).click();await expect(pager).toHaveCount(0);await expect(form.getByRole('button',{name:'Retry onboarding history',exact:true})).toBeVisible();fail=false;await form.getByRole('button',{name:'Retry onboarding history',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 1–25 · Page 1');await expect(form.getByRole('textbox',{name:'What is this repository for?',exact:true})).toHaveValue('Keep these edited answers while paging.');expect(cursors).toContain(50);expect(writes).toEqual([]);
 });
 
-test('repository setup history pages independently of its pending original and discloses an older recent-only source',async({page})=>{
- const {writes}=await setup(page,{requests:'none'});let legacy=false;const cursors=[];
+test('repository setup history scrolls independently of its pending original and discloses recent-only coverage',async({page})=>{
+ const {writes}=await setup(page,{requests:'none'});let legacy=false,failed=false;const cursors=[];
  const seed={operation:'configure-verification',requestId:'owner-bootstrap:pending-original',ownerRepo:'synthetic-source',state:'existing-controls-inspected',revision:'2026-11-05T09:00:00Z',sourceRevision:null,sourceStartDigest:`sha256:${'a'.repeat(64)}`,sessionId:null,sourceIntentRef:null,nextAction:'owner-bootstrap-existing-checkout-required',draft:null,sourceDelivery:{},existingCheckout:null,cancellation:null};
- const records=Array.from({length:61},(_,i)=>({...seed,requestId:'owner-bootstrap:page-'+i,state:'succeeded',nextAction:'complete'}));
- await page.route('**/api/repository-owner-bootstrap/requests?*',r=>{const offset=Number(new URL(r.request().url()).searchParams.get('cursor')??0);cursors.push(offset);return r.fulfill({json:{mode:'live',projection:{records:records.slice(offset,offset+25),pendingRequest:seed,nextCursor:legacy?null:offset+25<records.length?String(offset+25):null,historyPagingAvailable:!legacy}}});});
- await page.route('**/api/repository-owner-bootstrap/requests/*',r=>r.fulfill({json:{mode:'live',projection:seed}}));
- const openVerification=page.getByRole('dialog',{name:'Repositories',exact:true}).getByRole('button',{name:'Application verification',exact:true});
+ const records=Array.from({length:61},(_,i)=>({...seed,requestId:'owner-bootstrap:page-'+i,state:'succeeded',nextAction:'complete',
+  revision:new Date(Date.parse(seed.revision)-i*60000).toISOString()}));
+ await page.route('**/api/repository-owner-bootstrap/requests?*',r=>{
+  const offset=Number(new URL(r.request().url()).searchParams.get('cursor')??0);
+  cursors.push(offset);
+  if(offset===25&&!failed){failed=true;return r.fulfill({status:503,json:{error:'Temporary failure'}})}
+  return r.fulfill({json:{mode:'live',projection:{records:records.slice(offset,offset+25),pendingRequest:offset?null:seed,
+   nextCursor:legacy?null:offset+25<records.length?String(offset+25):null,historyPagingAvailable:!legacy}}});
+ });
+ await page.route('**/api/repository-owner-bootstrap/requests/*',r=>{
+  const id=decodeURIComponent(new URL(r.request().url()).pathname.split('/').at(-1));
+  return r.fulfill({json:{mode:'live',projection:id===seed.requestId?seed:records.find(item=>item.requestId===id)}});
+ });
+ const openVerification=page.getByRole('dialog',{name:'Repositories',exact:true}).getByRole('button',{name:'Verification plan',exact:true});
  await openVerification.click();
- const form=page.getByRole('dialog',{name:'Application verification',exact:true});
+ const form=page.getByRole('dialog',{name:'Verification plan',exact:true});
  const history=page.getByRole('dialog',{name:'Previous requests',exact:true});
- const pager=history.getByRole('navigation',{name:'Repository setup requests pages',exact:true});
  const openHistory=form.getByRole('button',{name:'Previous requests',exact:true});
  await openHistory.click();
- await expect(pager.getByRole('status')).toHaveText('Showing 1–25 · Page 1');
- const pageSize=pager.getByRole('button',{name:'Repository setup requests rows per page',exact:true});
- await pageSize.click();
- await page.getByRole('option',{name:'100',exact:true}).click();
- await expect(pager.getByRole('status')).toHaveText('Showing 1–61 · Page 1');
- await pageSize.click();
- await page.getByRole('option',{name:'25',exact:true}).click();
- await expect(pager.getByRole('status')).toHaveText('Showing 1–25 · Page 1');
- await pager.getByRole('button',{name:'Next page',exact:true}).click();
- await expect(pager.getByRole('status')).toHaveText('Showing 26–50 · Page 2');
- await pager.getByRole('button',{name:'Next page',exact:true}).click();
- await expect(pager.getByRole('status')).toHaveText('Showing 51–61 · Page 3');
- await pager.getByRole('button',{name:'Previous',exact:true}).click();
- await expect(pager.getByRole('status')).toHaveText('Showing 26–50 · Page 2');
+ const list=history.getByRole('list',{name:'Requests by last update'});
+ await expect(list.getByRole('listitem')).toHaveCount(25);
+ await expect(history.getByRole('navigation')).toHaveCount(0);
+ expect(cursors).toEqual([0]);
+ expect(await list.evaluate(el=>el.scrollHeight>el.clientHeight)).toBe(true);
+ await list.evaluate(el=>{el.scrollTop=el.scrollHeight});
+ await expect(history.getByText(/Earlier requests could not be loaded/)).toBeVisible();
+ await expect(list.getByRole('listitem')).toHaveCount(25);
+ await history.getByRole('button',{name:'Retry earlier requests'}).click();
+ await expect(list.getByRole('listitem')).toHaveCount(50);
+ await list.evaluate(el=>{el.scrollTop=el.scrollHeight});
+ await expect(list.getByRole('listitem')).toHaveCount(61);
+ const inspect=list.getByRole('button',{name:'Inspect verification plan request 60',exact:true});
+ await inspect.scrollIntoViewIfNeeded();
+ const top=await list.evaluate(el=>el.scrollTop);
+ expect(top).toBeGreaterThan(0);
+ await inspect.press('Enter');
+ const detail=page.getByRole('dialog',{name:'Verification plan',exact:true}).filter({hasText:records[59].requestId});
+ await expect(detail.getByRole('button',{name:'Resume request'})).toHaveCount(0);
+ await detail.getByRole('button',{name:'Back to requests',exact:true}).press('Enter');
+ await expect(inspect).toBeFocused();
+ expect(Math.abs(await list.evaluate(el=>el.scrollTop)-top)).toBeLessThan(2);
  await history.getByRole('button',{name:'Back to draft',exact:true}).click();
  await openHistory.click();
- await expect(pager.getByRole('status')).toHaveText('Showing 26–50 · Page 2');
+ await expect(list.getByRole('listitem')).toHaveCount(61);
+ expect(cursors).toEqual([0,25,25,50]);
  await history.getByRole('button',{name:'Back to draft',exact:true}).click();
- await form.getByRole('button',{name:'Open application verification request',exact:true}).click();
+ await form.getByRole('button',{name:'Open verification plan request',exact:true}).click();
  await form.getByText('Technical details',{exact:true}).click();
  await expect(form.getByText(seed.requestId,{exact:true})).toBeVisible();
  await form.getByRole('button',{name:'Back to Repository',exact:true}).click();
  legacy=true;
  await openVerification.click();
  await openHistory.click();
- await expect(history.getByText('Older request history is unavailable from this source.',{exact:true})).toBeVisible();
+ await expect(history.getByText(/Only recent requests are available/)).toBeVisible();
  await expect(history.getByRole('listitem')).toHaveCount(25);
- await expect(pager).toHaveCount(0);
- expect(cursors).toContain(50);expect(writes).toEqual([]);
+ await list.evaluate(el=>{el.scrollTop=el.scrollHeight});
+ await expect(history.getByRole('navigation')).toHaveCount(0);
+ expect(cursors).toEqual([0,25,25,50,0]);expect(writes).toEqual([]);
+});
+
+test('repository setup history recovers a selected read and clears displayed requests if access is lost',async({page})=>{
+ const {writes}=await setup(page,{requests:'none'});
+ const saved={operation:'bootstrap',requestId:'owner-bootstrap:example',ownerRepo:'synthetic-source',state:'cancelled',
+  revision:'2026-11-05T09:00:00Z',nextAction:'complete',sourceDelivery:{}};
+ let reads=0,release;
+ const inspections=[];
+ await page.route('**/api/repository-owner-bootstrap/preparations',r=>{
+  inspections.push(r.request().postDataJSON().evidenceProfile);
+  return r.fulfill({json:{mode:'live',projection:{existing_owner_controls:{evidence_profile_digest:'sha256:'+'a'.repeat(64),evidence_profile:{profile_id:'owner-source-controls',
+   commands:[],application_verification:{mode:'manual',manual_checks:[]}}}}}});
+ });
+ await page.route('**/api/repository-owner-bootstrap/requests?*',r=>r.fulfill({json:{mode:'live',
+  projection:{records:[saved],pendingRequest:null,nextCursor:null,historyPagingAvailable:true}}}));
+ await page.route('**/api/repository-owner-bootstrap/requests/*',async r=>{
+  if(++reads===1){
+   await new Promise(resolve=>{release=resolve});
+   return r.fulfill({status:503,json:{error:'Temporary failure'}});
+  }
+  if(reads===2)return r.fulfill({json:{mode:'live',projection:saved}});
+  return r.fulfill({status:403,json:{error:'No longer permitted'}});
+ });
+ const control=page.getByRole('dialog',{name:'Repositories',exact:true});
+ await control.getByRole('button',{name:'Verification plan',exact:true}).click();
+ const draft=page.getByRole('textbox',{name:'Check 1: action',exact:true});
+ await draft.fill('Keep this draft after retry');
+ await page.getByRole('button',{name:'Previous requests',exact:true}).click();
+ const history=page.getByRole('dialog',{name:'Previous requests',exact:true});
+ const inspect=history.getByRole('button',{name:'Inspect repository setup request 1',exact:true});
+ await inspect.press('Enter');
+ await expect(history.getByText('Reading the selected request…',{exact:true})).toBeVisible();
+ await expect(history.getByText('Cancelled',{exact:true})).toBeVisible();
+ await expect(history.getByRole('button',{name:'Back to draft'})).toBeDisabled();
+ await expect.poll(()=>typeof release).toBe('function');
+ release();
+ await history.getByRole('button',{name:'Retry selected request'}).click();
+ const detail=page.getByRole('dialog',{name:'Repository setup',exact:true});
+ await expect(detail.getByText(saved.requestId,{exact:true})).toBeVisible();
+ await detail.getByRole('button',{name:'Back to requests'}).click();
+ await inspect.click();
+ await expect(history.getByRole('alert')).toContainText('Check your access');
+ await expect(history.getByRole('listitem')).toHaveCount(0);
+ await expect(history.getByText(saved.requestId,{exact:true})).toHaveCount(0);
+ await expect(history.getByRole('button',{name:'Resume request'})).toHaveCount(0);
+ await history.getByRole('button',{name:'Retry history'}).click();
+ await expect(inspect).toBeVisible();
+ await history.getByRole('button',{name:'Back to draft',exact:true}).click();
+ await expect(draft).toHaveValue('Keep this draft after retry');
+ expect(reads).toBe(3);expect(inspections).toEqual([null]);expect(writes).toEqual([]);
+});
+
+test('repository timeline retries a failed page in its frame and stops on a permanent failure',async({page})=>{
+ const {result,writes}=await setup(page,{lifecycle:'not-initialized'});
+ const cursor='f'.repeat(64),reads=[];
+ await page.route('**/api/repositories/custody/requests*',route=>{
+  const query=new URL(route.request().url()).searchParams;
+  if(!query.has('provider_repository_id'))return route.fallback();
+  reads.push(query.get('cursor'));
+  if(reads.length===1)return route.fulfill({json:{schema_version:1,mode:'live',status:'current',records:[result],next_cursor:cursor,error:null}});
+  return reads.length===2 ? route.fulfill({status:503,json:{retryable:true}})
+   :route.fulfill({status:503,json:{code:'reader_not_configured',retryable:false}});
+ });
+ await page.getByRole('button',{name:'Review Repository',exact:true}).click();
+ await page.getByRole('button',{name:'View History',exact:true}).click();
+ const timeline=page.getByRole('region',{name:'Repository timeline'});
+ const notice=timeline.getByRole('alert');
+ await expect(notice).toContainText('Older events unavailable');
+ const event=timeline.getByRole('button',{name:/Repository creation/});
+ await event.click();
+ await notice.getByRole('button',{name:'Retry older events'}).press('Enter');
+ await expect.poll(()=>reads.length).toBe(3);
+ await expect(notice).toContainText('Older events unavailable');
+ await expect(notice.getByRole('button')).toHaveCount(0);
+ await expect(event).toHaveAttribute('aria-pressed','true');
+ expect(reads).toEqual([null,cursor,cursor]);
+ expect(writes).toEqual([]);
 });
 
 test("repository timeline keeps its selection and discards superseded and denied pages",async({page})=>{
@@ -1969,19 +2583,146 @@ test("repository timeline keeps its selection and discards superseded and denied
  const list=history.getByRole("list",{name:"Repository receipt timeline"});
  const events=list.getByRole("listitem");
  const end=()=>list.evaluate(el=>{el.scrollTop=el.scrollHeight});
- await expect(events).toHaveCount(26);
+ await expect(events).toHaveCount(25);
+ // This route supplies two distinct batches of 25 receipts. The register
+ // entry must never contribute a 26th event to the first history page.
+ const details=history.getByRole("region",{name:"Event details"});
  const selected=events.nth(3).getByRole("button");
  await selected.click();
+ await details.getByText("Technical details",{exact:true}).click();
+ await expect(details.getByText("oos://receipts/repository-custody/sample-4.json",{exact:true})).toBeVisible();
  await end();
- await expect(events).toHaveCount(51);
+ await expect(events).toHaveCount(50);
  await expect(selected).toHaveAttribute("aria-pressed","true");
+ await expect(details.getByText("oos://receipts/repository-custody/sample-4.json",{exact:true})).toBeVisible();
+ const labels=await events.getByRole("button").evaluateAll(buttons=>buttons.map(button=>button.getAttribute("aria-label")));
+ expect(new Set(labels).size).toBe(50);
+ await events.nth(43).getByRole("button").click();
+ await details.getByText("Technical details",{exact:true}).click();
+ await expect(details.getByText("oos://receipts/repository-custody/sample-44.json",{exact:true})).toBeVisible();
  await end();
- await history.getByRole("button",{name:"Refresh history",exact:true}).click();
- await expect(events).toHaveCount(26);
+ const notice=history.getByRole("alert").filter({hasText:"Older events unavailable"});
+ await expect(notice).toHaveAttribute("data-fit","content");
+ await expect(events.nth(43).getByRole("button")).toHaveAttribute("aria-pressed","true");
+ await notice.getByRole("button",{name:"Refresh history",exact:true}).click();
+ await expect(events).toHaveCount(25);
+ await expect(details.getByText(/sample-44/)).toHaveCount(0);
  deny=true;
  await end();
  await expect(history.getByRole("alert")).toContainText("Check your sign-in");
  await expect(events).toHaveCount(0);
  expect(reads).toEqual([null,...cursors,null,cursors[0]]);
  expect(writes).toEqual([]);
+});
+
+test('verification edits retain multiline arguments, warn on removal and protect stale drafts',async({page})=>{
+ const profile={schema_version:1,owner_repo:'synthetic-source',profile_id:'owner-source-controls',
+  commands:[{id:'app',kind:'tests',scope:'application',name:'Saved test',executable:'node',args:['-e','const n = 1;\nconsole.log(n)'],
+    fidelity:'pure-unit',conformance_binding:'none',timeout_seconds:120}],
+  application_verification:{mode:'mixed',manual_checks:[{id:'save',action:'Save an item',expected_result:'Item appears'}]}};
+ const version='sha256:'+'a'.repeat(64);
+ const {writes}=await setup(page,{requests:'none'});
+ const drafts=[];
+ let loads=0;
+ await page.route('**/api/repository-owner-bootstrap/requests?*',r=>r.fulfill({json:{mode:'live',projection:{records:[],pendingRequest:null}}}));
+ await page.route('**/api/repository-owner-bootstrap/preparations',r=>{
+  const input=r.request().postDataJSON();
+  if(input.evidenceProfile===null){loads++;return r.fulfill({json:{mode:'live',projection:{existing_owner_controls:{evidence_profile_digest:version,evidence_profile:profile}}}});}
+  drafts.push(input);
+
+  return r.fulfill({status:409,json:{error:'Current plan changed.',code:drafts.length===3?'repository_owner_bootstrap_plan_stale':'review_checkpoint'}});
+ });
+ await page.getByRole('button',{name:'Verification plan',exact:true}).click();
+ const form=page.getByRole('dialog',{name:'Verification plan',exact:true});
+ const first=form.getByRole('textbox',{name:'Check 1: action',exact:true});
+ await expect(first).toHaveValue('Save an item');
+ const review=form.getByRole('button',{name:'Review verification change',exact:true});
+ async function send(){const n=drafts.length;await review.click();await expect.poll(()=>drafts.length).toBe(n+1);await expect(form.getByRole('alert')).toBeVisible()}
+ await send();
+ expect(drafts[0].expectedProfileDigest).toBe(version);
+ expect(drafts[0].evidenceProfile).toEqual(profile);
+ await first.fill('🦊'.repeat(2049));await expect(first).toHaveValue('🦊'.repeat(2048));await first.fill('Save a different item');await send();
+ expect(drafts[1].evidenceProfile.commands).toEqual(profile.commands);
+ await chooseRegistration(page,form,'How should this project be checked?','Manual checks');
+ await expect(form.getByText(/removes 1 saved automated test/)).toBeVisible();
+ await send();expect(drafts[2].evidenceProfile.commands).toEqual([]);await expect(review).toBeDisabled();await expect(first).toHaveValue('Save a different item');
+ await form.getByRole('button',{name:'Reload saved plan'}).click();await page.getByRole('button',{name:'Discard Draft',exact:true}).click();
+ await expect.poll(()=>loads).toBe(2);await expect(first).toHaveValue('Save an item');expect(writes).toEqual([]);
+});
+
+for (const provisionAvailable of [true,false]) {
+ test(`repository action guidance follows access changes with creation ${provisionAvailable ? 'enabled':'disabled'}`,async({page})=>{
+  const {writes}=await setup(page,{provisionAvailable,requests:"none"});
+  const panel=page.locator('[data-teras-record-control-action-panel]').filter({hasText:"Add a repository"});
+  const create=panel.getByRole("button",{name:"Create repository",exact:true});
+  const link=panel.getByRole("button",{name:"Link existing repository",exact:true});
+  const creationHint=provisionAvailable?"":"Creation is unavailable. Check your GitHub connection.";
+  const linkHint="Linking is unavailable until repository access is restored.";
+  async function checkActions(denied) {
+    if(provisionAvailable) await expect(create).toBeEnabled(); else await expect(create).toBeDisabled();
+    if(denied) await expect(link).toBeDisabled(); else await expect(link).toBeEnabled();
+    await expect(create).toHaveAccessibleDescription(creationHint);
+    await expect(link).toHaveAccessibleDescription(denied?linkHint:"");
+    const row=panel.locator(':scope > [data-teras-action-row]:last-child');
+    await expect(row.getByRole("button")).toHaveCount(2);
+    await expect(row).toHaveText(/^[\s]*Create repository\s*Link existing repository\s*$/);
+    for(const text of [creationHint,denied?linkHint:""].filter(Boolean)){
+      const note=panel.getByText(text,{exact:true});
+      await expect(note).toBeVisible();
+      const box=await note.boundingBox(),actions=await row.boundingBox();
+      expect(box.y+box.height).toBeLessThanOrEqual(actions.y);
+    }
+  }
+  await checkActions(false);
+  let denied=true;
+  await page.route("**/api/repositories/register?*",route=>denied
+    ? route.fulfill({status:403,json:{error:"Access denied"}}) : route.fallback());
+  await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+  const retry=page.getByRole("button",{name:"Check access again",exact:true});
+  await expect(retry).toBeVisible();
+  await checkActions(true);
+  denied=false;
+  await retry.click();
+  await expect(page.getByRole("row").filter({hasText:"synthetic-source"})).toBeVisible();
+  await checkActions(false);
+  await expect(panel.getByText(linkHint,{exact:true})).toHaveCount(0);
+  expect(writes).toEqual([]);
+ });
+}
+
+test("a failed list refresh keeps linking disabled until the retry succeeds",async({page})=>{
+ const {writes}=await setup(page,{requests:"none"});
+ const link=page.getByRole("button",{name:"Link existing repository",exact:true});
+ await expect(link).toBeEnabled();
+ let attempted=false,release;
+ const hold=new Promise(resolve=>{release=resolve});
+ await page.route("**/api/repositories/register?*",async route=>{
+   if(!attempted){
+     attempted=true;
+     return route.fulfill({status:503,json:{error:"Repository list unavailable"}});
+   }
+   await hold;
+   return route.fallback();
+ });
+ const hint="Linking is unavailable until the repository list reloads.";
+ await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+ await expect(link).toHaveAccessibleDescription(hint);
+ await expect(link).toBeDisabled();
+ try {
+   const reading=page.waitForRequest(request=>new URL(request.url()).pathname==="/api/repositories/register");
+   await page.getByRole("button",{name:"Retry",exact:true}).click();
+   await reading;
+   await expect(link).toBeDisabled();
+   await expect(link).toHaveAccessibleDescription(hint);
+ }finally{release()}
+ await expect(link).toBeEnabled();
+ await expect(link).toHaveAccessibleDescription("");
+ expect(writes).toEqual([]);
+});
+test("a missing repository read connection explains the disabled link without affecting creation",async({page})=>{
+ await setup(page,{requests:"none",readAvailable:false});
+ const link=page.getByRole("button",{name:"Link existing repository",exact:true});
+ await expect(link).toBeDisabled();
+ await expect(link).toHaveAccessibleDescription("This connection does not allow linking repositories.");
+ await expect(page.getByRole("button",{name:"Create repository",exact:true})).toBeEnabled();
 });

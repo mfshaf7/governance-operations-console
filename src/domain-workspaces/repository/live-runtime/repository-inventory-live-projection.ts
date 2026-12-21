@@ -1,4 +1,4 @@
-import type { WorkspaceContinuityProjection } from "../../../workspace-continuity/workspace-continuity-types.ts";
+import type { RepositoryContinuity } from "../../../workspace-continuity/workspace-continuity-types.ts";
 import type { RepositoryWorkspaceRecord } from "../domain/repository-types.ts";
 import type { RepositoryRegistrationLookup } from "../../../workspace-registry/workspace-repository-status.ts";
 
@@ -6,10 +6,10 @@ import type { RepositoryRegistrationLookup } from "../../../workspace-registry/w
 // inventory can establish whether its exact approved workspace owner is admitted.
 export function projectRepositoryCurrentInventory(
   records: readonly RepositoryWorkspaceRecord[],
-  projection: WorkspaceContinuityProjection | null,
+  projection: RepositoryContinuity | null,
   registrations?: RepositoryRegistrationLookup | null,
 ): RepositoryWorkspaceRecord[] {
-  const inventoryByRef = new Map<string, WorkspaceContinuityProjection["inventory"][number][]>();
+  const inventoryByRef = new Map<string, RepositoryContinuity["inventory"][number][]>();
   for (const item of projection?.inventory ?? []) {
     if (item.kind !== "repo") continue;
     const matches = inventoryByRef.get(item.record_id) ?? [];
@@ -18,15 +18,16 @@ export function projectRepositoryCurrentInventory(
   }
   const nativeByRef = new Map(registrations?.mode === "current" ? registrations.records.map(row => [row.record_id, row]) : []);
   const verifiedRefs = new Set(registrations?.mode === "current" ? registrations.recordIds : []);
-  return records.map(({ workspaceRegistration: _earlierRegistration, ...record }): RepositoryWorkspaceRecord => {
+  return records.map(({ workspaceRegistration: _earlierRegistration, registrationReview: _earlierReview, ...record }): RepositoryWorkspaceRecord => {
     const ownerRef = record.custody?.workspaceOwnerRef;
     const matches = ownerRef ? inventoryByRef.get(ownerRef) ?? [] : [];
     const native = ownerRef ? nativeByRef.get(ownerRef) : undefined;
+    const reviews = ownerRef ? projection?.intake?.filter(row => row.kind === "repo" && `repo:${row.name}` === ownerRef) ?? [] : [];
     const provider = record.providerIdentity;
     const identityChanged = Boolean(native && (!provider || native.provider_repository.provider_repository_id !== provider.repositoryId ||
       native.provider_repository.full_name !== `${provider.owner}/${provider.name}`));
-    const unconfirmed = !matches.length && registrations !== undefined && (registrations === null || registrations.mode === "current" && !verifiedRefs.has(ownerRef ?? ""));
-    if (!projection || !ownerRef?.startsWith("repo:") || matches.length > 1 || native && matches.length > 0 || identityChanged || unconfirmed) {
+    const unconfirmed = registrations === null || registrations?.mode === "current" && !verifiedRefs.has(ownerRef ?? "");
+    if (!projection || !ownerRef?.startsWith("repo:") || matches.length + reviews.length > 1 || native && (matches.length > 0 || reviews.length > 0) || identityChanged || unconfirmed) {
       const detail = !projection
         ? "Current Workspace inventory is unavailable. Custody history does not establish admission."
         : unconfirmed ? "Current repository registration has not been verified. Refresh before preparing another intake."
@@ -49,13 +50,17 @@ export function projectRepositoryCurrentInventory(
         tone: "danger",
       };
     }
-    if (native?.phase === "intake") {
-      const detail = `This repository already has an internal ${native.status} registration at version ${native.version}.`;
-      return { ...record, admissionState: native.status === "out-of-scope" ? "blocked" : "ready",
+    const review = native?.phase === "intake" ? native : !matches.length ? reviews[0] : undefined;
+    if (review && (review.status === "admitted" || review.status === "proposed" || review.status === "out-of-scope")) {
+      const excluded = review.status === "out-of-scope";
+      const detail = review.status === "admitted"
+        ? "Registration approved. Review activation in Workspace Registry before using this repository."
+        : excluded ? "Excluded from managed work. Review the decision in Workspace Registry."
+        : "Registration has started. Continue the existing review in Workspace Registry.";
+      return { ...record, registrationReview: review.status, admissionState: excluded ? "blocked" : "ready",
         admissionPosture: [...historyPosture(record), { id: "admission", kicker: "Registration", title: "Workspace Registration", tone: "info",
-          description: detail, items: [{ label: "Classification", value: native.status, detail, tone: "info", state: "reference" }] }],
-        nextAction: native.status === "admitted" ? "Review promotion in Workspace Registry. Registration is already complete."
-          : "Continue the existing repository setup and classification; do not create a duplicate registration." };
+          description: detail, items: [{ label: "Decision", value: excluded ? "Excluded" : review.status === "admitted" ? "Approved" : "Pending", detail, tone: "info", state: "reference" }] }],
+        nextAction: detail };
     }
     const current = native ? { record_id: native.record_id, record_version: native.version, posture: native.status, lifecycle: native.status } : matches[0];
     if (!current) return record;
@@ -82,8 +87,8 @@ export function projectRepositoryCurrentInventory(
       workspaceRegistration: { id: current.record_id, posture: current.posture },
       lastValidation: `${record.lastValidation} / inventory ${native ? "internal record" : projection.authority.revision} v${current.record_version}`,
       nextAction: active
-        ? "Review the admitted repository and its history. Workspace intake is already complete."
-        : "Review the existing Workspace Registry lifecycle record; do not prepare duplicate intake.",
+        ? "Registration is active. Inspect the repository or review its history."
+        : "Review the existing record in Workspace Registry before taking further action.",
       routeSource: `${record.routeSource} / current Workspace inventory`,
       runtimeLane: { decision: "pending", detail: "Inventory admission does not establish runtime readiness. Consult the Platform record.", status: "platform-authority", tone: "info" },
       securityBinding: { detail: "Inventory admission does not establish Security acceptance. Consult the Security review record.", required: false, status: "not-evaluated", subject: false, tone: "info" },

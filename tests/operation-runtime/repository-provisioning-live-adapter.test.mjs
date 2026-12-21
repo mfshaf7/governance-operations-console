@@ -15,7 +15,8 @@ import {
   resumeRepositoryProvisioning as resumeRepositoryProvisioningNative,
 } from "../../src/domain-workspaces/repository/server/repository-custody-oos-client.ts";
 import {
-  repositoryProvisioningChecks,
+  repositoryDetailsComplete,
+  repositoryRequestBoundaryMetadata,
   repositoryRequestDraftComplete,
   repositoryProvisionIntentFromDraft,
   repositoryProvisioningCanCorrect,
@@ -122,7 +123,8 @@ test("case:repository-provisioning-positive binds exact server authority, projec
   assert.equal(projected[0].admissionState, "ready");
   assert.equal(projected[0].custody.state, "provisioned");
   assert.equal(projected[0].providerIdentity.repositoryId, "1350916928");
-  assert.match(projected[0].nextAction, /separate Workspace Intake/i);
+  assert.match(projected[0].nextAction, /onboarding in Workspace Registry/i);
+  assert.equal(projected[0].custody.verifiedRequestId, created.request.request_id);
 });
 
 test("case:repository-provisioning-negative fails closed on missing authority, invalid review, stale request, and mismatched readback", async () => {
@@ -275,7 +277,7 @@ test("failed applied settings remain readable failure, never successful custody 
   assert.equal(draft.name, request.target.name);
   assert.equal(draft.purpose, request.provisioning.description);
   assert.equal(draft.approvalNote, "");
-  assert.equal(draft.templateReviewed, false);
+  assert.equal("templateReviewed" in draft, false);
   assert.match(repositoryProvisioningResultProjection(result).title, /exists; custody incomplete/);
   result.provider_readback.applied_provisioning.settings.merge_policy.delete_branch_on_merge = "false";
   assert.throws(() => assertRepositoryCustodyWorkflowResult(result), /applied settings delete_branch_on_merge is invalid/);
@@ -384,15 +386,37 @@ test("legacy custody remains readable but a new form submission requires a delib
     const stored = await provisionRepository({ ...intent(), custodyKind: kind }, { env, fetchImpl: async (_url, init) => jsonResponse(provisioningResult(JSON.parse(init.body)), 201) });
     const draft = repositoryRequestDraftFromResult(stored);
     assert.equal(draft.custodyKind, kind);
-    assert.equal(repositoryProvisioningChecks(draft).find(item => item.label === "Repository use").status, "required");
-    assert.equal(repositoryProvisioningChecks(draft, stored, true).find(item => item.label === "Repository use").status, "ready");
+    assert.equal(repositoryDetailsComplete(draft), false);
     assert.equal(repositoryRequestDraftComplete(draft), false);
-    assert.throws(() => repositoryProvisionIntentFromDraft(draft, {requestId:"repository-custody-request:new-choice",requestedAt: new Date().toISOString()}), /incomplete/);
+    assert.throws(() => repositoryProvisionIntentFromDraft(draft, {requestId:"repository-custody-request:new-choice",templateReviewed:true,requestedAt: new Date().toISOString()}), /incomplete/);
     for (const custodyKind of ["dedicated-owner-repo", "shared-owner-repo"]) {
-      const changed = { ...draft, custodyKind, templateReviewed: true, approvalNote: "Approve the explicitly selected repository layout." };
+      const changed = { ...draft, custodyKind, approvalNote: "Approve the explicitly selected repository layout." };
       assert.equal(repositoryRequestDraftComplete(changed), true);
-      assert.equal(repositoryProvisionIntentFromDraft(changed, {requestId:"repository-custody-request:new-choice",requestedAt:new Date().toISOString()}).custodyKind, custodyKind);
+      assert.equal(repositoryProvisionIntentFromDraft(changed, {requestId:"repository-custody-request:new-choice",templateReviewed:true,requestedAt:new Date().toISOString()}).custodyKind, custodyKind);
     }
     assert.equal(stored.request.requested_custody.custody_kind, kind);
   }
+});
+
+test("only an explicit confirmation can create a reviewed intent with the displayed settings", async () => {
+  const result = await provisionRepository(intent(), {env, fetchImpl:async (_url, init) => jsonResponse(provisioningResult(JSON.parse(init.body)), 201)});
+  const draft = repositoryRequestDraftFromResult(result);
+  const request = {requestId: intent().requestId, requestedAt: intent().requestedAt};
+  assert.equal(repositoryDetailsComplete(draft), true);
+  assert.equal(repositoryRequestDraftComplete(draft), false);
+  draft.approvalNote = "  12345678901   ";
+  assert.equal(repositoryRequestDraftComplete(draft), false);
+  draft.approvalNote = "123456789012";
+  assert.throws(() => repositoryProvisionIntentFromDraft(draft, request), /incomplete/);
+  const approved = repositoryProvisionIntentFromDraft(draft, {...request, templateReviewed: true});
+  assert.equal(approved.templateReviewed, true);
+  assert.equal(approved.approvalNote, draft.approvalNote);
+  const settings = result.request.provisioning;
+  const metadata = Object.fromEntries(repositoryRequestBoundaryMetadata(draft, false).map(({label,value})=>[label,value]));
+  assert.deepEqual(metadata, {"Initial file":"README", Enabled:"Issues", Disabled:"Projects, Wiki, Discussions",
+    "Merge method":"Squash only", "After merge":"Delete the merged branch"});
+  assert.equal(settings.initialize_with_readme, true);
+  assert.deepEqual(settings.features,{issues:true, projects:false, wiki:false, discussions:false});
+  assert.deepEqual(settings.merge_policy,{allow_squash_merge:true, allow_merge_commit:false, allow_rebase_merge:false, delete_branch_on_merge:true});
+  assert.equal(repositoryRequestBoundaryMetadata(draft, true).some(item => item.label === "Initial file"), false);
 });

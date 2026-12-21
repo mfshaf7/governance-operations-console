@@ -57,7 +57,7 @@ All capabilities and transitions in this view are `approved-target`.
 | Repository Request and Provisioning | implemented | implemented | connected | dev-integration |
 | Prototype to Delivery | partial | implemented | partial | post-baseline |
 | Delivery Owner Repo Catalog Link | implemented | implemented | connected | dev-integration |
-| Repository to Workspace Intake | not-started | partial | missing | post-baseline |
+| Repository to Workspace Intake | implemented | implemented-dev-integration | connected | dev-integration |
 | Prototype to Workspace Intake | not-started | partial | missing | post-baseline |
 | Delivery to Workspace Intake | implemented | implemented | connected | post-baseline |
 | Workspace Intake to Active Inventory | implemented | implemented | connected | post-baseline |
@@ -118,3 +118,5 @@ structured fixtures, and implementation boundaries are coherent enough to
 decompose into owner-repo work. It does not assert that missing backends,
 adapters, identity, stage, production, or durable orchestration are already
 live.
+
+[Repository register and onboarding](../../repository-onboarding.md#how-the-register-checks-a-page) shows the current checks. A connected adapter describes implemented routing. Installed acceptance is recorded in the [walkthrough inventory](../../walkthrough-inventory.md#repository-control).

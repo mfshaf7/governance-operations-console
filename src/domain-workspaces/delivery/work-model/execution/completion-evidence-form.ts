@@ -3,7 +3,7 @@ import { completionEvidence, type ItemCompletionEvidence } from "../../live-runt
 export type CompletionResult = "PASS" | "FAIL" | "CHECK" | "NOT APPLICABLE" | "Attached artifact" | "";
 const lines = (text: string) => text.split("\n").map(line => line.trim()).filter(Boolean);
 const unbullet = (text: string) => text.replace(/^[-*]\s+/, "");
-export function completionEvidenceFromForm(evidence: ItemCompletionEvidence, test: CompletionResult, validation: CompletionResult) {
+export function completionEvidenceFromForm(evidence: ItemCompletionEvidence, test: CompletionResult, validation: CompletionResult, manualResults = "") {
   function result(text: string, selected: CompletionResult, allowed: string[], label: string) {
     return lines(text).map(line => {
       const content = unbullet(line);
@@ -23,7 +23,7 @@ export function completionEvidenceFromForm(evidence: ItemCompletionEvidence, tes
   return completionEvidence({ ...evidence,
     completion_summary: evidence.completion_summary.trim().startsWith("- ") ? lines(evidence.completion_summary).map(unbullet).join(" ") : evidence.completion_summary,
     changed_surfaces: changes.map(line => `- ${line}`).join("\n"),
-    test_result_evidence: result(evidence.test_result_evidence, test, ["PASS", "FAIL", "NOT APPLICABLE", "Attached artifact"], "Test result"),
+    test_result_evidence: [result(evidence.test_result_evidence, test, ["PASS", "FAIL", "NOT APPLICABLE", "Attached artifact"], "Test result"), manualResults].filter(Boolean).join("\n"),
     validation_evidence: result(evidence.validation_evidence, validation, ["PASS", "FAIL", "CHECK", "NOT APPLICABLE", "Attached artifact"], "Validation result"),
   });
 }

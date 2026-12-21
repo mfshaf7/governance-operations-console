@@ -5,13 +5,16 @@ import {providerLookupFor,lifecycleAuditFor} from '../support/repository-history
 import {projectRepositoryProvisioningResults} from '../../src/domain-workspaces/repository/live-runtime/repository-custody-live-projection.ts';
 import {repositoryProviderObservation,projectRepositoryProviderObservations} from '../../src/domain-workspaces/repository/live-runtime/repository-provider-observation.ts';
 import {repositoryHistoryTimelineRows} from '../../src/domain-workspaces/repository/presentation/dialogs/history/repository-history-view-model.ts';
-import {repositoryPostureGroupStateLabel} from '../../src/domain-workspaces/repository/presentation/dialogs/admission/repository-admission-view-model.ts';
 async function fixture(){const {result}=await repositoryUiFixture();return {result,record:projectRepositoryProvisioningResults([],{result})[0]};}
 
 test('creation evidence is recorded history and does not establish current GitHub status',async()=>{
  const {result,record}=await fixture();
- assert.equal(repositoryPostureGroupStateLabel(record.admissionPosture[0]),'Recorded');
- assert.ok(record.admissionPosture[0].items.every(item=>item.state==='reference'));
+ assert.deepEqual(record.setupRecord,{
+  action:'provision-new', completedAt:result.receipt.completed_at,
+  fullName:result.provider_readback.canonical_owner+'/'+result.provider_readback.canonical_name,
+  repositoryId:result.receipt.repository_identity.provider_repository_id,
+  visibility:result.provider_readback.visibility,receiptId:result.receipt.receipt_id,requestId:result.request.request_id,
+ });
  const snapshot={audit:lifecycleAuditFor(result),mode:'live',status:'current',observedAt:'2026-06-21T10:00:00Z',error:null};
  const observation=repositoryProviderObservation(record,snapshot);
  assert.equal(observation.current,false);assert.equal(observation.label,'Not checked');
@@ -27,7 +30,8 @@ test('fresh GitHub archiving is independent of workspace registration and older 
  const projected=projectRepositoryProviderObservations([record],{[record.id]:{readback:lookup,error:null,loading:false}})[0];
  assert.equal(projected.admissionState,'admitted');assert.equal(projected.lifecycle,record.lifecycle);
  assert.deepEqual(projected.custody,record.custody);assert.deepEqual(record,original);
- assert.equal(repositoryPostureGroupStateLabel(projected.admissionPosture.find(group=>group.id==='provider-state')),'Archived');
+ assert.equal(projected.admissionPosture.find(group=>group.id==='provider-state').statusLabel,'Archived');
+ assert.deepEqual(projected.setupRecord,original.setupRecord);
 });
 test('failed or pending refresh retains a dated earlier observation without claiming it is current',async()=>{
  const {result,record}=await fixture();const readback=providerLookupFor(result,'archived');
@@ -61,4 +65,10 @@ test('history chronology compares instants across time zones and retains distinc
  const rows=repositoryHistoryTimelineRows([],null,[b,c,a]);
  assert.equal(rows.length,3);assert.equal(rows[0].timestamp,a.receipt.completed_at);
  assert.deepEqual(rows.slice(1).map(row => row.digest), [b.receipt_ref.digest, c.receipt_ref.digest]);
+});
+
+test('a mismatched receipt cannot describe the selected repository setup',async()=>{
+ const {result}=await fixture();
+ result.receipt.repository_identity.provider_repository_id='999';
+ assert.equal(projectRepositoryProvisioningResults([],{result})[0]?.setupRecord,undefined);
 });

@@ -7,6 +7,11 @@ import { bootstrapCanonicalDigest as digest, prepareRepositoryBootstrap, listRep
 import { ownerBootstrapFiles } from "../../src/domain-workspaces/repository/live-runtime/repository-bootstrap-contract.ts";
 const time = "2026-10-19T01:00:00.000Z", later = "2026-10-19T01:01:00.000Z", id = "bootstrap-request:fixture", owner = "example-owner";
 const config = { baseUrl: "http://127.0.0.1:8080", callerId: "governance-operations-console", callerSecret: "test-server-only-secret", operatorId: "operator:owner" };
+const testProfile = { schema_version: 1, owner_repo: owner, profile_id: "owner-source-controls",
+  application_verification: {mode:"unconfigured",manual_checks:[]}, commands:Array.from({length:33},(_,i)=>({
+    id:"control-"+i,kind:"validations",name:"Source diff",executable:"git",args:["diff","--check"],
+    fidelity:"real-git",conformance_binding:"none",scope:"source-controls",timeout_seconds:120,
+  })) };
 const source = "source-intent:fixture", recordRef = `oos://repository-owner-bootstrap/requests/${id}`;
 function raw() { return { schema_version: 1, workflow_id: "repository-owner-bootstrap", request_id: id, owner_repo: owner, state: "source-work", revision: later,
   created_at: time, updated_at: later, session_id: "repository-bootstrap-session:fixture", source_intent_ref: source, source_start_digest: digest("start"),
@@ -197,13 +202,14 @@ test("native owner inspection accepts only its exact internal reference and a re
         canonical_authority: { kind: "internal-instance-record", instance_id: "synthetic-installation", record_id: entry.id }, record_ref: { version: entry.version, digest: entry.digest },
         policy_ref: { repo: "workspace-governance", revision: "a".repeat(40), contract_digest: digest("native-policy") },
         source_bootstrap_eligible: false, verification_setup_eligible: true, ordinary_source_eligible: true, model_writes_allowed: false, canonical_mutation: false, runtime_activation: false },
-      existing_owner_controls: { owner_repo: owner, evidence_profile: { schema_version: 1, owner_repo: owner, profile_id: "owner-source-controls", application_verification: { mode: "unconfigured", manual_checks: [] }, commands: [] } },
+      existing_owner_controls: { owner_repo: owner, evidence_profile: testProfile, evidence_profile_digest: digest(testProfile) },
       next_action: "configure-application-verification", authorization: "preparation-only", credential_issued: true,
       read_authorization: { scope: "trusted-owner-controls", credential_revoked: true }, checkout_created: false, canonical_mutation: false, runtime_activation: false };
     mutate?.(body);
     return Response.json({ ...body, preparation_digest: digest(body) });
   };
   const current = await prepareRepositoryBootstrap(selected, { config, fetchImpl: fetchFor() });
+  assert.equal(current.existing_owner_controls.evidence_profile.commands.length,33);
   assert.equal(current.credential_issued, true); assert.equal(current.read_authorization.credential_revoked, true);
   assert.equal(current.checkout_created, false); assert.equal(current.canonical_mutation, false);
   for (const mutate of [v => { v.read_authorization.credential_revoked = false; }, v => { delete v.read_authorization; },
@@ -257,7 +263,7 @@ test("an active owner reads its current unconfigured plan using Inventory author
       owner_authority: { owner_repo: owner, classification: "active", inventory_posture: "active", intake_entry_ref: null,
         inventory_entry_ref: { id: `repo:${owner}`, version: 1, digest: digest("inventory") }, source_bootstrap_eligible: false, verification_setup_eligible: true,
         ordinary_source_eligible: true, model_writes_allowed: false, canonical_mutation: false, runtime_activation: false },
-      existing_owner_controls: { owner_repo: owner, evidence_profile: { schema_version: 1, owner_repo: owner, profile_id: "owner-source-controls", application_verification: { mode: "unconfigured", manual_checks: [] }, commands: [] } },
+      existing_owner_controls: { owner_repo: owner, evidence_profile: testProfile, evidence_profile_digest: digest(testProfile) },
       next_action: "configure-application-verification", authorization: "preparation-only", credential_issued: readAuthorization !== undefined,
       ...(readAuthorization === undefined ? {} : { read_authorization: readAuthorization }),
       checkout_created: false, canonical_mutation: false, runtime_activation: false };
@@ -287,4 +293,28 @@ test("setup register view exposes source continuation and only the exact old-own
  assert.equal(old.historyPagingAvailable,false);assert.equal(calls,2);
  for(const status of [401,403]){let denied=0;await assert.rejects(listRepositoryBootstraps(owner,{config,fetchImpl:async()=>{denied++;return Response.json({error:"denied"},{status});}}));assert.equal(denied,1);}
  let cursorReads=0;await assert.rejects(listRepositoryBootstraps(owner,{config,cursor:"retained-cursor",fetchImpl:async()=>{cursorReads++;return Response.json({error:"repository_owner_bootstrap_query_invalid"},{status:400});}}));assert.equal(cursorReads,1);
+});
+
+test("a verification edit keeps independent controls and reports only the actual changes", async () => {
+  const {verificationProfile,verificationIssue,verificationChanges} = await import("../../src/domain-workspaces/repository/domain/verification-plan.ts");
+  const testCommand = {...testProfile.commands[0], id:"app",kind:"tests", scope:"application",executable:"node",
+    name:"Example", args:["-e","const n = 1;\nconsole.log(n)"]};
+  const before = {...testProfile, commands:[testProfile.commands[0],testCommand,...testProfile.commands.slice(1)],
+    application_verification:{mode:"mixed",manual_checks:[{id:"create",action:"Create an item",expected_result:"It stays visible"}]}};
+  const editor = [{...testCommand,original:testCommand,timeout:"120"}];
+  const manual = [{id:"create",action:"Create an item",expected:"It stays visible"}];
+  const unchanged=verificationProfile(before,"mixed",manual,editor);
+  assert.deepEqual(unchanged,before);
+  assert.deepEqual(verificationChanges(before,unchanged),[]);
+  const edited=verificationProfile(before,"manual",[{...manual[0],action:"Save an item"}],editor);
+  assert.deepEqual(edited.commands,testProfile.commands);
+  const changes=verificationChanges(before,edited);
+  assert.deepEqual(changes.map(change=>change.kind),["Changed","Removed"]);
+  assert.match(changes[0].detail,/Create an item/);
+  assert.doesNotMatch(changes[0].detail,/It stays visible/);
+  for(const length of [2048,2049]){
+    const draft=verificationProfile(before,"mixed",[{...manual[0],expected:"🦊".repeat(length)}],editor);
+    assert.equal(verificationIssue(draft,{evidenceProfile:draft})===null,length===2048);
+  }
+  assert.match(verificationIssue(edited,{tooLarge:"🦊".repeat(16000)}),/size limit/);
 });

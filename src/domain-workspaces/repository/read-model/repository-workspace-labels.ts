@@ -14,7 +14,7 @@ export function repositoryRuntimeLaneStatusLabel(
     case "not-required":
       return "Not required";
     case "platform-authority":
-      return "Platform authority";
+      return "Check deployment settings";
     case "platform-promotion-path":
       return "Platform promotion path";
     case "product-channel-path":

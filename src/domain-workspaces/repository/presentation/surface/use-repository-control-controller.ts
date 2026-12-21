@@ -1,13 +1,12 @@
 "use client";
 import { useWorkspaceViewState } from "../../../../console-integration/registers/workspace-view-state.ts";
-import { useRegisterSummary } from "../../../../console-integration/registers/use-register-summary.ts";
-import { repositoryMatchesSelection, repositoryRegisterStatuses } from "../../read-model/repository-register-selection.ts";
+import { repositoryMatchesSelection } from "../../read-model/repository-register-selection.ts";
 
 import { repositoryCreationForProposal, repositoryCreationProposalId } from "../../../operation-integrations/proposal-repository-custody.ts";
 import { useProposalRepositoryGateRuntime, type ProposalCollectionRead } from "../../../operation-integrations/use-proposal-repository-gate-runtime.ts";
 import { useRepositoryRegisterPage } from "../../live-runtime/use-repository-register-page.ts";
 import { repositoryRequestState } from "../../../operation-integrations/proposal-repository-live-projection.ts";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRepositoryConnections } from "../../live-runtime/use-repository-connections.ts";
 import { repositoryDefaultDestination } from "../../live-runtime/repository-connections.ts";
 import type { ConsoleSurfaceEntryIntent } from "../../../../console-architecture.ts";
@@ -51,13 +50,9 @@ import {
   repositorySummaryFromRecords,
   repositorySummaryFromCounts,
 } from "../shared/repository-control-projection.ts";
-import { useWorkspaceContinuityRuntime } from "../../../../workspace-continuity/live-runtime/use-workspace-continuity-runtime.ts";
-import { useRepositoryRegistrationStatus } from "../../../../workspace-registry/live-runtime/use-repository-registration-status.ts";
 import { useRepositoryProviderObservations } from "../../live-runtime/use-repository-provider-observations.ts";
 import { projectRepositoryProviderObservations } from "../../live-runtime/repository-provider-observation.ts";
-import { projectRepositoryCurrentInventory } from "../../live-runtime/repository-inventory-live-projection.ts";
 import { repositoryCustodyOutcomeUnconfirmed, useRepositoryCustodyLiveRuntime } from "../../live-runtime/use-repository-custody-live-runtime.ts";
-import { repositoryIntakeCustody } from "../dialogs/admission/repository-intake-candidate.ts";
 import {
   projectRepositoryCustodyResults,
   projectRepositoryProvisioningResults,
@@ -68,6 +63,7 @@ import type { RepositoryCustodyLinkIntent, RepositoryCustodyWorkflowResult } fro
 import type { RepositoryLifecycleCommandIntent } from "../../live-runtime/repository-lifecycle-live-types.ts";
 import { useRepositoryLifecycleLiveRuntime } from "../../live-runtime/use-repository-lifecycle-live-runtime.ts";
 import {
+  repositoryDetailsComplete,
   repositoryRequestDraftComplete,
   repositoryRequestDraftDirty,
   repositoryProvisionIntentFromDraft,
@@ -102,28 +98,14 @@ export function useRepositoryControlController({
   const [search, setSearch] = useWorkspaceViewState('repository:search', "");
   const [accountFilter, setAccountFilter] = useWorkspaceViewState('repository:accountFilter', "all");
   const [view, setView] = useWorkspaceViewState<"requests" | "repositories">('repository:view', "repositories");
-  const custodyRuntime = useRepositoryCustodyLiveRuntime();
-  const registerPage=useRepositoryRegisterPage({query:search.trim().toLowerCase(),status:statusFilter,account:accountFilter},
+  const custodyRuntime = useRepositoryCustodyLiveRuntime(view === "requests");
+  const registerPage=useRepositoryRegisterPage({query:search.trim(),status:statusFilter,account:accountFilter},
     consoleRuntime.projection?.mode==="live" && view==="repositories");
   const repositoryRequests = useProposalRepositoryGateRuntime(proposalCollection);
-  const continuityRuntime = useWorkspaceContinuityRuntime();
-  useEffect(() => {
-    if (consoleRuntime.projection?.mode !== "live" && consoleRuntime.projection?.mode !== "invalid") return;
-    let pending = false;
-    const refresh = async () => {
-      if (pending) return;
-      pending = true;
-      try { await continuityRuntime.load(); } catch { /* Owner error clears current inventory. */ }
-      finally { pending = false; }
-    };
-    void refresh();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refresh();
-    }, 15_000);
-    return () => window.clearInterval(timer);
-  }, [consoleRuntime.projection?.mode, continuityRuntime.load]);
+  const sourceStatus = view === "requests" ? custodyRuntime.sourceStatus :
+    registerPage.error || consoleRuntime.projection?.mode !== "live" ? "offline" : registerPage.loading ? "loading" : "current";
   const primaryRecordIsolation = resolveConsolePrimaryRecordIsolation({
-    liveAuthorityAvailable: custodyRuntime.sourceStatus === "current",
+    liveAuthorityAvailable: sourceStatus === "current",
     runtimeMode: consoleRuntime.projection?.mode ?? null,
     runtimeStatus: consoleRuntime.status,
   });
@@ -147,7 +129,7 @@ export function useRepositoryControlController({
     "mutation",
   );
   const canClassifyRepository = consoleRuntimeCapabilityExecutable(consoleRuntime, "workspace-intake", "mutation");
-  const canPrepareRepositoryLink = custodyRuntime.sourceStatus === "current" && consoleRuntimeCapabilityExecutable(consoleRuntime, "repository-custody", "source");
+  const canPrepareRepositoryLink = sourceStatus === "current" && consoleRuntimeCapabilityExecutable(consoleRuntime, "repository-custody", "source");
   const canLinkRepository = consoleRuntimeCapabilityExecutable(consoleRuntime, "repository-custody", "mutation");
   const lifecycleRuntime = useRepositoryLifecycleLiveRuntime();
   const providerObservations = useRepositoryProviderObservations();
@@ -181,10 +163,6 @@ export function useRepositoryControlController({
       sourceRecords,
     ],
   );
-  const registrationNames = Object.values(custodyRuntime.provisioningResultsByRequestId).map(result => result.request.requested_custody.workspace_owner_ref)
-    .concat(Object.values(custodyRuntime.resultsByRepositoryId).map(result => result.request.requested_custody.workspace_owner_ref))
-    .filter((value): value is string => typeof value === "string" && value.startsWith("repo:")).map(value => value.slice(5));
-  const registrationStatus = useRepositoryRegistrationStatus(registrationNames, !primaryRecordIsolation.fixtureAllowed && consoleRuntime.projection?.mode === "live");
   const overviewRecords = useMemo(
     () => {
       const provisionedRecords = projectRepositoryProvisioningResults(
@@ -195,18 +173,8 @@ export function useRepositoryControlController({
         provisionedRecords,
         Object.fromEntries(custodyRuntime.registerResults.map(result => [repositoryProvisionedRecordId(result)!, result])),
       );
-      const inventoryRecords = primaryRecordIsolation.fixtureAllowed ? custodyRecords
-        : projectRepositoryCurrentInventory(custodyRecords, continuityRuntime.projection, registrationStatus.value);
-      return primaryRecordIsolation.fixtureAllowed ? inventoryRecords : projectRepositoryProviderObservations(inventoryRecords, providerObservations.snapshots);
-    },
-    [
-      providerObservations.snapshots,
-      custodyRuntime.registerResults,
-      recordProjections,
-      continuityRuntime.projection,
-      registrationStatus.value,
-      primaryRecordIsolation.fixtureAllowed,
-    ],
+      return custodyRecords;
+    }, [custodyRuntime.registerResults, recordProjections],
   );
   const records = useMemo(()=>primaryRecordIsolation.fixtureAllowed ? overviewRecords : projectRepositoryProviderObservations(registerPage.records,providerObservations.snapshots),[primaryRecordIsolation.fixtureAllowed,overviewRecords,registerPage.records,providerObservations.snapshots]);
   const recordProjectionById = useMemo(
@@ -241,6 +209,10 @@ export function useRepositoryControlController({
     ...Object.values(custodyRuntime.provisioningResultsByRequestId), ...custodyRuntime.retainedResults];
   const [requestCloseGuardOpen, setRequestCloseGuardOpen] = useState(false);
   const [requestSwitchTo, setRequestSwitchTo] = useState<string | null>(null);
+  const [creationHistoryOpen, setCreationHistoryOpen] = useState(false);
+  const creationHistoryChanged = useRef(false);
+  const [creationHistoryRevision, setCreationHistoryRevision] = useState(0);
+  const [requestSnapshot, setRequestSnapshot] = useState<RepositoryCustodyWorkflowResult | null>(null);
   const [requestDialogOpen, setRequestDialogOpen] = useState(false);
   const [requestProposalId, setRequestProposalId] = useState<string | null>(null);
   const [requestId, setRequestId] = useState(createRepositoryProvisionRequestId);
@@ -266,9 +238,7 @@ export function useRepositoryControlController({
     string | null
   >(null);
   const normalizedSearch = search.trim().toLowerCase();
-  const summaryCounts = useRegisterSummary(consoleRuntime.projection?.mode === "live" && view === "repositories"
-    ? `/api/repositories/register?${new URLSearchParams({view:"summary",q:normalizedSearch,account:accountFilter})}`
-    : null, repositoryRegisterStatuses);
+  const summaryCounts = registerPage.counts;
   const filteredRecords = useMemo(
     () =>
       primaryRecordIsolation.fixtureAllowed ? records.filter(record =>
@@ -277,11 +247,10 @@ export function useRepositoryControlController({
   );
   const selectedRepository = useMemo(
     () =>
-      records.find((record) => record.id === selectedRepositoryId) ??
-      records[0],
-    [records, selectedRepositoryId],
+      filteredRecords.find((record) => record.id === selectedRepositoryId) ??
+      filteredRecords[0],
+    [filteredRecords, selectedRepositoryId],
   );
-  useEffect(()=>{if(!primaryRecordIsolation.fixtureAllowed&&selectedRepository?.providerIdentity)void custodyRuntime.findByProvider(selectedRepository.providerIdentity.repositoryId).catch(()=>undefined);},[selectedRepository?.providerIdentity?.repositoryId,custodyRuntime.findByProvider,primaryRecordIsolation.fixtureAllowed]);
   const inspectedRepository = useMemo(
     () =>
       inspectedRepositoryId
@@ -290,7 +259,6 @@ export function useRepositoryControlController({
         : null,
     [inspectedRepositoryId, records],
   );
-  const selectedRepositoryCustodyResult = allCustodyResults.find(result => repositoryIntakeCustody(selectedRepository, result));
 
   const historyRepository = useMemo(
     () =>
@@ -301,10 +269,11 @@ export function useRepositoryControlController({
   );
   useEffect(() => {
     if (consoleRuntime.projection?.mode !== "live") return;
-    if (requestDialogOpen) void custodyRuntime.history.load({view: "requests", ...(requestProposalId ? {proposalId: requestProposalId} : {})});
+    if (requestDialogOpen && requestProposalId && (!creationHistoryOpen || requestSnapshot?.status !== "succeeded"))
+      void custodyRuntime.history.load({view: "requests", proposalId: requestProposalId});
     else if (canonicalGateOpen && canonicalGateSubject) void custodyRuntime.history.load({view: "requests", proposalId: canonicalGateSubject});
     else if (historyRepository?.providerIdentity) void custodyRuntime.history.load({view: "requests", providerRepositoryId: historyRepository.providerIdentity.repositoryId});
-  }, [requestDialogOpen, requestProposalId, canonicalGateOpen, canonicalGateSubject, historyRepository?.providerIdentity?.repositoryId, consoleRuntime.projection?.mode, custodyRuntime.history.load]);
+  }, [requestDialogOpen, requestProposalId, creationHistoryOpen, requestSnapshot?.status, canonicalGateOpen, canonicalGateSubject, historyRepository?.providerIdentity?.repositoryId, consoleRuntime.projection?.mode, custodyRuntime.history.load]);
   const admissionRepository = useMemo(
     () =>
       admissionRepositoryId
@@ -329,17 +298,18 @@ export function useRepositoryControlController({
       : repositorySummaryFromCounts(summaryCounts ?? undefined),
     [overviewRecords, primaryRecordIsolation.fixtureAllowed, normalizedSearch, accountFilter, summaryCounts],
   );
-  const currentOwnersAvailable = custodyRuntime.sourceStatus === "current" && continuityRuntime.mode === "live";
+  // An ambiguous association blocks that repository. Other rows have their own checks.
+  const registrationVerified = (record: RepositoryWorkspaceRecord) =>
+    !record.blockers.some(blocker => blocker.id === "current-inventory-unavailable");
+  const currentOwnersAvailable = sourceStatus === "current" && records.every(registrationVerified);
   function workspaceRegistrationFor(record: RepositoryWorkspaceRecord | null | undefined) {
-    const native = registrationStatus.value?.mode === "current" ? registrationStatus.value.records.find(row => row.record_id === record?.custody?.workspaceOwnerRef) : undefined;
     const required = !primaryRecordIsolation.fixtureAllowed && record?.admissionState === "ready";
-    const custody = allCustodyResults.find((result) => repositoryIntakeCustody(record ?? null, result));
-    const unavailableReason = !currentOwnersAvailable
+    const unavailableReason = sourceStatus !== "current" || !record || !registrationVerified(record)
       ? "Workspace registration needs current repository and workspace records. Refresh when the connection is available."
       : !canClassifyRepository
         ? "Workspace registration is unavailable with the current connection or permissions."
-        : !custody
-          ? "Workspace registration needs a successful custody receipt for this exact repository."
+        : !record?.custody?.verifiedRequestId
+          ? "Check the original creation or link in History before starting registration."
           : null;
     return { required, available: required && !unavailableReason, unavailableReason };
   }
@@ -352,19 +322,19 @@ export function useRepositoryControlController({
           ariaLabel: "Repository control status",
           items: [
             {
-              detail: currentOwnersAvailable && !registrationStatus.error
+              detail: currentOwnersAvailable && !registerPage.conflict
                 ? "The repository list and workspace registration status are up to date."
                 : "Couldn’t verify all repository or registration records. Check the statuses below.",
               facts: [
-                { label: "Repository records", value: custodyRuntime.sourceStatus === "current" ? "Current" : custodyRuntime.sourceStatus === "loading" ? "Loading" : "Unavailable" },
-                { label: "Workspace Registry records", value: continuityRuntime.mode === "live" ? "Current" : continuityRuntime.mode === "loading" ? "Loading" : "Unavailable" },
-                { label: "Workspace registration", value: registrationStatus.error ? "Unavailable" : registrationStatus.value?.mode === "current" ? "Current" : registrationStatus.value?.mode === "not-configured" ? "Not configured" : "Loading" },
+                { label: "Repository records", value: sourceStatus === "current" ? "Current" : sourceStatus === "loading" ? "Loading" : "Unavailable" },
+                { label: "Workspace registration", value: view === "requests" ? "Checked per request" :
+                  currentOwnersAvailable ? "Current" : sourceStatus === "loading" ? "Loading" : "Unavailable" },
               ],
               id: "source",
               label: "Repository data",
-              state: custodyRuntime.sourceStatus === "loading" || continuityRuntime.mode === "loading" ? "syncing"
-                : currentOwnersAvailable && !registrationStatus.error ? "current" : "offline",
-              tone: currentOwnersAvailable && !registrationStatus.error ? "ok" : "warn",
+              state: sourceStatus === "loading" ? "syncing"
+                : currentOwnersAvailable && !registerPage.conflict ? "current" : "offline",
+              tone: currentOwnersAvailable && !registerPage.conflict ? "ok" : "warn",
             },
             {
               detail: canProvisionRepository
@@ -378,16 +348,20 @@ export function useRepositoryControlController({
             },
           ],
           kicker: "Repository Status",
-          statusLabel: currentOwnersAvailable ? "Repository data available" : "Repository data unavailable",
+          statusLabel: currentOwnersAvailable && !registerPage.conflict ? "Repository data available" : "Repository data unavailable",
           summary:
             "Check which repository and registration records are available.",
           title: "Repository control status",
-          tone: currentOwnersAvailable ? "ok" : "danger",
+          tone: currentOwnersAvailable && !registerPage.conflict ? "ok" : "danger",
         };
-  const activeRequestResult = custodyRuntime.provisioningResultsByRequestId[requestId];
+  // A history selection can be outside the register page. Keep the exact result
+  // being inspected until its own response arrives or the operator leaves.
+  const activeRequestResult = requestSnapshot?.request.request_id === requestId
+    ? requestSnapshot : custodyRuntime.provisioningResultsByRequestId[requestId];
   const correctionSource = repositoryProvisioningCanCorrect(activeRequestResult)
     ? activeRequestResult
-    : requestCorrectionOf ? custodyRuntime.provisioningResultsByRequestId[requestCorrectionOf] : undefined;
+    : requestCorrectionOf && requestSnapshot?.request.request_id === requestCorrectionOf
+      ? requestSnapshot : requestCorrectionOf ? custodyRuntime.provisioningResultsByRequestId[requestCorrectionOf] : undefined;
   const requestResult = activeRequestResult ?? correctionSource;
   const defaultDestination = requestConnections ? repositoryDefaultDestination(requestConnections) : null;
   const requestDraftDirty = requestResult?.status !== "succeeded" && repositoryRequestDraftDirty(
@@ -402,19 +376,25 @@ export function useRepositoryControlController({
       setRequestDraft(current => current.ownerDomain ? current : {...current, ownerDomain: defaultDestination.account});
     }
   }, [requestDialogOpen, requestResult, requestDraft.ownerDomain, defaultDestination]);
-  const requestDraftCanSubmit =
-    !previewRepositoryRequest &&
-    canProvisionRepository &&
-    (!requestProposalId || custodyRuntime.history.status === "current" && custodyRuntime.history.cursor === null && custodyRuntime.history.selection.proposalId === requestProposalId) &&
-    Boolean(!connections.loading && !connections.error && connections.value?.connections.some(item => item.account.toLowerCase() === requestDraft.ownerDomain.toLowerCase() && item.capabilities.provisioning &&
-      (item.account_type !== "personal" || requestDraft.visibility !== "internal")) || resumeApprovedRequest) &&
-    !requestPending && !creationUnconfirmed &&
-    (resumeApprovedRequest || repositoryRequestDraftComplete(requestDraft)) &&
-    requestResult?.status !== "succeeded" &&
-    (!requestResult ||
-      requestResult.retryable ||
-      requestResult.status === "applying" ||
-      repositoryProvisioningCanCorrect(requestResult));
+  const proposalHistoryCurrent = !custodyRuntime.history.restartRequired && custodyRuntime.history.status === "current" &&
+    custodyRuntime.history.cursor === null && custodyRuntime.history.selection.proposalId === requestProposalId;
+  const canReplaceProposalRequest = requestProposalId && requestResult && !creationHistoryOpen &&
+    !requestPending && !creationUnconfirmed && canProvisionRepository && proposalHistoryCurrent &&
+    repositoryRequests.requests.some(request => request.proposalId === requestProposalId && request.sourceCurrent && repositoryRequestState(request) === "repository") &&
+    ![requestResult, ...allCustodyResults].some(item => repositoryCreationForProposal(item, requestProposalId) &&
+      (item.status === "succeeded" || item.status === "applying" || item.retryable || item.provider_operation.provider_repository_id));
+  const destinationAvailable = !connections.loading && !connections.error && requestConnections?.connections.some(item =>
+    item.account.toLowerCase() === requestDraft.ownerDomain.toLowerCase() && item.capabilities.provisioning &&
+    (item.account_type !== "personal" || requestDraft.visibility !== "internal"));
+  const proposalAllowsCreation = !requestProposalId || (proposalHistoryCurrent &&
+    (resumeApprovedRequest || Boolean(correctionSource) || repositoryRequests.requests.some(request =>
+      request.proposalId === requestProposalId && request.sourceCurrent && repositoryRequestState(request) === "repository")));
+  const requestAvailable = !requestPending && !creationUnconfirmed && proposalAllowsCreation;
+  const requestCanReview = requestAvailable && (canProvisionRepository || previewRepositoryRequest) &&
+    Boolean(destinationAvailable) && repositoryDetailsComplete(requestDraft) &&
+    (!requestResult || repositoryProvisioningCanCorrect(requestResult));
+  const requestDraftCanSubmit = !previewRepositoryRequest && canProvisionRepository && requestAvailable &&
+    (resumeApprovedRequest || (requestCanReview && repositoryRequestDraftComplete(requestDraft)));
 
   useEffect(() => {
     if (!entryIntent) {
@@ -437,23 +417,27 @@ export function useRepositoryControlController({
   }, [entryIntent, records]);
 
   function openRepositoryRequestForProposal(proposalId: string) {
+    if (requestPending || creationUnconfirmed) {
+      setRequestDialogOpen(true);
+      return;
+    }
     const requirement = repositoryRequests.requests.find(request => request.proposalId === proposalId);
     if (!requirement || repositoryRequestState(requirement) !== "repository") return;
     const retained = Object.values(custodyRuntime.provisioningResultsByRequestId)
       .filter(result => repositoryCreationForProposal(result, proposalId))
       .sort((a, b) => a.request.requested_at.localeCompare(b.request.requested_at)).at(-1);
-    if (!retained && (!canProvisionRepository || custodyRuntime.sourceStatus !== "current" || !requirement.sourceCurrent)) return;
+    if (!retained && (!canProvisionRepository || sourceStatus !== "current" || !requirement.sourceCurrent)) return;
     const target = retained?.request.request_id ?? `new-for:${proposalId}`;
     setRequestDialogOpen(true);
     if (requestDraftDirty && requestProposalId !== proposalId) {
       setRequestSwitchTo(target); setRequestCloseGuardOpen(true); return;
     }
-    if (retained?.request.request_id !== requestId || requestProposalId !== proposalId) applyRetainedProvisioningRequest(target);
+    applyRetainedProvisioningRequest(target);
   }
 
   function openRepositoryRequestDraft() {
     if (!canOpenRepositoryRequest) return;
-    if (!requestDraftDirty && !resumeApprovedRequest && !requestPending && !creationUnconfirmed) {
+    if (!requestDraftDirty && !requestPending && !creationUnconfirmed) {
       applyRetainedProvisioningRequest("new", null);
     }
     setRequestDialogOpen(true);
@@ -466,7 +450,7 @@ export function useRepositoryControlController({
     value: RepositoryRequestDraft[keyof RepositoryRequestDraft],
   ) {
     if (requestPending || resumeApprovedRequest || creationUnconfirmed) return;
-    if (correctionSource && !["approvalNote", "templateReviewed"].includes(field)) return;
+    if (correctionSource && field !== "approvalNote") return;
     if (requestResult && !correctionSource) {
       setRequestId(createRepositoryProvisionRequestId());
       setRequestRequestedAt(new Date().toISOString());
@@ -487,20 +471,24 @@ export function useRepositoryControlController({
     setRequestSubmittedAt(null);
   }
 
-  function selectRetainedProvisioningRequest(retainedId: string) {
-    if (requestPending || creationUnconfirmed) return;
-    if (requestDraftDirty) {
-      setRequestSwitchTo(retainedId);
-      setRequestCloseGuardOpen(true);
-      return;
-    }
-    applyRetainedProvisioningRequest(retainedId);
+  function inspectCreation(result: RepositoryCustodyWorkflowResult) {
+    if (requestPending || creationUnconfirmed || result.request.action !== "provision-new") return;
+    setRequestDialogOpen(true);
+    setRequestCloseGuardOpen(false);
+    setRequestCorrectionOf(null);
+    setRequestSubmittedAt(null);
+    setRequestSnapshot(result);
+    setRequestProposalId(repositoryCreationProposalId(result));
+    setRequestId(result.request.request_id);
+    setRequestRequestedAt(result.request.requested_at);
+    setRequestDraft(repositoryRequestDraftFromResult(result));
   }
 
   function applyRetainedProvisioningRequest(retainedId: string, proposalId = requestProposalId) {
     setRequestCorrectionOf(null);
     setRequestSubmittedAt(null);
     if (retainedId === "new" || retainedId.startsWith("new-for:")) {
+      setRequestSnapshot(null);
       setRequestProposalId(retainedId.startsWith("new-for:") ? retainedId.slice(8) : proposalId);
       const destination = requestConnections ? repositoryDefaultDestination(requestConnections) : null;
       setRequestDraft({...emptyRepositoryRequestDraft, ownerDomain: destination?.account ?? ""});
@@ -509,11 +497,7 @@ export function useRepositoryControlController({
       return;
     }
     const result = custodyRuntime.provisioningResultsByRequestId[retainedId];
-    if (!result) return;
-    setRequestProposalId(repositoryCreationProposalId(result));
-    setRequestId(retainedId);
-    setRequestRequestedAt(result.request.requested_at);
-    setRequestDraft(repositoryRequestDraftFromResult(result));
+    if (result) inspectCreation(result);
   }
 
   function requestRepositoryDraftClose() {
@@ -538,8 +522,15 @@ export function useRepositoryControlController({
     setRequestCloseGuardOpen(false);
     setRequestSwitchTo(null);
     setRequestDialogOpen(false);
+    // Refresh only on return. Remounting a native dialog while its child
+    // is open would put history above the result in the browser's top layer.
+    if (creationHistoryChanged.current) {
+      creationHistoryChanged.current = false;
+      setCreationHistoryRevision(current => current + 1);
+    }
 
-    if (discard) {
+    if (discard || (creationHistoryOpen && !creationUnconfirmed && !requestPending)) {
+      setRequestSnapshot(null);
       setRequestProposalId(null);
       setRequestDraft(emptyRepositoryRequestDraft);
       setRequestSubmittedAt(null);
@@ -549,8 +540,8 @@ export function useRepositoryControlController({
     }
   }
 
-  async function submitRepositoryRequestDraft() {
-    if (!requestDraftCanSubmit) {
+  async function submitRepositoryRequestDraft(action: "approve" | "resume") {
+    if (!requestDraftCanSubmit || (action === "resume") !== resumeApprovedRequest) {
       return;
     }
 
@@ -568,6 +559,7 @@ export function useRepositoryControlController({
         ? await custodyRuntime.provision({ requestId, resume: true })
         : await custodyRuntime.provision(
             repositoryProvisionIntentFromDraft(requestDraft, {
+              templateReviewed: true,
               requestedAt: nextRequestedAt,
               requestId: nextRequestId,
               ...(correctionOfRequestId ? { correctionOfRequestId } : {}),
@@ -590,6 +582,8 @@ export function useRepositoryControlController({
   }
 
   function recordCompletedCreation(result: RepositoryCustodyWorkflowResult) {
+    setRequestSnapshot(result);
+    if (creationHistoryOpen) creationHistoryChanged.current = true;
     if (result.status === "succeeded") {
       setUnconfirmedCreationId(null);
       const recordId = repositoryProvisionedRecordId(result);
@@ -626,6 +620,7 @@ export function useRepositoryControlController({
     setAdmissionRepositoryId(null);
     setInspectedRepositoryId(null);
     setLifecycleRepositoryId(record.id);
+    if (consoleRuntime.projection?.mode === "live") void custodyRuntime.findByProvider(record.providerIdentity.repositoryId).catch(() => undefined);
     if (consoleRuntime.projection?.mode === "live") void providerObservations.refresh(record);
     void lifecycleRuntime
       .refresh({
@@ -704,13 +699,11 @@ export function useRepositoryControlController({
       open: verificationOpen,
       show: () => setVerificationOpen(true),
       close: () => setVerificationOpen(false),
-      ownerRepo: selectedRepositoryCustodyResult?.request.requested_custody.workspace_owner_ref?.replace(/^repo:/, "") ?? "",
-      custodyRequestId: selectedRepositoryCustodyResult?.request.request_id ?? "",
-      available: Boolean(currentOwnersAvailable && selectedRepository?.admissionState === "admitted" && selectedRepositoryCustodyResult?.status === "succeeded" &&
-        (continuityRuntime.projection?.inventory.some(record => record.kind === "repo" && record.posture === "active" &&
-          record.record_id === selectedRepositoryCustodyResult.request.requested_custody.workspace_owner_ref) ||
-          registrationStatus.value?.mode === "current" && registrationStatus.value.records.some(record => record.phase === "inventory" && record.status === "active" &&
-            record.record_id === selectedRepositoryCustodyResult.request.requested_custody.workspace_owner_ref))),
+      ownerRepo: selectedRepository?.custody?.workspaceOwnerRef.replace(/^repo:/, "") ?? "",
+      custodyRequestId: selectedRepository?.custody?.verifiedRequestId ?? "",
+      available: Boolean(sourceStatus === "current" && selectedRepository?.admissionState === "admitted" && registrationVerified(selectedRepository) &&
+        selectedRepository.custody?.verifiedRequestId && selectedRepository.workspaceRegistration?.posture === "active" &&
+        selectedRepository.workspaceRegistration.id === selectedRepository.custody.workspaceOwnerRef),
     },
     intake: {
       canPrepare: selectedRegistration.available,
@@ -719,7 +712,7 @@ export function useRepositoryControlController({
       open: () => { if (selectedRepository) openWorkspaceRegistration(selectedRepository); },
     },
     proposalGate: {
-      custodyCurrent: custodyRuntime.sourceStatus === "current" && custodyRuntime.history.status === "current",
+      custodyCurrent: sourceStatus === "current" && custodyRuntime.history.status === "current",
       findByProvider: custodyRuntime.findByProvider,
       historyPage: custodyRuntime.history,
       attachmentAvailable: consoleRuntimeCapabilityExecutable(consoleRuntime,"repository-custody","mutation"),
@@ -786,12 +779,12 @@ export function useRepositoryControlController({
       onStatusChange: (value:string)=>setStatusFilter(value as RepositoryStatusFilter),
       search,
       status: statusFilter,
-      statusOptions: [{label:"All statuses",value:"all"},{label:"Registered",value:"admitted"},{label:"Ready to register",value:"ready"},{label:"Needs attention",value:"blocked"},{label:"Retired",value:"retired"}],
+      statusOptions: [{label:"All statuses",value:"all"},{label:"Registered",value:"admitted"},{label:"Onboarding",value:"ready"},{label:"Needs attention",value:"blocked"},{label:"Retired",value:"retired"}],
     },
     history: {
       initialFocus: historyFocus,
       providerRead: historyRepository ? providerObservations.snapshots[historyRepository.id] : undefined,
-      refreshing: historyReloading || Boolean(historyRepository && lifecycleRuntime.refreshingRepositoryIds.has(historyRepository.id)) || custodyRuntime.sourceStatus === "loading",
+      refreshing: historyReloading || Boolean(historyRepository && lifecycleRuntime.refreshingRepositoryIds.has(historyRepository.id)),
       retryProvider: () => { if (historyRepository && consoleRuntime.projection?.mode === "live") void providerObservations.refresh(historyRepository); },
       retry: async () => {
         if (!historyRepository) return;
@@ -810,7 +803,6 @@ export function useRepositoryControlController({
       custodyResults: repositoryCustodyHistoryForRecord(historyRepository, allCustodyResults),
       page: custodyRuntime.history,
       custodySourceStatus: custodyRuntime.history.status,
-      custodySourceError: custodyRuntime.history.error,
       custodyRetryable: custodyRuntime.history.retryable,
       liveMode: consoleRuntime.projection?.mode === "live",
       lifecycleSnapshot: historyRepository ? lifecycleRuntime.snapshotsByRepositoryId[historyRepository.id] : undefined,
@@ -828,21 +820,37 @@ export function useRepositoryControlController({
         : [],
       repository: historyRepository,
     },
+    creationHistory: {
+      open: creationHistoryOpen,
+      live: consoleRuntime.projection?.mode === "live",
+      revision: creationHistoryRevision,
+      close: () => setCreationHistoryOpen(false),
+      selectedId: requestDialogOpen ? requestId : undefined,
+      select: inspectCreation,
+      recover: creationUnconfirmed ? () => setRequestDialogOpen(true) : undefined,
+    },
     overview: {
+      onOpenCreationHistory: () => setCreationHistoryOpen(true),
       canOpenRepositoryRequest,
       creationUnavailableReason: !canOpenRepositoryRequest && consoleRuntime.status !== "loading"
-        ? "Check that your GitHub connection allows repository creation." : null,
-      linkUnavailableReason: !canPrepareRepositoryLink && !previewRepositoryRequest
-        ? custodyRuntime.sourceStatus !== "current" ? "Connect to current repository records before linking an existing repository."
-          : "The current connection does not allow linking repositories."
-        : null,
+        ? "Creation is unavailable. Check your GitHub connection." : null,
+      linkUnavailableReason: canPrepareRepositoryLink || previewRepositoryRequest ||
+        consoleRuntime.status === "loading" || sourceStatus === "loading" ? null
+        : view === "repositories" && registerPage.accessDenied
+          ? "Linking is unavailable until repository access is restored."
+          : sourceStatus !== "current"
+            ? "Linking is unavailable until the repository list reloads."
+            : "This connection does not allow linking repositories.",
       preview: previewRepositoryRequest,
-      dataDiagnostic: custodyRuntime.sourceError ?? continuityRuntime.error?.message ?? registrationStatus.error,
+      dataDiagnostic: view === "requests" ? custodyRuntime.sourceError : registerPage.error ??
+        (registerPage.conflict ? "The repository list changed while totals were loading. Refresh to check again." :
+          sourceStatus === "current" && !currentOwnersAvailable ? "Some registrations could not be verified." : null),
       creationDiagnostic: consoleRuntime.projection?.capabilities.find(({ id }) => id === "repository-provisioning")?.mutation.reasonCode ?? consoleRuntime.error,
       retryData: async () => {
-        registrationStatus.retry();
-        await Promise.allSettled([custodyRuntime.refresh(), continuityRuntime.load()]);
+        if (view === "requests") await custodyRuntime.refresh();
+        else await registerPage.refresh();
       },
+      summaryConflict: registerPage.conflict,
       summaryLoading: !primaryRecordIsolation.fixtureAllowed && summaryCounts === undefined && consoleRuntime.projection?.mode === "live",
       onOpenRepositoryRequestDraft: openRepositoryRequestDraft,
       requestSubmittedAt,
@@ -860,9 +868,9 @@ export function useRepositoryControlController({
       retained: !primaryRecordIsolation.fixtureAllowed && registerPage.retained,
       retry: async () => {
         if (registerPage.error) registerPage.retry();
-        else await Promise.allSettled([custodyRuntime.refresh(), registerPage.refresh()]);
+        else await registerPage.refresh();
       },
-      retryable: custodyRuntime.sourceRetryable,
+      retryable: true,
       reasonCode: primaryRecordIsolation.reasonCode,
       unavailable: !primaryRecordIsolation.fixtureAllowed && records.length === 0,
     },
@@ -875,14 +883,14 @@ export function useRepositoryControlController({
     },
     request: {
       continueOnboarding: onOpenWorkspaceRegistration && activeRequestResult?.status === "succeeded" && activeRequestResult.provider_readback ? () => onOpenWorkspaceRegistration(activeRequestResult.provider_readback!.repository_identity.provider_repository_id) : undefined,
-      canSubmit: requestDraftCanSubmit && (!requestProposalId || resumeApprovedRequest || Boolean(correctionSource) ||
-        repositoryRequests.requests.some(request => request.proposalId === requestProposalId && request.sourceCurrent && repositoryRequestState(request) === "repository")),
+      canReview: requestCanReview,
+      canSubmit: requestDraftCanSubmit,
       outcomeUnconfirmed: creationUnconfirmed,
       checkCreationStatus,
       proposalId: requestProposalId,
       proposalTitle: repositoryRequests.requests.find(request => request.proposalId === requestProposalId)?.title,
       openForProposal: openRepositoryRequestForProposal,
-      creationAvailable: canProvisionRepository && custodyRuntime.sourceStatus === "current" && custodyRuntime.history.status === "current" && custodyRuntime.history.cursor === null,
+      creationAvailable: canProvisionRepository && sourceStatus === "current" && custodyRuntime.history.status === "current" && !custodyRuntime.history.restartRequired && custodyRuntime.history.cursor === null,
       close: requestRepositoryDraftClose,
       closeGuardOpen: requestCloseGuardOpen,
       guardTitle: requestSwitchTo !== null ? "Switch repository request?" : "Close repository draft?",
@@ -896,7 +904,7 @@ export function useRepositoryControlController({
         } else closeRepositoryRequestDraft({ discard: true });
       },
       draft: requestDraft,
-      historyPage: custodyRuntime.history,
+      historyPage: requestProposalId && requestResult?.status !== "succeeded" ? custodyRuntime.history : undefined,
       preview: previewRepositoryRequest,
       connections: requestConnections,
       connectionsLoading: connections.loading,
@@ -911,16 +919,18 @@ export function useRepositoryControlController({
       result: requestResult,
       correction: Boolean(correctionSource),
       resume: resumeApprovedRequest,
-      retainedRequests: custodyRuntime.history.records.filter(result => result.request.action === "provision-new" && (!requestProposalId || repositoryCreationForProposal(result, requestProposalId))),
-      selectedRequestId: activeRequestResult ? requestId : requestCorrectionOf ?? "new",
-      onSelectRetained: selectRetainedProvisioningRequest,
+      startNew: canReplaceProposalRequest ? () => applyRetainedProvisioningRequest("new") : undefined,
     },
     lifecycle: {
-      executionAvailable: consoleRuntimeCapabilityExecutable(consoleRuntime, "repository-lifecycle", "mutation"),
+      executionAvailable: consoleRuntimeCapabilityExecutable(consoleRuntime, "repository-lifecycle", "mutation") &&
+        Boolean(lifecycleRepository?.providerIdentity && connections.value?.connections.some(connection =>
+          connection.account.toLowerCase() === lifecycleRepository.providerIdentity?.owner.toLowerCase() &&
+          connection.capabilities.lifecycle && connection.lifecycle_repository_id === lifecycleRepository.providerIdentity.repositoryId)),
+      checkingAccess: connections.loading,
       close: () => setLifecycleRepositoryId(null),
       custodyResult: lifecycleRepository
         ? repositoryCustodyHistoryForRecord(lifecycleRepository, allCustodyResults)
-          .filter(result => result.status === "succeeded" && result.request.requested_custody.workspace_owner_ref === lifecycleRepository.custody?.workspaceOwnerRef).at(-1)
+          .filter(result => result.status === "succeeded" && result.request.request_id === lifecycleRepository.custody?.verifiedRequestId && result.request.requested_custody.workspace_owner_ref === lifecycleRepository.custody.workspaceOwnerRef).at(-1)
         : undefined,
       error: lifecycleRepository
         ? lifecycleRuntime.errorsByRepositoryId[lifecycleRepository.id]

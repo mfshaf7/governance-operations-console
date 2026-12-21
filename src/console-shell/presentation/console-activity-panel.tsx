@@ -5,9 +5,9 @@ import { useId, type ReactNode } from "react";
 
 import type { GovernanceActivitySnapshot } from "@/governance-activity/governance-activity-types";
 import {
-  TerasActionButton, TerasActionRow, TerasContentFrame, TerasContentRegion, TerasContentTray,
+  TerasActionButton, TerasActionRow, TerasContentFrame, TerasContentRegion,
   TerasDialog, TerasEmptyState, TerasFieldGrid, TerasTextField, TerasFactTable, TerasFilterBar, TerasLoadingIndicator, TerasLoadingState,
-  TerasPanel, TerasPanelHeader, TerasReadFailure, TerasReadoutField, TerasRecordMetaText, TerasStatusPill,
+  TerasPanel, TerasPanelHeader, TerasReadFailure, TerasReadoutField, TerasReadNotice, TerasStatusPill,
   formatTimelineTimestamp, TerasTechnicalDetails, TerasTimeline, TerasTimelineItem, TerasTrayStack, useTimelineContinuation,
   TerasZone, TerasZoneLayout, type TerasTone,
 } from "@/teras";
@@ -86,7 +86,7 @@ export function ConsoleActivityPanel({ snapshot }: { snapshot: ActivityView }) {
       detail={snapshot.accessDenied ? "Check your access to governance activity, then try again." : "Workflow and governance events are unavailable."}
       retryLabel={snapshot.accessDenied ? "Check access again" : "Retry"} onRetry={() => retry()} busy={snapshot.retrying} />
   ) : null;
-  const stale = offline && !failed ? <ReadNotice
+  const stale = offline && !failed ? <TerasReadNotice
     title="Activity could not be refreshed" reason="Showing the last successful check."
     onRetry={() => retry()} busy={snapshot.retrying} /> : null;
   const historyState = snapshot.accessDenied ? readState : null;
@@ -145,7 +145,7 @@ export function ConsoleActivityPanel({ snapshot }: { snapshot: ActivityView }) {
               </TerasFieldGrid> : null}
               <ActivityBrowser history events={filteredEvents} selected={dialogSelectedEvent} onSelect={setHistoryEventId}
                 timelineState={timelineState}
-                timelineNotice={hasPage && error ? <ReadNotice title="More events could not be loaded" reason="The current results are still shown."
+                timelineNotice={hasPage && error ? <TerasReadNotice title="More events could not be loaded" reason="The current results are still shown."
                   onRetry={() => retry(true)} busy={loading} /> : null}
                 count={pageCount} note={historyNote}
                 controls={<RecordLookupFilter checked={includeRoutine} onValueChange={setIncludeRoutine} />}
@@ -172,24 +172,6 @@ function RecordLookupFilter({ checked, onValueChange }: { checked: boolean; onVa
     </label>
     <span role="tooltip" id={hintId}>Show when the system checks a saved record, such as a past approval.</span>
   </div>;
-}
-
-function ReadNotice({ title, reason, onRetry, label = "Retry", busy }: {
-  title: string;
-  reason: string;
-  onRetry?: () => void;
-  label?: string;
-  busy?: boolean;
-}) {
-  return <TerasContentTray role="alert">
-    <TerasActionRow layout="split" end={<TerasActionButton emphasis="secondary" size="table-compact"
-      busy={busy} onClick={onRetry}>{label}</TerasActionButton>}>
-      <div>
-        <strong>{title}</strong>
-        <TerasRecordMetaText tone="danger">{reason}</TerasRecordMetaText>
-      </div>
-    </TerasActionRow>
-  </TerasContentTray>;
 }
 
 function ActivityBrowser({ deferred, onDenied, history = false, events, selected, onSelect, controls, count, note, empty,

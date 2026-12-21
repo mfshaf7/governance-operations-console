@@ -1,5 +1,7 @@
+import type {TerasMetadataItem} from "@/teras";
+import { formatTimelineTimestamp } from "../../../../../teras/timeline-timestamp.ts";
 import { isGitHubRepositoryCoordinate, isGitHubRepositoryName } from "../../../../operation-contracts/repository-provider-reference.ts";
-import type { TerasMetadataItem } from "@/teras";
+import {minimumRepositoryApprovalLength, repositoryProvisioningSettings} from "../../../domain/repository-provisioning-settings.ts";
 import {isRepositoryUse} from "../../../domain/repository-use.ts";
 import { repositoryWorkspaceName } from "../../../domain/repository-workspace-reference.ts";
 
@@ -10,12 +12,21 @@ import type {
 import type { RepositoryRequestDraft } from "../../../work-model/request/repository-request-model.ts";
 import { emptyRepositoryRequestDraft } from "../../../work-model/request/repository-request-model.ts";
 
-export function repositoryRequestBoundaryMetadata(): TerasMetadataItem[] {
+export function repositoryRequestBoundaryMetadata(draft: RepositoryRequestDraft, correction: boolean) {
+  const settings = repositoryProvisioningSettings({repositoryDescription: draft.purpose, visibility: draft.visibility});
+  const features = Object.entries(settings.features).map(([key, enabled]) => ({
+    name: key[0].toUpperCase() + key.slice(1), enabled,
+  }));
+  const policy = settings.merge_policy;
+  const methods = [
+    policy.allow_squash_merge && "Squash", policy.allow_merge_commit && "Merge commit", policy.allow_rebase_merge && "Rebase",
+  ].filter(Boolean);
   return [
-    { label: "README", value: "Initialize" },
-    { label: "Features", value: "Issues only" },
-    { label: "Merge", value: "Squash only" },
-    { label: "Branches", value: "Delete after merge" },
+    ...(!correction && settings.initialize_with_readme ? [{label: "Initial file", value: "README"}] : []),
+    { label: "Enabled", value: features.filter(item => item.enabled).map(item => item.name).join(", ") },
+    { label: "Disabled", value: features.filter(item => !item.enabled).map(item => item.name).join(", ") },
+    { label: "Merge method", value: methods.join(", ") + (methods.length === 1 ? " only" : "") },
+    { label: "After merge", value: policy.delete_branch_on_merge ? "Delete the merged branch" : "Keep the merged branch" },
   ];
 }
 
@@ -26,23 +37,25 @@ export function repositoryRequestDraftDirty(draft: RepositoryRequestDraft, basel
   );
 }
 
-export function repositoryRequestDraftComplete(draft: RepositoryRequestDraft) {
+export function repositoryDetailsComplete(draft: RepositoryRequestDraft) {
   return (
     isRepositoryUse(draft.custodyKind) && isGitHubRepositoryName(draft.name) &&
     isGitHubRepositoryCoordinate(draft.ownerDomain) &&
     draft.purpose.trim().length > 0 &&
     draft.purpose.trim().length <= 350 &&
-    repositoryWorkspaceName(draft.workspaceOwnerRef) !== null &&
-    draft.approvalNote.trim().length >= 12 &&
-    draft.templateReviewed
+    repositoryWorkspaceName(draft.workspaceOwnerRef) !== null
   );
+}
+
+export function repositoryRequestDraftComplete(draft: RepositoryRequestDraft) {
+  return repositoryDetailsComplete(draft) && draft.approvalNote.trim().length >= minimumRepositoryApprovalLength;
 }
 
 export function repositoryProvisionIntentFromDraft(
   draft: RepositoryRequestDraft,
-  request: { requestedAt: string; requestId: string; correctionOfRequestId?: string; proposalId?: string },
+  request: { requestedAt: string; requestId: string; templateReviewed: true; correctionOfRequestId?: string; proposalId?: string },
 ): RepositoryProvisionIntent {
-  if (!repositoryRequestDraftComplete(draft)) {
+  if (!repositoryRequestDraftComplete(draft) || request.templateReviewed !== true) {
     throw new Error("Repository provisioning draft is incomplete.");
   }
   return {
@@ -55,7 +68,7 @@ export function repositoryProvisionIntentFromDraft(
     repositoryOwner: draft.ownerDomain,
     requestedAt: request.requestedAt,
     requestId: request.requestId,
-    templateReviewed: true,
+    templateReviewed: request.templateReviewed,
     visibility: draft.visibility,
     workspaceOwnerRef: draft.workspaceOwnerRef,
   };
@@ -84,11 +97,19 @@ export function repositoryRequestDraftFromResult(result: RepositoryCustodyWorkfl
   };
 }
 
-export function repositoryRequestHistoryLabel(result: RepositoryCustodyWorkflowResult) {
+export function repositoryCreationHistoryEntry(result: RepositoryCustodyWorkflowResult) {
   const statuses = { succeeded: "Completed", failed: "Failed", denied: "Not approved", applying: "In progress" };
-  const state = statuses[result.status as keyof typeof statuses] ?? result.status;
-  const time = new Date(result.request.requested_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-  return `${result.request.target.owner}/${result.request.target.name} · ${state} · ${time}`;
+  const status = statuses[result.status];
+  const label = `${result.request.target.owner}/${result.request.target.name}`;
+  const time = formatTimelineTimestamp(result.request.requested_at);
+  return {
+    label, status, selectionLabel: `${label} · ${status} · ${time}`,
+    tone: repositoryProvisioningResultProjection(result).tone,
+    detail: result.status === "succeeded" ? "View the original request and creation receipt."
+      : result.retryable || result.status === "applying" ? "Check progress or resume the original request."
+      : repositoryProvisioningCanCorrect(result) ? "Review the settings that need correction."
+      : "See why the request did not complete.",
+  };
 }
 
 export function repositoryProvisioningResultMetadata(
@@ -158,61 +179,4 @@ export function repositoryProvisioningResultProjection(
     title: "Authoritative provisioning result",
     tone: "info" as const,
   };
-}
-
-export function repositoryProvisioningChecks(
-  draft: RepositoryRequestDraft,
-  result?: RepositoryCustodyWorkflowResult,
-  resume = false,
-) {
-  const coordinatesReady = Boolean(
-    isGitHubRepositoryCoordinate(draft.ownerDomain) && isGitHubRepositoryName(draft.name) && draft.purpose.trim(),
-  );
-  const custodyReady = repositoryWorkspaceName(draft.workspaceOwnerRef) !== null;
-  const approvalReady = resume || draft.approvalNote.trim().length >= 12;
-  return [
-    {
-      detail: "A connected GitHub account, repository name, and purpose are required.",
-      label: "Choose a GitHub account and provide a valid repository name and purpose.",
-      status: coordinatesReady ? "ready" : "required",
-      tone: coordinatesReady ? ("ok" as const) : ("warn" as const),
-    },
-    {
-      detail: resume ? "Continue with the repository use already saved on this request." : "Choose Dedicated for one project or Shared for several projects.",
-      label: "Repository use",
-      status: resume || isRepositoryUse(draft.custodyKind) ? "ready" : "required",
-      tone: resume || isRepositoryUse(draft.custodyKind) ? ("ok" as const) : ("warn" as const),
-    },
-    {
-      detail: "The generated workspace identifier must use the supported repository format.",
-      label: "Review the generated workspace identifier.",
-      status: custodyReady ? "ready" : "required",
-      tone: custodyReady ? ("ok" as const) : ("warn" as const),
-    },
-    {
-      detail: "The fixed README, feature, and merge controls were reviewed.",
-      label: "Review the repository defaults.",
-      status: draft.templateReviewed || resume ? "reviewed" : "required",
-      tone: draft.templateReviewed || resume ? ("ok" as const) : ("warn" as const),
-    },
-    {
-      detail: resume ? "Continue with the approval already saved on this request." : "Explain why you’re creating this repository.",
-      label: "Enter an approval note.",
-      status: approvalReady ? "ready" : "required",
-      tone: approvalReady ? ("ok" as const) : ("warn" as const),
-    },
-    {
-      detail: "Only OOS can return the terminal provisioning receipt.",
-      label: "Workflow result",
-      status: result?.status ?? "waiting",
-      tone:
-        result?.status === "succeeded"
-          ? ("ok" as const)
-          : result?.retryable || result?.status === "applying"
-            ? ("warn" as const)
-            : result
-              ? ("danger" as const)
-              : ("info" as const),
-    },
-  ];
 }

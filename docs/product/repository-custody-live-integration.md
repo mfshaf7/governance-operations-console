@@ -159,10 +159,15 @@ proves neither runtime readiness nor Security acceptance; consult those owners.
 
 ### Inspect Recorded Actions And GitHub Status
 
-From Repository details, choose **View records** under **Manage repository**
-to read the setup, registration and GitHub records together. Expand Technical
-details in a record to see its original references. If a GitHub lookup is
-needed, **Check GitHub status** takes you to History for that repository.
+In Repository details, choose **View setup record** under **Manage repository**
+to see when the Console created or linked the repository, its visibility then
+and what was verified. Expand **Technical details** for the GitHub repository
+ID and the original request and receipt IDs. This action is available when
+the matching setup record is present.
+
+For current registration, see **Workspace and GitHub** in Repository details.
+When a lookup is needed, **Check GitHub status** there opens the GitHub
+section in History. Viewing the setup record itself makes no GitHub request.
 
 Select the repository, open `Review Repository`, then `View History`.
 Creation and linking evidence retain the original provider readback and receipt;

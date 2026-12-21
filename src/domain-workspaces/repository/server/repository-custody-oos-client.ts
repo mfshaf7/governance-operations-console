@@ -1,3 +1,5 @@
+import { canonicalStringify } from "../domain/repository-canonical-json.ts";
+import {minimumRepositoryApprovalLength, repositoryProvisioningSettings} from "../domain/repository-provisioning-settings.ts";
 import { isGitHubRepositoryCoordinate, isGitHubRepositoryName } from "../../operation-contracts/repository-provider-reference.ts";
 import { assertRepositoryProviderLookup } from "../live-runtime/repository-provider-lookup.ts";
 import { repositoryWorkspaceName, repositoryWorkspaceReferenceHelp } from "../domain/repository-workspace-reference.ts";
@@ -26,9 +28,9 @@ import type {
   RepositoryCustodyLinkIntent,
   RepositoryCustodyRequest,
   RepositoryCustodyWorkflowResult,
+  RepositoryRegisterRow,
   RepositoryProvisionIntent,
   RepositoryProvisionRequest,
-  RepositoryProvisioningSettings,
 } from "../live-runtime/repository-custody-live-types.ts";
 
 const repositoryCustodyOosTimeoutMs = 12_000;
@@ -245,6 +247,57 @@ export async function resumeRepositoryProvisioning(
       "repository_provisioning_result_request_mismatch", 502);
   }
   return result;
+}
+
+export async function listRepositoryRegisterRows(
+  cursor: string | null = null,
+  {env = process.env, fetchImpl = fetch}: {env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch} = {},
+): Promise<{records: RepositoryRegisterRow[]; next_cursor: string | null}> {
+  if (cursor !== null && !/^[a-f0-9]{64}$/.test(cursor)) {
+    throw new RepositoryCustodyOosError("Refresh the first repository page.", "repository_custody_page_invalid", 400);
+  }
+  const query = new URLSearchParams({view:"register-rows"});
+  if (cursor) query.set("cursor", cursor);
+  const selection = new URLSearchParams(query);
+  selection.set("limit", "25");
+  selection.sort();
+  const recordRef = "oos://repository-custody/requests";
+  const value = await repositoryCustodyOosRequest(resolveConsoleOosOperatorConfiguration(env),
+    `/v1/repository-custody/requests?${query}`, {method:"GET"}, fetchImpl, {
+      authority:"operator-orchestration-service", sourceOwner:"operator-orchestration-service", recordRef,
+      sourceRef: "oos://v1/repository-custody/requests?view=" + createHash("sha256").update(selection.toString()).digest("hex"),
+    });
+  if (!isRecord(value) || Object.keys(value).sort().join() !== "next_cursor,records,schema_version,view" ||
+      value.schema_version !== 1 || value.view !== "register-rows" || !Array.isArray(value.records) ||
+      value.records.length > 25 || value.next_cursor !== null && (typeof value.next_cursor !== "string" ||
+        !/^[a-f0-9]{64}$/.test(value.next_cursor) || value.next_cursor === cursor || value.records.length !== 25) ||
+      !value.records.every(validRegisterRow) ||
+      new Set(value.records.map(row => row.provider_repository_id)).size !== value.records.length ||
+      new Set(value.records.map(row => row.request_id)).size !== value.records.length) {
+    throw new RepositoryCustodyOosError("The repository list could not be verified.", "repository_custody_page_invalid", 502);
+  }
+  return {records:value.records, next_cursor:value.next_cursor};
+}
+
+const registerFields = [
+  "action", "active_inventory", "completed_at", "custody_kind", "description", "name", "observed_at", "owner",
+  "provider_repository_id", "receipt_id", "request_id", "url", "visibility", "workspace_intake", "workspace_owner_ref",
+];
+function validRegisterRow(row: unknown): row is RepositoryRegisterRow {
+  if (!isRecord(row) || Object.keys(row).sort().join() !== registerFields.join() ||
+      !registerFields.every(key => key === "description" || typeof row[key] === "string" && row[key].trim())) return false;
+  const handoffs = ["not-requested", "request-available", "separate-action-required"];
+  return (row.action === "link-existing" || row.action === "provision-new") &&
+    requestIdPattern.test(String(row.request_id)) && /^repository-custody-receipt:[A-Za-z0-9._:-]+$/.test(String(row.receipt_id)) &&
+    repositoryIdPattern.test(String(row.provider_repository_id)) &&
+    ["dedicated-owner-repo","shared-owner-repo","external-repo","incubation-repo"].includes(String(row.custody_kind)) &&
+    (row.description === null || row.action === "provision-new" && typeof row.description === "string" &&
+      row.description.length > 0 && [...row.description].length <= 350) &&
+    ["public","private","internal"].includes(String(row.visibility)) &&
+    Number.isFinite(Date.parse(String(row.observed_at))) && Number.isFinite(Date.parse(String(row.completed_at))) &&
+    /^[a-z0-9][a-z0-9-]*$/i.test(String(row.owner)) && /^[a-z0-9._-]+$/i.test(String(row.name)) &&
+    row.name !== "." && row.name !== ".." && row.url === `https://github.com/${row.owner}/${row.name}` &&
+    handoffs.includes(String(row.workspace_intake)) && handoffs.includes(String(row.active_inventory));
 }
 
 export async function listRepositoryCustodyResults(
@@ -468,7 +521,7 @@ function assertRepositoryCustodyLinkIntent(
       "incubation-repo",
       "shared-owner-repo",
     ].includes(value.custodyKind) ||
-    value.approvalNote.trim().length < 12 ||
+    value.approvalNote.trim().length < minimumRepositoryApprovalLength ||
     (value.proposalId !== undefined && value.approvalNote.trim().length > 1000) ||
     Number.isNaN(Date.parse(value.requestedAt))
   ) {
@@ -505,7 +558,7 @@ function assertRepositoryProvisionIntent(value: RepositoryProvisionIntent) {
     ].includes(value.custodyKind) ||
     !["internal", "private", "public"].includes(value.visibility) ||
     value.templateReviewed !== true ||
-    value.approvalNote.trim().length < 12 ||
+    value.approvalNote.trim().length < minimumRepositoryApprovalLength ||
     Number.isNaN(Date.parse(value.requestedAt))
   ) {
     throw new RepositoryCustodyOosError(
@@ -519,28 +572,6 @@ function assertRepositoryProvisionIntent(value: RepositoryProvisionIntent) {
 function assertWorkspaceReference(value: string) {
   if (!repositoryWorkspaceName(value)) throw new RepositoryCustodyOosError(
     repositoryWorkspaceReferenceHelp, "repository_workspace_reference_invalid", 400);
-}
-
-function repositoryProvisioningSettings(
-  intent: RepositoryProvisionIntent,
-): RepositoryProvisioningSettings {
-  return {
-    description: intent.repositoryDescription.trim(),
-    visibility: intent.visibility,
-    initialize_with_readme: true,
-    features: {
-      issues: true,
-      projects: false,
-      wiki: false,
-      discussions: false,
-    },
-    merge_policy: {
-      allow_squash_merge: true,
-      allow_merge_commit: false,
-      allow_rebase_merge: false,
-      delete_branch_on_merge: true,
-    },
-  };
 }
 
 function resolveRepositoryCustodyOosConfig(
@@ -686,18 +717,6 @@ function assertCanonicalRepositoryCustodyRequest(
       502,
     );
   }
-}
-
-function canonicalStringify(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalStringify).join(",")}]`;
-  if (value && typeof value === "object") {
-    const item = value as Record<string, unknown>;
-    return `{${Object.keys(item)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${canonicalStringify(item[key])}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

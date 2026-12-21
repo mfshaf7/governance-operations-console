@@ -29,8 +29,10 @@ same-named repositories distinct throughout custody and registration.
 
 The creation form generates its internal workspace identifier automatically.
 The `repo:` prefix is a record-type marker, not part of the GitHub name or URL.
-**Workspace technical details** retains optional customization; normal creation
-does not require understanding or editing that identifier. **Repository use**
+To override the generated identifier when creating, linking or attaching
+a repository, open **Workspace technical details** and edit **Workspace
+identifier**. Most users can keep the generated value. When attaching an
+existing record, review its saved identifier alongside **Repository use**. **Repository use**
 offers only Dedicated (one project) and Shared (several projects), in both
 creation and existing-repository linking/attachment forms. For creation, both
 choices use the same provider baseline; linking associates existing source. The
@@ -94,7 +96,8 @@ After a restart the service verifies its private lookup against the original
 files and opens the selected records. A missing lookup requires a full rebuild.
 The evidence reflects recorded custody. Use verification for a fresh GitHub check.
 
-Request history is separate and paged on demand. Opening a repository's History
+**Creation history** under **Repository actions** loads creation requests on
+demand. Opening a fresh standalone form skips that read. Opening a repository's History
 selects its immutable provider ID; opening a Proposal request selects its exact
 Proposal association. Original requests and receipts remain unchanged. An
 incomplete Proposal history cannot establish absence or enable another creation.

@@ -28,7 +28,7 @@ export function RepositoryRequestsSurface({ controller, onOpenProposal }: {
   });
   const localPage = useRegisterPage(matches, JSON.stringify([search.trim().toLowerCase(), filter]), 'Repository requests');
   const live = controller.canonicalGate.available;
-  const native = useRepositoryRequestPage({query: search.trim().toLowerCase(), status: filter}, live);
+  const native = useRepositoryRequestPage({query: search.trim(), status: filter}, live);
   useEffect(()=>{
     if (native.accessDenied) setRetainedSelection(null);
   },[native.accessDenied]);
@@ -44,11 +44,14 @@ export function RepositoryRequestsSurface({ controller, onOpenProposal }: {
     (retainedSelection?.proposalId === selectedId ? { ...retainedSelection, sourceCurrent: false } : records[0]);
   const loading = live ? native.loading : runtime.status === "loading";
   const countUnavailable = runtime.status !== "loading" && runtime.attentionCount === null;
-  const pageError = live ? native.error : runtime.error;
+  const uncertain = !loading && !records.length && !search.trim() && filter === "attention" &&
+    (countUnavailable || (runtime.attentionCount ?? 0) > 0);
+  const pageError = (live ? native.error : runtime.error) ?? (uncertain
+    ? "The request source is unavailable or incomplete. Refresh to check for current requests." : null);
   const recovery = registerReadRecovery(records.length, pageError ? {
     label: live ? native.retryLabel : "Retry",
     message: records.length > 0 && (!live || native.retained) ? `Showing the last verified requests. ${pageError}` : pageError,
-    onRetry: live ? native.retry : () => void runtime.refresh(),
+    onRetry: () => { if (live) native.retry(); if (!live || uncertain || countUnavailable) void runtime.refresh(); },
   } : undefined, { title: "Repository requests", denied: live && native.accessDenied, pending: loading });
   const repositoryReference = selected?.resolution?.resolved_repo_ref ?? selected?.resolvedRepositoryRef;
   const incompleteCoverage = !live && runtime.coverage?.complete === false;
@@ -72,6 +75,7 @@ export function RepositoryRequestsSurface({ controller, onOpenProposal }: {
       }}>Inspect</TerasActionButton> },
   ];
   const empty = loading ? <TerasLoadingState fill label="Loading repository requests…" /> :
+    runtime.status === "loading" && !search.trim() && filter === "attention" ? <TerasLoadingState fill label="Checking requests…" /> :
     <TerasEmptyState fill>{totalsUnavailable ? "Couldn’t load repository requests." :
       page.hasNext ? "More results may be available. Select Next to continue searching." :
       incompleteCoverage ? "No matching requests are visible in the proposals checked so far." :
@@ -82,11 +86,11 @@ export function RepositoryRequestsSurface({ controller, onOpenProposal }: {
     data-repository-requests-surface="true"
     register={<TerasRegisterPanel footer={recovery.body ? null : <TerasRegisterPagination density="compact" label="Repository requests"
       offset={page.offset} count={records.length} total={live || incompleteCoverage ? undefined : matches.length}
-      page={page.page} pending={loading} unavailable={Boolean(pageError)} recovery={recovery.footer}
+      page={page.page} pending={loading} showProgress={records.length > 0} unavailable={Boolean(pageError)} recovery={recovery.footer}
       hasPrevious={page.hasPrevious} hasNext={page.hasNext} onPrevious={page.previous} onNext={page.next} nextLabel="Next" />}
       title="Repository requests" kicker="Requests" density="compact-control"
       description="Repository requirements raised by Proposals. Review each request before confirming its repository."
-      filterBar={<TerasFilterBar search={{ariaLabel: "Search repository requests", value: search,
+      filterBar={<TerasFilterBar search={{ariaLabel: "Search repository requests", maxLength: 128, value: search,
         placeholder: "Search proposal…", onValueChange: setSearch}}
         filters={[{label: "Filter request status", value: filter, onValueChange: setFilter, options: [
           {label: "Needs attention", value: "attention"}, {label: "Needs repository", value: "repository"},
@@ -118,6 +122,6 @@ export function RepositoryRequestsSurface({ controller, onOpenProposal }: {
           {repositoryRequestState(selected) === "resolved" ? selected.resolution ? "View confirmation" : "View recorded decision" : "Review request"}</TerasActionButton>
           {onOpenProposal ? <TerasActionButton emphasis="secondary" onClick={() => onOpenProposal(selected.proposalId)}>Open Proposal</TerasActionButton> : null}
         </TerasActionRow>,
-      }} /> : loading ? <TerasLoadingState fill label="Preparing request details…" skeleton="details" /> :
+      }} /> : loading ? <TerasLoadingState fill placeholderOnly label="Preparing request details…" skeleton="details" /> :
       <TerasEmptyState fill>Select a request to review its repository requirement.</TerasEmptyState>} />;
 }

@@ -30,18 +30,14 @@ export function workspaceContinuityWgcfConfigured(env = process.env) {
   return consoleWgcfModeSelected(env);
 }
 
-export async function readWorkspaceContinuity({
-  config,
-  fetchImpl = fetch,
-}: {
-  config?: ConsoleWgcfConnection;
-  fetchImpl?: typeof fetch;
-} = {}): Promise<WorkspaceContinuityProjection> {
+type ReadOptions = { config?: ConsoleWgcfConnection; fetchImpl?: typeof fetch };
+
+async function readVerifiedContinuity({config, fetchImpl = fetch}: ReadOptions, suffix: string) {
   const resolved = config ?? resolveConfig();
   let response: Response;
   try {
     response = await fetchImpl(
-      `${resolved.baseUrl}/v1/projections/workspace-continuity`,
+      `${resolved.baseUrl}/v1/projections/workspace-continuity${suffix}`,
       {
         cache: "no-store",
         headers: {
@@ -95,6 +91,17 @@ export async function readWorkspaceContinuity({
     );
   }
   assertProjectionDigest(body);
+  return body;
+}
+
+export async function readRepositoryContinuity(keys: string[], options: ReadOptions = {}) {
+  const params = new URLSearchParams({view: "repositories"});
+  for (const key of keys) params.append("key", key);
+  return readVerifiedContinuity(options, "?" + params);
+}
+
+export async function readWorkspaceContinuity(options: ReadOptions = {}): Promise<WorkspaceContinuityProjection> {
+  const body = await readVerifiedContinuity(options, "");
   try {
     return assertWorkspaceContinuityProjection(body);
   } catch (error) {

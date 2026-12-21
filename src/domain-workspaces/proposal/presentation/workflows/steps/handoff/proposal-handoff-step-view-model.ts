@@ -178,12 +178,15 @@ export function proposalHandoffStepProjection({
     confirmation = { title: "Previous step incomplete", description: "Complete Triage and Disposition before handing off.", statusLabel: "Locked", tone: "warn" };
   } else if (repositoryGateBlocked) {
     confirmation = {
-      title: "Handoff blocked", statusLabel: "Blocked", tone: "warn",
+      title: repositoryFulfilment?.status === "checking" ? "Repository request" : "Handoff blocked",
+      checking: repositoryFulfilment?.status === "checking",
+      statusLabel: repositoryFulfilment?.status === "checking" ? "Checking" : "Blocked",
+      tone: repositoryFulfilment?.status === "checking" ? "info" : "warn",
       description: repositoryHandoffBlockDescription(routeSelectionDraft, repositoryFulfilment),
     };
   } else if (targetCheck) {
     confirmation = targetCheck.state === "checking"
-      ? { title: "Checking handoff", description: "Looking for an existing Prototype handoff.", statusLabel: "Checking", tone: "info" }
+      ? { title: "Prototype handoff", checking: true, description: "Looking for an existing Prototype handoff…", statusLabel: "Checking", tone: "info" }
       : { title: "Handoff status unavailable", statusLabel: "Check needed", tone: "warn",
           description: targetCheck.state === "denied" ? "Check your access to this handoff, then retry."
             : "We couldn’t confirm whether this proposal was already sent. Retry to check again." };

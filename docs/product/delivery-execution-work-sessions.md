@@ -571,7 +571,26 @@ from the **Work Tree**.
 The review reads current native continuation context and any source session.
 Use this path only when the outcome requires no source change. A source-backed
 outcome must use its existing governed work session, merged evidence and close
-command; an existing source session blocks this form.
+command. An existing source session blocks this form.
+
+When the work has a repository and you checked the app yourself, choose
+**Load manual checks**. This reads the current
+[saved plan](repository-owner-setup.md#how-manual-checks-reach-delivery) on demand. A
+completed setup accessible to your account and a currently eligible
+repository are required. If reading fails, retry or continue with ordinary
+evidence. An empty plan provides no test result.
+
+Choose **Passed**, **Failed** or **Not applicable** for each loaded step.
+Record what you observed or why the step did not apply, up to 512 characters
+on one line. Include no private data in your observations. The item records
+the check number, result, observation and plan reference. Instructions and
+test commands stay out of that record. Additional tests can be described
+separately. **Remove from draft** leaves the repository plan intact.
+
+Before recording the results, Delivery rechecks the work and the exact plan.
+Review a changed work item again. If the saved checks changed, copy any
+observations you want to retain before reloading them. Recording observations
+grants no application approval or release permission.
 
 Review the exact subject, responsible repository, status and blocking reasons.
 Describe the completion, changes and evidence in ordinary notes; explicitly

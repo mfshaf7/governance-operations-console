@@ -63,6 +63,8 @@ owns both canonical layers:
 | Intake classification | `contracts/intake-register.yaml` | Explicit `out-of-scope`, `proposed`, or `admitted` decision for a repository, product, or component that is not active inventory. |
 | Active inventory promotion | `contracts/repos.yaml`, `contracts/products.yaml`, or `contracts/components.yaml` | Type-specific promotion after an admitted entrant satisfies active-governance requirements. |
 
+The table covers the shared contract path. [Repository register and onboarding](../../repository-onboarding.md#how-the-register-checks-a-page) also checks installation-private registrations. A local registration stays in its original store. Conflicting sources block the affected repository.
+
 OOS may correlate the workflow and WGCF may evaluate requirements. Neither
 service owns the decision or the canonical contract mutation. The originating
 operation presents the candidate and reconciles the returned receipt.

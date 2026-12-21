@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { TerasActionButton, TerasActionRow, TerasDocument, TerasDraftCloseGuardDialog, TerasChoiceGroup, TerasFieldStack, TerasMetadataList, TerasModalShell, TerasNoteField, TerasPanel, TerasPanelHeader, TerasReadoutField, TerasSelectField, TerasSignalItem, TerasList, TerasLoadingState, TerasTextField, TerasTechnicalDetails, TerasEmptyState } from "@/teras";
 import { assertCompletionContext, itemPiReview, piPreparationDraft, piPreparationFields, type PiPreparationDraft, type PiPreparationField, type CompletedChildEvidence, type ItemPiReview, type ItemCompletionContext, type ItemCompletionEvidence } from "../../../../live-runtime/delivery-item-completion-contract.ts";
 import { completionEvidenceFromForm, type CompletionResult } from "../../../../work-model/execution/completion-evidence-form.ts";
+import { ManualChecksPanel } from "./manual-checks-panel.tsx";
+import { manualEvidence, savedManualChecks, type SavedManualChecks, type CheckResult } from "../../../../live-runtime/manual-checks.ts";
 import { ExecutionPiPreparationForm } from "./execution-pi-preparation-form.tsx";
 
 const emptyEvidence: ItemCompletionEvidence = { completion_summary: "", changed_surfaces: "", test_result_evidence: "", validation_evidence: "", completion_note: "" };
@@ -32,6 +34,10 @@ export function ExecutionItemCompletionModal({ workItemId, onClose, onOpenSource
   const [outcome, setOutcome] = useState<string | null>(null);
   const [uncertain, setUncertain] = useState(false);
   const [route, setRoute] = useState("complete");
+  const [manual, setManual] = useState<{plan:SavedManualChecks; revision:string; results:CheckResult[]} | null>(null);
+  const [readingPlan,setReadingPlan] = useState(false);
+  const [planError,setPlanError] = useState<string|null>(null);
+  const [planStale,setPlanStale] = useState(false);
   const [testResult, setTestResult] = useState<CompletionResult>(""), [validationResult, setValidationResult] = useState<CompletionResult>("");
   const [justification, setJustification] = useState("");
   const [actualValue, setActualValue] = useState("");
@@ -52,7 +58,7 @@ export function ExecutionItemCompletionModal({ workItemId, onClose, onOpenSource
     JSON.stringify(preparationDraft) !== JSON.stringify(piPreparationDraft(preparation)));
   const preparationStale = Boolean(preparationRevision && context && context.revision !== preparationRevision);
   const dirty = context?.status !== "done" && (
-    Object.values(evidence).some(value => value.trim()) || testResult || validationResult || justification.trim() ||
+    manual?.results.some(item=>item.result || item.observation) || Object.values(evidence).some(value => value.trim()) || testResult || validationResult || justification.trim() ||
     JSON.stringify([actualValue, reviewOutcome, reviewNote]) !== recordedPiDraft.current || preparationDirty
   );
   function requestClose() {
@@ -78,6 +84,7 @@ export function ExecutionItemCompletionModal({ workItemId, onClose, onOpenSource
       const next = assertCompletionContext(body.context);
       if (next.work_item_id !== workItemId) throw new Error("The native read returned another work item.");
       setContext(next);
+      setPlanError(null);
       if (pendingPreparation.current && next.pi_preparation &&
           JSON.stringify(piPreparationDraft(next.pi_preparation)) === JSON.stringify(pendingPreparation.current)) {
         pendingPreparation.current = null;
@@ -192,14 +199,43 @@ export function ExecutionItemCompletionModal({ workItemId, onClose, onOpenSource
     }
   }
 
+  const planChanged = planStale || Boolean(manual &&
+    (context?.revision !== manual.revision || context.owner_repo !== manual.plan.owner_repo));
+  const review = manual?.results.length ? {profileDigest:manual.plan.profile_digest,results:manual.results} : undefined;
+  async function loadPlan() {
+    if (!context?.owner_repo || readingPlan) return;
+    setConfirmed(false);setReadingPlan(true);setPlanError(null);
+    try {
+      const response=await fetch(endpoint+"?view=manual-checks",{method:"POST",cache:"no-store",
+        headers:{"Content-Type":"application/json"},body:JSON.stringify({expectedRevision:context.revision})});
+      const body=await response.json();
+      if (response.status === 409 && body.code === "delivery_completion_context_changed") {
+        setChildScopeChanged(true);
+        setError("The work changed. Read the current target before loading its checks.");
+        return;
+      }
+      if(!response.ok || body.mode!=="live") throw Error(body.error || "Couldn’t read the saved checks.");
+      const plan=savedManualChecks(body.plan,context.owner_repo);
+      setManual({plan,revision:context.revision,results:plan.manual_checks.map(check=>({id:check.id,result:"",observation:""}))});
+      setPlanStale(false);
+    } catch(error){
+      setPlanError(error instanceof TypeError || error instanceof SyntaxError
+        ? "Couldn’t load the saved checks. Check the connection and try again." : message(error));
+    }
+    finally{setReadingPlan(false);}
+  }
+  function reviewedEvidence() {
+    if(manual && planChanged) throw Error("Review the current verification plan before recording completion.");
+    return completionEvidenceFromForm(evidence,testResult,validationResult,manual && review ? manualEvidence(manual.plan,review) : "");
+  }
   async function submit() {
-    if (!context || !confirmed || !context.can_complete || uncertain || childScopeChanged) return;
+    if (!context || !confirmed || !context.can_complete || uncertain || childScopeChanged || readingPlan) return;
     setPending(true); setError(null); setConfirmed(false); setEvidenceRejected(false);
     try {
-      const input = completionEvidenceFromForm(evidence, testResult, validationResult);
+      const input = reviewedEvidence();
       setUncertain(true); effectPending.current = true;
       const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ evidence: input, expectedRevision: context.revision, nonSourceConfirmed: true, route,
+        body: JSON.stringify({ evidence: input, ...(review ? {manualReview:review}:{}), expectedRevision: context.revision, nonSourceConfirmed: true, route,
           ...(route === "stale-open-close" ? { staleOpenJustification: justification } : {}) }) });
       const body = await response.json();
       if (response.status === 409 && body.code === "delivery_completion_context_changed") {
@@ -208,6 +244,12 @@ export function ExecutionItemCompletionModal({ workItemId, onClose, onOpenSource
         setChildEvidence(null);
         setChildScopeChanged(true);
         setError("The work changed since you opened this review. Read the current details and check your draft again.");
+        return;
+      }
+      if (!response.ok && ["manual_plan_changed","manual_plan_unavailable"].includes(body.code)) {
+        effectPending.current=false;
+        setUncertain(false);setPlanError(body.error);
+        setPlanStale(body.code==="manual_plan_changed");
         return;
       }
       if (response.status === 422 && body.code === "completion_evidence_invalid") {
@@ -227,11 +269,11 @@ export function ExecutionItemCompletionModal({ workItemId, onClose, onOpenSource
     finally { setPending(false); }
   }
 
-  const missingEvidence = fields.filter(field => field.key !== "completion_note" && !evidence[field.key].trim());
+  const missingEvidence = fields.filter(field => field.key !== "completion_note" && !(review && field.key==="test_result_evidence") && !evidence[field.key].trim());
   let evidenceIssue: string | null = missingEvidence.length
     ? `Fill in ${missingEvidence.map(field => field.label).join(" · ")}` : null;
   if (!evidenceIssue) {
-    try { completionEvidenceFromForm(evidence, testResult, validationResult); }
+    try { reviewedEvidence(); }
     catch (failure) { evidenceIssue = message(failure); }
   }
   if (route === "stale-open-close" && !evidenceIssue) {
@@ -241,7 +283,7 @@ export function ExecutionItemCompletionModal({ workItemId, onClose, onOpenSource
       evidenceIssue = "Explain why the parent work should be closed.";
     }
   }
-  const valid = !evidenceIssue;
+  const valid = !evidenceIssue && !readingPlan;
   let piValid = false;
   try { piDraft(); piValid = true; } catch { /* Editable values are not native earned review. */ }
   const reviewedChildren = childEvidence && childEvidence.revision === context?.revision ? childEvidence.value : null;
@@ -373,22 +415,28 @@ export function ExecutionItemCompletionModal({ workItemId, onClose, onOpenSource
           </TerasPanel>
         ) : null}
         {fields.map(field => <TerasFieldStack key={field.key} spacing="compact">
+          {field.key==="test_result_evidence" && context && context.can_complete && !context.pi_review && !context.source_session_active &&
+            (manual || (context.owner_repo && /^[a-z0-9][a-z0-9._-]*$/.test(context.owner_repo))) ?
+            <ManualChecksPanel owner={context.owner_repo ?? ""} plan={manual?.plan} results={manual?.results ?? []} error={planError}
+              loading={readingPlan} disabled={pending || uncertain || childScopeChanged} stale={planChanged}
+              onRead={()=>void loadPlan()} onRemove={()=>{setManual(null);setPlanError(null);setPlanStale(false);setConfirmed(false);}}
+              onChange={results=>{setConfirmed(false);setManual(state=>state && {...state,results});}} /> : null}
           {field.key === "test_result_evidence" || field.key === "validation_evidence" ? <TerasSelectField
-            label={field.key === "test_result_evidence" ? "Test result" : "Validation result"} disabled={pending || uncertain}
+            label={field.key === "test_result_evidence" ? review ? "Other test result (optional)" : "Test result" : "Validation result"} disabled={pending || uncertain}
             helper="Choose a result for your notes. If it doesn’t apply, explain why in the evidence field."
             value={field.key === "test_result_evidence" ? testResult : validationResult}
             options={[{ value: "", label: "Choose the observed result" }, { value: "PASS", label: "Passed" }, { value: "FAIL", label: "Failed" },
               ...(field.key === "validation_evidence" ? [{ value: "CHECK", label: "Needs checking" }] : []),
               { value: "NOT APPLICABLE", label: "Not applicable — explain below" }, { value: "Attached artifact", label: "Result recorded in the linked artifact" }]}
             onValueChange={value => { setConfirmed(false); (field.key === "test_result_evidence" ? setTestResult : setValidationResult)(value as CompletionResult); }} /> : null}
-          <TerasNoteField required={field.key !== "completion_note"} label={field.label} placeholder={field.placeholder} value={evidence[field.key]} disabled={pending || uncertain}
+          <TerasNoteField required={field.key !== "completion_note" && !(field.key==="test_result_evidence" && review)} label={field.key==="test_result_evidence" && review ? "Other test evidence (optional)" : field.label} placeholder={field.placeholder} value={evidence[field.key]} disabled={pending || uncertain}
             helper={field.key === "changed_surfaces" ? "Describe each change in a short sentence on its own line. Include the full link if you reference a pull request." : undefined}
             onValueChange={value => { setConfirmed(false); setEvidence(current => ({ ...current, [field.key]: value })); }} />
         </TerasFieldStack>)}
         {context?.can_complete && evidenceIssue ? <TerasSignalItem tone="warn" label="Before recording"
           title="Completion evidence needs attention" detail={evidenceIssue} textOverflow="wrap" /> : null}
         <TerasChoiceGroup label="Operator review" ariaLabel="Non-source completion acceptance" frame="tray" selectedId={confirmed ? "confirmed" : "unconfirmed"}
-          disabled={pending || uncertain}
+          disabled={pending || uncertain || readingPlan}
           options={[{ label: "Review required", id: "unconfirmed", tone: "warn" }, { label: "I confirm this work is complete and the evidence is accurate", id: "confirmed", tone: "ok" }]}
           onSelect={value => setConfirmed(value === "confirmed")} />
       </> : null}

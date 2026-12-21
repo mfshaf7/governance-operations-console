@@ -39,7 +39,8 @@ flowchart LR
   Closeout --> DeliveryHistory["Delivery history"]
   Closeout -. "existing active product impact evidence" .-> ProductUpdate["Product-owner update packet"]
 
-  Repository -. "new repo candidate" .-> WorkspaceIntake["Workspace Intake classification"]
+  Repository -->|Verified creation or link| RepoRegistry["Repository onboarding in Workspace Registry"]
+  RepoRegistry --> WorkspaceIntake["Workspace Intake classification"]
   Baseline -. "new repo, product, or component" .-> WorkspaceIntake
   Closeout -. "new repo, product, or component" .-> WorkspaceIntake
   WorkspaceIntake --> IntakeDecision{"out-of-scope,<br/>proposed, or admitted"}
@@ -69,8 +70,8 @@ flowchart LR
   admitted work without recreating that target.
 - Workspace Intake classifies newly discovered repositories, products, and
   components. `admitted` does not place the entrant in active inventory.
-- Active-inventory promotion is a separate Workspace Governance change that
-  removes the intake entry and adds exactly one active contract record.
+- [Repository register and onboarding](../../repository-onboarding.md#how-the-register-checks-a-page) reads installation records and shared workspace decisions separately. An approval still requires activation.
+- For shared contract records, promotion removes the intake entry and adds exactly one active contract record.
 - Portfolio validates and curates publication of an active real product with
   product-owner and operating evidence. It does not create the product, promote
   intake entries, or grant runtime access.

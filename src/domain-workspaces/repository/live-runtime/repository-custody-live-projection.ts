@@ -1,5 +1,18 @@
+import { repositoryWorkspaceName } from "../domain/repository-workspace-reference.ts";
 import type { RepositoryWorkspaceRecord } from "../domain/repository-types.ts";
-import type { RepositoryCustodyWorkflowResult } from "./repository-custody-live-types.ts";
+import type { RepositoryCustodyWorkflowResult, RepositoryRegisterRow } from "./repository-custody-live-types.ts";
+
+// A pointer for opening the original only. Registry and Lifecycle read it
+// independently before enabling a decision.
+function verifiedRequestId(result: RepositoryCustodyWorkflowResult) {
+  const provider = result.provider_readback;
+  const identity = result.receipt?.repository_identity;
+  return result.status === "succeeded" && result.receipt?.outcome === "succeeded" &&
+    provider?.provider_lifecycle_state === "active" && identity?.provider === provider.repository_identity.provider &&
+    identity?.provider_repository_id === provider.repository_identity.provider_repository_id &&
+    repositoryWorkspaceName(result.request.requested_custody.workspace_owner_ref)
+      ? result.request.request_id : undefined;
+}
 
 export function projectRepositoryProvisioningResults(
   records: readonly RepositoryWorkspaceRecord[],
@@ -62,9 +75,11 @@ export function projectRepositoryCustodyResults(
     }
     return {
       ...record,
+      setupRecord: setupRecord(result),
       custody: {
         ...record.custody,
         state: "linked" as const,
+        verifiedRequestId: verifiedRequestId(result),
       },
       nextAction:
         "Review the authoritative custody receipt and use separate downstream actions when required.",
@@ -84,6 +99,28 @@ export function projectRepositoryCustodyResults(
   return projected;
 }
 
+// Capture the original, validated setup separately from later Registry and GitHub reads.
+function setupRecord(result: RepositoryCustodyWorkflowResult): RepositoryWorkspaceRecord["setupRecord"] {
+  const { request, provider_readback: readback, receipt } = result;
+  const identity = receipt?.repository_identity;
+  if (!readback || !receipt || !identity || receipt.outcome !== "succeeded" ||
+      receipt.action !== request.action || readback.action !== request.action ||
+      identity.provider_repository_id !== readback.repository_identity.provider_repository_id ||
+      readback.provider_lifecycle_state !== "active" ||
+      (request.action === "link-existing"
+        ? identity.provider_repository_id !== request.target.provider_repository_id
+        : readback.applied_provisioning?.initialization_state !== "initialized")) return undefined;
+  return {
+    action: request.action,
+    completedAt: receipt.completed_at,
+    fullName: readback.canonical_owner + "/" + readback.canonical_name,
+    repositoryId: identity.provider_repository_id,
+    visibility: readback.visibility,
+    receiptId: receipt.receipt_id,
+    requestId: request.request_id,
+  };
+}
+
 function repositoryRecordFromCustodyResult(
   result: RepositoryCustodyWorkflowResult,
 ): RepositoryWorkspaceRecord {
@@ -93,50 +130,49 @@ function repositoryRecordFromCustodyResult(
   ) {
     throw new Error("Repository provisioning result is not projectable.");
   }
-  const request = result.request;
-  const readback = result.provider_readback;
-  const providerId = readback.repository_identity.provider_repository_id;
-  const provisioned = request.action === "provision-new";
-  const description = request.action === "provision-new"
-    ? request.provisioning.description ?? "Governed repository source."
-    : "Existing provider repository verified through OOS custody.";
+  return projectRepositoryRegisterRow(repositoryRegisterFacts(result), {
+    setup: setupRecord(result), verified: verifiedRequestId(result),
+  });
+}
+
+// The original receipt and the service's verified list share one presentation.
+export function repositoryRegisterFacts(result: RepositoryCustodyWorkflowResult): RepositoryRegisterRow {
+  const {request, provider_readback: provider, receipt} = result;
+  if (!provider || !receipt || result.status !== "succeeded") {
+    throw new Error("A verified repository result is required.");
+  }
   return {
-    visibility: readback.visibility,
-    visibilityObservedAt: readback.observed_at,
+    action: request.action, request_id: request.request_id,
+    workspace_owner_ref: request.requested_custody.workspace_owner_ref,
+    custody_kind: request.requested_custody.custody_kind,
+    description: request.action === "provision-new" ? request.provisioning.description : null,
+    provider_repository_id: provider.repository_identity.provider_repository_id,
+    owner: provider.canonical_owner, name: provider.canonical_name, url: provider.canonical_url,
+    visibility: provider.visibility, observed_at: provider.observed_at,
+    completed_at: receipt.completed_at, receipt_id: receipt.receipt_id,
+    workspace_intake: receipt.downstream_handoffs.workspace_intake,
+    active_inventory: receipt.downstream_handoffs.active_inventory,
+  };
+}
+
+export function projectRepositoryRegisterRow(
+  row: RepositoryRegisterRow,
+  original?: { setup: RepositoryWorkspaceRecord["setupRecord"]; verified: string | undefined },
+): RepositoryWorkspaceRecord {
+  const providerId = row.provider_repository_id;
+  const provisioned = row.action === "provision-new";
+  const description = provisioned
+    ? row.description ?? "Governed repository source."
+    : "Existing GitHub repository linked to the workspace.";
+  const requestId = repositoryWorkspaceName(row.workspace_owner_ref) ? row.request_id : undefined;
+  return {
+    visibility: row.visibility,
+    visibilityObservedAt: row.observed_at,
+    setupRecord: original ? original.setup : {
+      action: row.action, completedAt: row.completed_at, fullName: row.owner + "/" + row.name,
+      repositoryId: providerId, visibility: row.visibility, receiptId: row.receipt_id, requestId: row.request_id,
+    },
     admissionPosture: [
-      {
-        description: `Original ${provisioned ? "creation" : "linking"} evidence recorded ${result.receipt.completed_at}. It does not confirm current provider status.`,
-        id: "provisioning",
-        items: [
-          {
-            detail: `GitHub repository ${providerId} matches the approved coordinates.`,
-            label: "Provider identity",
-            state: "reference",
-            tone: "info",
-            value: providerId,
-          },
-          {
-            detail: provisioned
-              ? "README, features, visibility, and merge policy match the approved baseline."
-              : "Provider identity and lifecycle match the approved custody request.",
-            label: "Settings at that time",
-            state: "reference",
-            tone: "info",
-            value: "verified",
-          },
-          {
-            detail: "The terminal OOS custody receipt is available for review.",
-            label: "Original receipt",
-            state: "reference",
-            tone: "info",
-            value: result.receipt.receipt_id,
-          },
-        ],
-        kicker: "Recorded evidence",
-        title: provisioned ? "Creation record" : "Link record",
-        statusLabel: "Recorded",
-        tone: "info",
-      },
       {
         description: "Provisioning does not admit the repository to workspace inventory.",
         id: "admission",
@@ -146,14 +182,14 @@ function repositoryRecordFromCustodyResult(
             label: "Workspace intake",
             state: "ready",
             tone: "warn",
-            value: result.receipt.downstream_handoffs.workspace_intake,
+            value: row.workspace_intake,
           },
           {
             detail: "Active inventory remains a separate governed action.",
             label: "Active inventory",
             state: "pending",
             tone: "warn",
-            value: result.receipt.downstream_handoffs.active_inventory,
+            value: row.active_inventory,
           },
         ],
         kicker: "Admission",
@@ -165,29 +201,30 @@ function repositoryRecordFromCustodyResult(
     blockers: [],
     boundary: description,
     custody: {
-      kind: request.requested_custody.custody_kind,
+      kind: row.custody_kind,
       state: provisioned ? "provisioned" : "linked",
-      workspaceOwnerRef: request.requested_custody.workspace_owner_ref,
+      verifiedRequestId: original ? original.verified : requestId,
+      workspaceOwnerRef: row.workspace_owner_ref,
     },
-    githubUrl: readback.canonical_url,
+    githubUrl: row.url,
     id: `repo-provider-${providerId}`,
-    lastValidation: `provider readback / ${readback.observed_at}`,
+    lastValidation: `provider readback / ${row.observed_at}`,
     lifecycle: provisioned ? "provisioned" : "linked",
-    name: readback.canonical_name,
+    name: row.name,
     nextAction:
-      "Review onboarding and prepare the separate Workspace Intake request when this repository should enter active inventory.",
-    owner: request.requested_custody.workspace_owner_ref,
+      "Start onboarding in Workspace Registry to use this repository for managed work.",
+    owner: row.workspace_owner_ref,
     purpose: description,
     providerIdentity: {
       host: "github.com",
-      name: readback.canonical_name,
-      owner: readback.canonical_owner,
+      name: row.name,
+      owner: row.owner,
       provider: "github",
       repositoryId: providerId,
     },
     repoClass: "owner-repository",
     role: "source-custody",
-    routeSource: "OOS repository provisioning receipt",
+    routeSource: provisioned ? "Repository creation receipt" : "Repository link receipt",
     runtimeLane: {
       decision: "pending",
       detail: "Runtime selection remains part of repository admission.",

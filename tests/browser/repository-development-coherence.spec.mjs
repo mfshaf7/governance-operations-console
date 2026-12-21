@@ -29,7 +29,7 @@ async function open(page,{visibility='public',eligibility='ready',pending=false}
       calls.push(q.postDataJSON());await gate;
       if(eligibility==='denied')return route.fulfill({status:409,json:{mode:'live',projection:null,error:'Synthetic owner scope not eligible.'}});
       if(failed){failed=false;return route.fulfill({status:503,json:{mode:'live',projection:null,error:'Synthetic temporary owner failure.'}});}
-      return route.fulfill({json:{mode:'live',error:null,projection:{existing_owner_controls:{evidence_profile:profile}}}});
+      return route.fulfill({json:{mode:'live',error:null,projection:{existing_owner_controls:{evidence_profile_digest:'sha256:'+'a'.repeat(64),evidence_profile:profile}}}});
     }
     if(!['GET','HEAD','OPTIONS'].includes(q.method()))effects.push({path,body:q.postDataJSON()});
     return route.abort();
@@ -70,16 +70,16 @@ test('Linking a private repository shows its setup scope after lookup without ch
   expect(h.effects).toEqual([]);
 });
 
-for(const eligibility of ['ready','denied','transient','delayed'])test(`Application verification checks owner eligibility before editing (${eligibility})`,async({page},info)=>{
+for(const eligibility of ['ready','denied','transient','delayed'])test(`Verification plan checks owner eligibility before editing (${eligibility})`,async({page},info)=>{
   const h=await open(page,{eligibility});
-  await h.control.getByRole('button',{name:'Application verification',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'Application verification',exact:true});
+  await h.control.getByRole('button',{name:'Verification plan',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Verification plan',exact:true});
   if(eligibility==='delayed') {
     await expect(dialog.getByText('Checking verification eligibility…',{exact:true})).toBeVisible();
     await expect(dialog.getByRole('textbox',{name:'Check 1: action',exact:true})).toHaveCount(0);h.release();
   }
   if(eligibility==='denied'||eligibility==='transient') {
-    await expect(dialog.getByText('Application verification unavailable',{exact:true})).toBeVisible();
+    await expect(dialog.getByText('Verification plan unavailable',{exact:true})).toBeVisible();
     await expect(dialog.getByRole('textbox',{name:'Check 1: action',exact:true})).toHaveCount(0);
     await expect(dialog.getByRole('button',{name:'Review verification change',exact:true})).toHaveCount(0);
     if(eligibility==='denied')await expect(dialog.getByRole('button',{name:'Retry eligibility check',exact:true})).toHaveCount(0);
@@ -100,8 +100,8 @@ for(const eligibility of ['ready','denied','transient','delayed'])test(`Applicat
 
 test('An original pending setup resumes without creating a verification preparation or replacement request', { tag: "@smoke" }, async({page})=>{
   const h=await open(page,{pending:true});
-  await h.control.getByRole('button',{name:'Application verification',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'Application verification',exact:true});
+  await h.control.getByRole('button',{name:'Verification plan',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Verification plan',exact:true});
   await expect(dialog.getByText('Existing request',{exact:true})).toBeVisible();
   await expect(dialog.getByRole('textbox',{name:'Check 1: action',exact:true})).toHaveCount(0);
   const original = page.waitForRequest(request =>

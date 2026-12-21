@@ -8,6 +8,9 @@ type Options = { config?: ConsoleOosOperatorConfiguration; fetchImpl?: typeof fe
 const ownerVerificationFiles = ["contracts/delivery-art-work-session/evidence-profile.json", "contracts/delivery-art-work-session/evidence-profile.schema.json", "contracts/delivery-art-work-session/source-bootstrap.json", "scripts/validate_owner.py"];
 const base = "/v1/repository-owner-bootstrap", requestPath = (id: string) => `${base}/requests/${encodeURIComponent(bootstrapId(id))}`;
 const setupBlockerMessages: Record<string, string> = {
+  repository_owner_bootstrap_plan_stale: "The saved plan changed. Keep your edits for reference or reload the current plan before reviewing again.",
+  repository_owner_bootstrap_preparation_stale: "The repository changed after review. Reload the current plan and review your changes again.",
+  repository_owner_bootstrap_plan_size: "The combined checks are too long to save. Shorten the plan before reviewing.",
   repository_owner_bootstrap_owner_controls_required: "Complete repository setup before approving activation. If the controls already exist, verify the checkout in Repository setup.",
   repository_owner_bootstrap_owner_controls_changed: "The source controls changed after setup was verified. Review the repository setup again before approving activation.",
   repository_owner_bootstrap_owner_readiness_unproven: "The saved setup has no verified checkout or merged source result. Review the original setup request.",
@@ -55,12 +58,18 @@ function canonical(value: unknown): string {
 function preparationInput(value: unknown, config: ConsoleOosOperatorConfiguration) {
   const raw = object(value), operation = raw.operation ?? "bootstrap";
   if (!["bootstrap", "configure-verification"].includes(String(operation))) throw new Error("Unknown owner setup operation.");
-  const intent = closed(value, ["ownerRepo", "custodyRequestId", "evidenceProfile", "applicationMarkers", "withCi", "nonce", ...(Object.hasOwn(raw, "operation") ? ["operation"] : [])]);
+  const intent = closed(value, ["ownerRepo", "custodyRequestId", "evidenceProfile", "applicationMarkers", "withCi", "nonce", ...(Object.hasOwn(raw, "operation") ? ["operation"] : []),
+    ...(operation === "configure-verification" && raw.evidenceProfile !== null ? ["expectedProfileDigest"] : [])]);
   const owner = bootstrapOwner(intent.ownerRepo); bootstrapId(intent.custodyRequestId); bootstrapId(intent.nonce);
+  if (operation === "configure-verification" && (Buffer.byteLength(JSON.stringify(intent)) > 60_000 ||
+      Buffer.byteLength(JSON.stringify(intent.evidenceProfile, null, 2)) + 1 > 65_536)) {
+    throw new RepositoryBootstrapOosError("repository_owner_bootstrap_plan_size", 413);
+  }
   if (typeof intent.withCi !== "boolean" || !Array.isArray(intent.applicationMarkers) || intent.applicationMarkers.length > 48 || JSON.stringify(intent).length > 60_000) throw new Error("Select bounded actual project validation and source markers.");
   const profile = intent.evidenceProfile === null ? null : object(intent.evidenceProfile);
   if (profile && profile.owner_repo !== owner) throw new Error("The selected evidence profile belongs to another owner.");
-  return { ...(operation === "configure-verification" ? { operation } : {}), owner_repo: owner, custody_request_id: intent.custodyRequestId, evidence_profile: profile, application_markers: intent.applicationMarkers,
+  return { ...(operation === "configure-verification" && profile ? { expected_profile_digest: bootstrapDigest(intent.expectedProfileDigest) } : {}),
+    ...(operation === "configure-verification" ? { operation } : {}), owner_repo: owner, custody_request_id: intent.custodyRequestId, evidence_profile: profile, application_markers: intent.applicationMarkers,
     with_ci: intent.withCi, decision_ref: `console-bootstrap:${bootstrapCanonicalDigest({ operator: config.operatorId, intent }).slice(7, 55)}` };
 }
 function knownFields(value: unknown, fields: string[]) {
@@ -116,6 +125,9 @@ export async function prepareRepositoryBootstrap(value: unknown, options: Option
     if (plan.template) knownFields(plan.template, ["id", "owner_repo", "digest"]);
     if (plan.owner_repo !== input.owner_repo || plan.ci_selected !== input.with_ci || bootstrapCanonicalDigest(planBody) !== bootstrapDigest(claimedPlan) ||
         ["model_invoked", "app_import", "canonical_mutation", "runtime_activation"].some(key => plan[key] !== false) || !Array.isArray(plan.files) || plan.files.length < (active ? 3 : ownerBootstrapFiles.length - 1) || plan.files.length > ownerBootstrapFiles.length) throw new Error("Trusted owner plan scope is invalid.");
+    if (active && (input.evidence_profile === null || bootstrapCanonicalDigest(input.evidence_profile) !== plan.evidence_profile_digest)) {
+      throw new Error("Review returned a different verification plan.");
+    }
     const paths = new Set<string>();
     for (const value of plan.files) {
       const file = closed(value, ["path", "action", "mode", "content", "expected_digest", "content_digest"]);
@@ -131,7 +143,10 @@ export async function prepareRepositoryBootstrap(value: unknown, options: Option
     const existing = knownFields(result.existing_owner_controls, ["status", "owner_repo", "fetched_base", "evidence_profile", "evidence_profile_digest", "source_change_required", "ci_present", "app_acceptance", "inventory_admission", "runtime_activation"]);
     if (existing.owner_repo !== input.owner_repo) throw new Error("Existing owner controls do not match this repository.");
     const profile = knownFields(existing.evidence_profile, ["schema_version", "profile_id", "owner_repo", "commands", "application_verification"]);
-    if (!Array.isArray(profile.commands) || profile.commands.length > 32) throw new Error("Existing owner profile is malformed.");
+    if (!Array.isArray(profile.commands) || Buffer.byteLength(JSON.stringify(profile)) > 65_536 || profile.owner_repo !== input.owner_repo ||
+        (active && bootstrapDigest(existing.evidence_profile_digest) !== bootstrapCanonicalDigest(profile))) {
+      throw new Error("The repository or revision of this plan could not be verified.");
+    }
     for (const check of profile.commands) knownFields(check, ["id", "kind", "name", "executable", "args", "fidelity", "conformance_binding", "timeout_seconds", "conformance_case_ids", "scope"]);
   }
   return result;
@@ -199,6 +214,9 @@ export async function createRepositoryBootstrap(value: unknown, options: Options
   const intent = closed(value, ["preparationIntent", "expectedPreparationDigest", "requestId", "workflowApproved", "requestedAt"]);
   bootstrapId(intent.requestId); bootstrapTime(intent.requestedAt);
   const config = options.config ?? resolveConsoleOosOperatorConfiguration(), preparation = await prepareRepositoryBootstrap(intent.preparationIntent, { ...options, config });
+  if (preparation.operation === "configure-verification" && preparation.preparation_digest !== bootstrapDigest(intent.expectedPreparationDigest)) {
+    throw new RepositoryBootstrapOosError("repository_owner_bootstrap_preparation_stale", 409);
+  }
   if (preparation.preparation_digest !== bootstrapDigest(intent.expectedPreparationDigest) || typeof intent.workflowApproved !== "boolean") throw new Error("Owner preparation changed after review.");
   const plan = preparation.plan === null ? null : object(preparation.plan), workflowNeeded = plan?.requires_workflow_permission === true;
   if (workflowNeeded !== intent.workflowApproved) throw new Error("Confirm workflow writing separately only when the exact plan creates CI.");

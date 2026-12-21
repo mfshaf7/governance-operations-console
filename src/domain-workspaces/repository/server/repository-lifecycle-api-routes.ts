@@ -9,6 +9,7 @@ import {
   executeRepositoryLifecycleAction,
   readRepositoryLifecycleAudit,
   readRepositoryLifecycleResult,
+  readRepositoryLifecycleReview,
   repositoryLifecycleOosConfigured,
   RepositoryLifecycleOosError,
 } from "./repository-lifecycle-oos-client.ts";
@@ -61,6 +62,15 @@ export async function readRepositoryLifecycleAuditRoute(
   }
 }
 
+export async function readRepositoryLifecycleReviewRoute(id: string, action: string) {
+  try {
+    requireLiveMode();
+    return NextResponse.json(await readRepositoryLifecycleReview(id, action), {headers: noStoreHeaders});
+  } catch (error) {
+    return repositoryLifecycleErrorResponse(error);
+  }
+}
+
 export async function executeRepositoryLifecycleActionRoute(
   request: NextRequest,
 ) {
@@ -96,6 +106,8 @@ function lifecycleIntent(value: unknown): RepositoryLifecycleCommandIntent {
   return {
     action: text(input.action) as RepositoryLifecycleCommandIntent["action"],
     approvalNote: text(input.approvalNote),
+    retryOriginal: input.retryOriginal === true,
+    review: record(input.review) as RepositoryLifecycleCommandIntent["review"],
     impact: {
       blockerDecision:
         impact.blockerDecision === null
@@ -105,14 +117,11 @@ function lifecycleIntent(value: unknown): RepositoryLifecycleCommandIntent {
     },
     provider: text(input.provider) as "github",
     providerRepositoryId: text(input.providerRepositoryId),
-    ...(input.repositoryOwner === undefined ? {} : {repositoryOwner: text(input.repositoryOwner)}),
+    repositoryOwner: text(input.repositoryOwner),
     repositoryId: text(input.repositoryId),
     requestedAt: text(input.requestedAt),
     requestId: text(input.requestId),
     sourceCustodyRequestId: nullableText(input.sourceCustodyRequestId),
-    sourceOwnerAcceptanceNote: text(input.sourceOwnerAcceptanceNote),
-    targetOwnerAcceptanceNote: text(input.targetOwnerAcceptanceNote),
-    targetWorkspaceOwnerRef: text(input.targetWorkspaceOwnerRef),
   };
 }
 

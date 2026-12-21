@@ -18,7 +18,7 @@ import {
 const digest = (character) => `sha256:${character.repeat(64)}`;
 import {withRepositoryConnections} from '../support/repository-connections-fetch.mjs';
 const executeRepositoryLifecycleAction = (intent, options) => executeRepositoryLifecycleActionNative({...intent, repositoryOwner:'example-owner'}, {...options,
-  fetchImpl:withRepositoryConnections(options.fetchImpl, options.env, 'example-owner')});
+  fetchImpl:withRepositoryConnections(options.fetchImpl, options.env, 'example-owner', '1317781281')});
 const env = {
   GOVERNANCE_CONSOLE_OPERATOR_ID: "operator:console-owner",
   NODE_ENV: "test",
@@ -86,6 +86,15 @@ test("case:repository-lifecycle-console-positive applies, replays, reads, and pr
     env,
     fetchImpl,
   });
+  const recovered = await executeRepositoryLifecycleAction({ ...intent(), retryOriginal: true }, { env, fetchImpl });
+  assert.equal(recovered.request.request_digest, created.request.request_digest);
+  await assert.rejects(
+    executeRepositoryLifecycleAction({
+      ...intent(), retryOriginal: true, approvalNote: "Replacement approval for a different reason.",
+    }, { env, fetchImpl }),
+    error => error.code === "repository_lifecycle_original_mismatch",
+  );
+  assert.equal(submissions, 2, "checking a completed request must never repeat the write");
   const read = await readRepositoryLifecycleResult(intent().requestId, {
     env,
     fetchImpl,
@@ -208,12 +217,15 @@ test("case:repository-lifecycle-source-provenance-positive keeps OOS authority s
     "../../src/domain-workspaces/repository/presentation/surface/repository-control-dialog-stack.tsx",
   );
 
-  assert.doesNotMatch(browserSource, /OOS_CALLER_SECRET|credential_binding/i);
+  // The browser compares the public binding digest. Only the server selects a grant.
+  assert.match(browserSource, /provider_credential_binding_ref\?\.digest !== intent.review.binding_digest/);
+  assert.doesNotMatch(browserSource.replaceAll("provider_credential_binding_ref?.digest", ""),
+    /OOS_CALLER_SECRET|credential_binding|installation_token|privateKey/i);
   assert.doesNotMatch(browserSource, /fixtures\//i);
   assert.doesNotMatch(serverSource, /api\.github\.com|octokit/i);
   assert.match(serverSource, /x-oos-caller-secret/);
-  assert.match(dialogSource, /TerasWizardModal/);
-  assert.match(dialogSource, /Action[\s\S]*Review[\s\S]*Result/);
+  assert.match(dialogSource, /TerasDialog open width="standard" height="content"/);
+  assert.match(dialogSource, /verifyRepositoryLifecycleReview/);
   assert.match(dialogSource, /repositoryLifecycleActionLabels\[action\]/);
   assert.match(dialogSource, /onReadOriginal\(originalRequest\)/);
   assert.match(browserSource, /assertOriginalLifecycleResult\(result, intent\)/);
@@ -291,27 +303,19 @@ test("case:repository-lifecycle-end-to-end-negative removes the competing local 
   assert.equal(repositoryRoot.protocol, "file:");
 });
 
-test("repository lifecycle request construction covers every action and exact reversal receipt", () => {
+test("repository lifecycle accepts only GitHub changes with a matching check and exact reversal receipt", async () => {
   const config = {
     baseUrl: env.OOS_BASE_URL,
     callerId: env.OOS_CALLER_ID,
     callerSecret: env.OOS_CALLER_SECRET,
     operatorId: env.GOVERNANCE_CONSOLE_OPERATOR_ID,
   };
-  const actions = [
-    "transfer-workspace-custody",
-    "archive-provider",
-    "unarchive-provider",
-    "retire-workspace-record",
-    "restore-workspace-record",
-  ];
-  for (const action of actions) {
-    const reverseAction =
-      action === "unarchive-provider"
-        ? "archive-provider"
-        : action === "restore-workspace-record"
-          ? "retire-workspace-record"
-          : null;
+  for (const action of ["transfer-workspace-custody","retire-workspace-record","restore-workspace-record"]) {
+    await assert.rejects(executeRepositoryLifecycleAction({...intent(),action}, {env,fetchImpl:async()=>assert.fail("unexpected read")}),
+      e => e.code === "repository_lifecycle_intent_invalid");
+  }
+  for (const action of ["archive-provider","unarchive-provider"]) {
+    const reverseAction = action === "unarchive-provider" ? "archive-provider" : null;
     const current = {
       audit: reverseAction
         ? {
@@ -350,20 +354,12 @@ test("repository lifecycle request construction covers every action and exact re
         ...intent(),
         action,
         requestId: `repository-lifecycle-request:${action}-contract`,
-        sourceOwnerAcceptanceNote:
-          action === "transfer-workspace-custody"
-            ? "Source owner accepts this exact custody transfer."
-            : "",
-        targetOwnerAcceptanceNote:
-          action === "transfer-workspace-custody"
-            ? "Target owner accepts this exact custody transfer."
-            : "",
-        targetWorkspaceOwnerRef:
-          action === "transfer-workspace-custody" ? "repo:next-owner" : "",
+        review: checked(action),
       },
       current,
       config,
       env,
+      {digest:digest("3"),uri:env.REPOSITORY_LIFECYCLE_PROVIDER_CREDENTIAL_BINDING_URI},
     );
 
     assert.equal(request.action, action);
@@ -383,20 +379,25 @@ test("repository lifecycle request construction covers every action and exact re
   }
 });
 
+function checked(action = "archive-provider") {
+  return {action, repository_id:"1317781281", full_name:"example-owner/example-repo",
+    provider_version:"etag-before", binding_digest:digest("3"),
+    impact_assessment_ref:{digest:digest("e"),uri:"wgcf://repository-lifecycle/impact/"+"e".repeat(64)},
+    finding_count:0,blocking_finding_count:0,consumers:{repos:0,products:0,components:0}};
+}
+
 function intent() {
   return {
     action: "archive-provider",
     approvalNote: "Archive this exact provider repository after impact review.",
     impact: { blockerDecision: null, justification: "" },
+    review: checked(),
     provider: "github",
     providerRepositoryId: "1317781281",
     repositoryId: "repo-governance-operations-console",
     requestedAt: "2026-08-30T10:00:00.000Z",
     requestId: "repository-lifecycle-request:console-test-001",
     sourceCustodyRequestId: null,
-    sourceOwnerAcceptanceNote: "",
-    targetOwnerAcceptanceNote: "",
-    targetWorkspaceOwnerRef: "",
   };
 }
 
@@ -596,3 +597,31 @@ function jsonResponse(body, status = 200) {
 function source(relativePath) {
   return readFileSync(new URL(relativePath, import.meta.url), "utf8");
 }
+
+
+test("lifecycle rejects a grant for another repository and unchecked impact before POST", async () => {
+  let posts = 0;
+  const fetchImpl = async (url, init) => {
+    if (init.method === "POST") posts++;
+    return jsonResponse(initialAudit());
+  };
+  for (const review of [undefined, {...checked(),repository_id:"7"}, {...checked(),finding_count:1},
+      {...checked(),binding_digest:digest("a")}]) {
+    await assert.rejects(executeRepositoryLifecycleAction({...intent(),review}, {env,fetchImpl}));
+  }
+  await assert.rejects(executeRepositoryLifecycleActionNative({...intent(), repositoryOwner:"example-owner"}, {
+    env, fetchImpl:withRepositoryConnections(fetchImpl,env,"example-owner","7")
+  }), e => e.code === "repository_connection_not_ready");
+  assert.equal(posts,0);
+});
+
+test("lifecycle accepts reordered decision fields and still rejects a changed value", () => {
+  const request = buildRepositoryLifecycleRequest(intent(), {audit:initialAudit(),state:initialState()},
+    {operatorId:env.GOVERNANCE_CONSOLE_OPERATOR_ID}, env,
+    {uri:env.REPOSITORY_LIFECYCLE_PROVIDER_CREDENTIAL_BINDING_URI,digest:digest("3")});
+  const result=successfulResult(request);
+  result.decision.current_state=Object.fromEntries(Object.entries(request.current_state).reverse());
+  assert.equal(assertRepositoryLifecycleWorkflowResult(result).status,"succeeded");
+  result.decision.current_state.provider_version="different";
+  assert.throws(()=>assertRepositoryLifecycleWorkflowResult(result),/decision request state is inconsistent/);
+});
