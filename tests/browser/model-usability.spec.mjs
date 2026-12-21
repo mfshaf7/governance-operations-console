@@ -5,7 +5,8 @@ import {execFileSync} from 'node:child_process';
 const inputs=JSON.parse(execFileSync(process.execPath,['--experimental-strip-types','--disable-warning=MODULE_TYPELESS_PACKAGE_JSON','--input-type=module','-e',`import {repositoryUiFixture} from './tests/support/repository-ui-fixture.mjs';import {modelRuntimePreviewRegistry} from './src/domain-workspaces/model-operations/read-model/fixtures/model-runtime.fixture.ts';import {projectLiveModelOperationsReadModel} from './src/domain-workspaces/model-operations/live-runtime/model-operations-live-projection.ts';const zero='sha256:'+'0'.repeat(64);process.stdout.write(JSON.stringify({capabilities:(await repositoryUiFixture()).capabilities,registry:modelRuntimePreviewRegistry(),readModel:projectLiveModelOperationsReadModel({sourceProjection:{source:{source_version:'a'.repeat(40)},digest:zero,profiles:[{profile_id:'agent-console-assist-v1',lifecycle:'active',purpose:'agent-console-assist',allowed_callers:['governance-operations-console/agent-console'],selected_environments:['dev-integration'],activation:{activation_allowed:true,reason:'Accepted policy'},security_review_ref:{uri:'review://synthetic',digest:zero}}]}})}));`],{encoding:'utf8'}));
 const base=process.env.CONSOLE_TEST_BASE_URL??'http://127.0.0.1:4317';
 if(new URL(base).port==='3317')throw Error('Use isolated preview only.');
-test.use({viewport:{width:1700,height:1000},actionTimeout:15000});test.setTimeout(90000);
+test.use({actionTimeout:15000});
+if (!process.env.CONSOLE_BROWSER_SMOKE) test.use({viewport:{width:1700,height:1000}});test.setTimeout(90000);
 const zero='sha256:'+'0'.repeat(64);
 function policySnapshot(){return {mode:'live',status:'current',observedAt:new Date().toISOString(),source:{authority:'platform-engineering'},requests:[requestProjection({revision:2,reviewState:'submitted'})],readModel:structuredClone(inputs.readModel)};}
 async function open(page,handler){
@@ -126,7 +127,7 @@ test('submission cannot close while pending; unknown result recovers the same re
   return false;
  });
  try{const form=await fillRequest(page,control);await form.getByRole('button',{name:'Submit Request',exact:true}).click();await expect(form.getByText('Recording profile request…',{exact:true})).toBeVisible();
- await expect(form.getByRole('button',{name:'Back To Register',exact:true})).toBeDisabled();await page.keyboard.press('Escape');await expect(form).toBeVisible();expect(writes.length).toBe(1);release();
+ await expect(form.getByRole('button',{name:'Back to Purpose profiles',exact:true})).toBeDisabled();await page.keyboard.press('Escape');await expect(form).toBeVisible();expect(writes.length).toBe(1);release();
  await expect(form.getByText('Result not confirmed',{exact:true})).toBeVisible();await expect(form.getByRole('button',{name:'Submit Request',exact:true})).toBeDisabled();await form.getByRole('button',{name:'Check original request',exact:true}).click();const history=page.getByRole('dialog',{name:'Manage Requests',exact:true});await expect(history.getByText(original.requestId,{exact:true})).toHaveCount(1);expect(writes.length).toBe(1);
  }finally{release();}
 });
@@ -191,5 +192,255 @@ test('register recovery keeps routing rows and moves Retry to the body for a sea
   await expect(body.getByText('No workflows match these filters.',{exact:true})).toBeVisible();
   await search.clear();
   await expect(rows).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test('Ollama inspection retries the catalogue alone and distinguishes no models from a failed read', async ({page})=>{
+ let reads=0,profiles=0;
+ const {control,writes}=await open(page,async(route,{path,req})=>{
+  if(path==='/api/model-operations') profiles++;
+  if(path!=='/api/model-operations/runtime/catalogue')return false;
+  expect(req.method()).toBe('GET');
+  expect(new URL(req.url()).searchParams.get('backend_id')).toBe('sample-local');
+  reads++;
+  await route.fulfill(reads===1?{status:503,json:{error:'unavailable'}}:{json:{backend_id:'sample-local',models:[]}});
+  return true;
+ });
+ await control.getByRole('radio',{name:'Models & routing'}).click();
+ await control.getByRole('button',{name:'Models & connections'}).click();
+ const models=page.getByRole('dialog',{name:'Model registrations'});
+ await models.getByRole('button',{name:'Provider connection',exact:true}).click();
+ await page.getByRole('option',{name:'Ollama',exact:true}).click();
+ const before=profiles;
+ await models.getByRole('button',{name:'Inspect runtime',exact:true}).click();
+ const runtime=page.getByRole('dialog',{name:'Local model runtime'});
+ await expect(runtime.getByText('Local runtime unavailable',{exact:true})).toBeVisible();
+ await expect(runtime.getByText('No local models were reported.')).toHaveCount(0);
+ await runtime.getByRole('button',{name:'Retry runtime inventory'}).click();
+ await expect(runtime.getByText('No local models were reported.')).toBeVisible();
+ expect(reads).toBe(2);
+ expect(profiles).toBe(before);
+ expect(writes).toEqual([]);
+});
+
+test("a denied routing refresh hides the operation and discards an outstanding detail reply", async ({ page }) => {
+  await page.clock.install();
+  const id = "operation:denial-check";
+  const summary = { request_id: id, state: "retryable", action: "backend.register", target: "private-backend",
+    updated_at: "2026-01-01T01:00:00Z" };
+  const detail = { schema_version: 1, workflow_id: "model-operations", request_id: id, revision: 2,
+    request: { schema_version: 1, request_id: id, idempotency_key: id, expected_configuration_revision: 0,
+      action: summary.action, input: { backend_id: summary.target } },
+    state: summary.state, owner_command_id: "command:sample", attempt: 1,
+    owner_receipt: null, applied_configuration: null, account_login: null, failure: null, next_action: "retry-or-cancel",
+    history: [{ sequence: 1, type: "owner-unavailable", state: summary.state, occurred_at: summary.updated_at }] };
+  let denied = false, reads = 0, release;
+  const held = new Promise(resolve => { release = resolve; });
+  const { control, writes } = await open(page, async (route, { path, req }) => {
+    if (req.method() !== "GET") return false;
+    if (path === "/api/model-operations/runtime/registry" && denied) {
+      await route.fulfill({ status: 403, json: { error: "Session no longer authorized" } });
+    } else if (path === "/api/model-operations/runtime/requests") {
+      await route.fulfill({ json: { requests: [summary], next_cursor: null } });
+    } else if (decodeURIComponent(path) === "/api/model-operations/runtime/requests/" + id) {
+      if (++reads === 2) await held;
+      await route.fulfill({ json: detail });
+    } else return false;
+    return true;
+  });
+  await control.getByRole("radio", { name: "Models & routing" }).click();
+  await control.getByRole("button", { name: "Operation history" }).click();
+  const history = page.getByRole("dialog", { name: "Model operation history" });
+  await history.getByText(summary.target, { exact: true }).click();
+  await expect(history.getByText("Current operation", { exact: true })).toBeVisible();
+  await history.getByRole("button", { name: "Check original request" }).click();
+  await expect.poll(() => reads).toBe(2);
+  denied = true;
+  await page.clock.fastForward(16_000);
+  const retry = control.getByRole("button", { name: "Check access again" });
+  await expect(retry).toBeVisible();
+  await expect(history).toHaveCount(0);
+  const completed = page.waitForResponse(r => decodeURIComponent(r.url()).endsWith("/requests/" + id));
+  release();
+  await (await completed).finished();
+  denied = false;
+  await retry.click();
+  await expect(history.getByRole("button", { name: "Check original request" })).toBeVisible();
+  await expect(history.getByText("Current operation", { exact: true })).toHaveCount(0);
+  await history.getByRole("button", { name: "Check original request" }).click();
+  await expect(history.getByText("Current operation", { exact: true })).toBeVisible();
+  expect(reads).toBe(3);
+  expect(writes).toEqual([]);
+});
+
+test("a denied registration catalogue keeps the selected backend and retries only discovery", async ({ page }) => {
+  let reads = 0, registry = 0;
+  const { control, writes } = await open(page, async (route, { path, req }) => {
+    if (path === "/api/model-operations/runtime/registry") registry++;
+    if (path !== "/api/model-operations/runtime/catalogue") return false;
+    expect(req.method()).toBe("GET");
+    expect(new URL(req.url()).searchParams.get("backend_id")).toBe("sample-local");
+    await route.fulfill(++reads === 1 ? { status: 403, json: { error: "Unavailable" } }
+      : { json: { backend_id: "sample-local", models: [] } });
+    return true;
+  });
+  await control.getByRole("radio", { name: "Models & routing" }).click();
+  await control.getByRole("button", { name: "Models & connections" }).click();
+  const models = page.getByRole("dialog", { name: "Model registrations" });
+  await models.getByRole("button", { name: "Provider connection" }).click();
+  await page.getByRole("option", { name: "Ollama", exact: true }).click();
+  await models.getByRole("button", { name: "Register model", exact: true }).click();
+  const register = page.getByRole("dialog", { name: "Register model", exact: true });
+  const before = registry;
+  await register.getByRole("button", { name: "Discover models" }).click();
+  await expect(register.getByRole("alert")).toContainText("Access denied");
+  await expect(register.getByText(/No eligible unregistered models/)).toHaveCount(0);
+  await register.getByRole("button", { name: "Check access again" }).press("Enter");
+  await expect(register.getByText(/No eligible unregistered models/)).toBeVisible();
+  expect([reads, registry]).toEqual([2, before]);
+  expect(writes).toEqual([]);
+});
+
+test("version comparison drops the saved snapshot when routing access is lost", async ({ page }) => {
+  await page.clock.install();
+  let denied = false, reads = 0;
+  const { control, writes } = await open(page, async (route, { path }) => {
+    if (path === "/api/model-operations/runtime/registry" && denied) {
+      await route.fulfill({ status: 403, json: { error: "Denied" } });
+      return true;
+    }
+    if (path !== "/api/model-operations/runtime/configuration/0") return false;
+    reads++;
+    const current = inputs.registry.configuration;
+    const earlier = structuredClone({ ...current, ...current.history[0] });
+    earlier.configuration.default.primary.effort = "medium";
+    await route.fulfill({ json: earlier });
+    return true;
+  });
+  const restore = page.getByRole("button", { name: "Restore configuration", exact: true });
+  const compare = async () => {
+    await control.getByRole("button", { name: "Versions", exact: true }).click();
+    const versions = page.getByRole("dialog", { name: "Configuration versions" });
+    await versions.getByRole("button", { name: "Previous version" }).click();
+    await page.getByRole("option", { name: "Version 0" }).click();
+    await versions.getByRole("button", { name: "Compare versions" }).click();
+    await expect(restore).toBeEnabled();
+  };
+  await control.getByRole("radio", { name: "Models & routing" }).click();
+  await compare();
+  denied = true;
+  await page.clock.fastForward(16_000);
+  const check = control.getByRole("button", { name: "Check access again" });
+  await expect(check).toBeVisible();
+  await expect(restore).toHaveCount(0);
+  denied = false;
+  await check.press("Enter");
+  await expect(control.getByRole("button", { name: "Versions", exact: true })).toBeVisible();
+  await expect(restore).toHaveCount(0);
+  expect(reads).toBe(1);
+  await compare();
+  expect(reads).toBe(2);
+  expect(writes).toEqual([]);
+});
+
+test('routing and registration expire the same evidence without a new read or write', {tag:'@smoke'}, async ({page}) => {
+  const now = Date.parse('2026-12-21T04:00:00Z');
+  await page.clock.install({time: now - 60000});
+  const registry = structuredClone(inputs.registry);
+  const { revision, digest, configuration } = registry.configuration;
+  const route = configuration.default;
+  const cloud = route.primary;
+  const local = route.fallbacks[0];
+  route.primary = local;
+  route.fallbacks = [cloud];
+  const at = delta => new Date(now + delta).toISOString();
+  registry.health = {
+    configuration_revision: revision, configuration_digest: digest,
+    checked_at: at(-4000), expires_at: at(10000),
+    backends: [{backend_id:'sample-cloud', state:'available', code:'connection-verified'},
+      {backend_id:'sample-local', state:'available', code:'metadata-available'}],
+    models: [
+      {model_id: cloud.model_id, state: 'available', code: 'recent-model-success',
+        observed_runtime_version: 'Sample runtime', observed_model_digest: null,
+        last_success: {kind: 'verification', at: at(-895000), reference: zero}},
+      {model_id: local.model_id, state:'available', code:'metadata-matched',
+        observed_runtime_version: 'Sample runtime', observed_model_digest:null, last_success:null},
+    ],
+  };
+  let reads = 0;
+  const {control,writes} = await open(page, async (route,{path,req}) => {
+    if (path !== '/api/model-operations/runtime/registry' || req.method() !== 'GET') return false;
+    reads++;
+    await route.fulfill({json: registry});
+    return true;
+  });
+  await page.clock.pauseAt(now);
+  await control.getByRole('radio',{name:'Models & routing'}).click();
+  const selected = control.locator('[data-teras-selected-panel="compact"]').filter({hasText:'Selected routing'});
+  const value = text => selected.getByText(text,{exact:true}).locator('..').locator('strong');
+  const count = value('Fallbacks with recent success');
+  await expect(count).toHaveText('1');
+  await expect(value('Primary health')).toHaveText('Verification needed');
+  const initialReads = reads;
+  await page.clock.fastForward(5001);
+  await expect(count).toHaveText('0');
+  await expect(value('Saved fallbacks')).toHaveText('1');
+  await control.getByRole('button',{name:'Models & connections'}).click();
+  const dialog = page.getByRole('dialog',{name:'Model registrations',exact:true});
+  const details = dialog.locator('[data-model-registration-selection]');
+  const models = dialog.getByRole('table',{name:'Registered models'});
+  await expect(dialog.getByText('Connection verified',{exact:true})).toBeVisible();
+  await expect(models).toContainText('Verification needed');
+  await expect(details).toContainText('Verification needed');
+  await expect(details).toContainText('Verification · stale');
+  await page.clock.fastForward(5000);
+  await expect(details).toContainText('Health unknown');
+  await expect(models).toContainText('Health unknown');
+  await expect(dialog.getByText('Connection verified',{exact:true})).toHaveCount(0);
+  await dialog.getByRole('button',{name:'Back to Models & routing',exact:true}).click();
+  await expect(count).toHaveText('Unknown');
+  await expect(value('Saved fallbacks')).toHaveText('1');
+  expect(reads).toBe(initialReads);
+  expect(writes).toEqual([]);
+});
+
+test("policy rollback confirmation identifies the approved request and cancels without a write", async({page})=>{
+  const record=requestProjection({revision:6,reviewState:"approved",fulfillmentState:"applied"});
+  const id=record.request_id;
+  const {control,writes}=await open(page,async(route,{path,req,snapshot})=>{
+    if(req.method()!=="GET")return false;
+    if(path==="/api/model-operations")snapshot.requests=[record];
+    if(!path.endsWith("/lifecycle"))return false;
+    const security={request_id:id,revision:record.revision,prepared:true,authorized:false,required:false,acceptance:null};
+    const operation={request_id:id,operation_digest:zero,state:"verified",runtime_state:"active",source_applied:true,
+      next_action:"complete",rollback_available:true,
+      history:[
+        {state:"source-applied",recorded_at:"2026-10-08T17:00:00Z",detail:"The reviewed policy was applied."},
+        {state:"verified",recorded_at:"2026-10-08T17:01:00Z",detail:"The running policy was verified."}
+      ],review:{head:"a".repeat(40),number:1,url:"https://github.com/mfshaf7/platform-engineering/pull/1"}};
+    await route.fulfill({json:new URL(req.url()).searchParams.has("view")?security:operation});
+    return true;
+  });
+  await control.getByRole("button",{name:"Manage Requests",exact:true}).click();
+  const history=page.getByRole("dialog",{name:"Manage Requests",exact:true});
+  await history.getByRole("row").filter({hasText:"Console test"}).getByRole("button",{name:"Inspect",exact:true}).click();
+  await expect(history.getByRole("heading",{name:"Review request",exact:true})).toHaveCount(0);
+  await expect(history.getByRole("button",{name:"Roll back this policy change"})).toHaveCount(0);
+  await history.getByRole("button",{name:"View implementation",exact:true}).click();
+  const implementation=page.getByRole("dialog",{name:"Profile implementation",exact:true});
+  const rollback=implementation.getByRole("button",{name:"Roll back this policy change",exact:true});
+  await expect(implementation.getByRole("button",{name:"Verify implementation",exact:true})).toBeVisible();
+  await expect(implementation.getByText("The running policy was verified.",{exact:true})).toBeVisible();
+  await rollback.click();
+  const dialog=page.getByRole("dialog",{name:"Roll back this policy change?",exact:true});
+  await expect(dialog).toContainText("Console test");
+  await expect(dialog).toContainText(id);
+  await expect(dialog.getByRole("button",{name:"Roll back policy"})).toBeEnabled();
+  await page.screenshot({path:test.info().outputPath("rollback.png")});
+  await dialog.getByRole("button",{name:"Cancel"}).press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(rollback).toBeEnabled();
+  await implementation.getByRole("button",{name:"Back to request",exact:true}).click();
+  await expect(history.getByRole("button",{name:"View implementation"})).toBeVisible();
   expect(writes).toEqual([]);
 });

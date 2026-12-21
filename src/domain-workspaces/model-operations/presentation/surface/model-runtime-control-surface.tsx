@@ -1,5 +1,6 @@
 "use client";
-import { TerasReadFailure } from "@/teras";
+import { modelReadFailure } from "../../live-runtime/model-read-failure.ts";
+import { TerasReadFailure, TerasReadNotice } from "@/teras";
 import { useWorkspaceViewState } from "../../../../console-integration/registers/workspace-view-state.ts";
 import { useEffect, useMemo, useState } from "react";
 import { ModelOperationHistory, operationLabels } from "./model-operation-history.tsx";
@@ -35,7 +36,6 @@ type Runtime = ReturnType<typeof useModelRuntime>;
 type Props = { runtime: Runtime; onDirtyChange?: (dirty: boolean) => void; destination: RoutingDestination; navigate: (target:ModelDestination) => void };
 export function ModelRuntimeControlSurface({ runtime, onDirtyChange, destination, navigate }: Props) {
   const registry = runtime.registry, config = registry?.configuration.configuration;
-  const connections = useProviderConnections(runtime.refresh, runtime.dataMode === "live", runtime.preview);
   const [dialog, setDialog] = useState<"registration" | "routing" | "activity" | "restore" | "permission" | null>(null);
   const [resumeChooser, setResumeChooser] = useState(Boolean(destination.assignment));
   const [capability, setCapability] = useState(destination.assignment);
@@ -50,13 +50,15 @@ export function ModelRuntimeControlSurface({ runtime, onDirtyChange, destination
   const [preferredBackendId,setPreferredBackendId]=useState<string|null>(null);
   const [preferredModel,setPreferredModel]=useState<string | undefined>();
   const [connectionsOpen, setConnectionsOpen] = useState(false);
-  const backendLabels = Object.fromEntries((registry?.backends ?? []).map(item => {
+  const needsConnections = connectionsOpen || dialog === "registration" || registry?.backends.some(item => item.experimental);
+  const connections = useProviderConnections(runtime.refresh, runtime.dataMode === "live" && !runtime.accessDenied, runtime.preview, Boolean(needsConnections), runtime.accessDenied);
+  const backendLabels = useMemo(() => Object.fromEntries((registry?.backends ?? []).map(item => {
     const connection = connections.snapshot?.connections.find(value => value.connection_id === item.backend_id);
     const providerLabel = item.provider === "codex-app-server" || item.backend_id === "managed-codex" ? "Codex"
       : item.provider === "ollama" || item.backend_id === "local-ollama" ? "Ollama" : item.provider;
     const label = connection ? connection.name + " · " + providerPresets[connection.provider].label : providerLabel;
     return [item.backend_id, label + (item.experimental ? " · Experimental" : "")];
-  }));
+  })), [registry,connections.snapshot]);
   const [savedSearch, setSavedSearch] = useWorkspaceViewState('model-routing:taskSearch', "");
   const [savedFilter, setSavedFilter] = useWorkspaceViewState('model-routing:settingFilter', "all");
   const [savedScope, setSavedScope] = useWorkspaceViewState<string | null>('model-routing:scope', null);
@@ -66,27 +68,52 @@ export function ModelRuntimeControlSurface({ runtime, onDirtyChange, destination
   const [mode, setMode] = useState<RoutingMode>("source");
   const [route, setRoute] = useState<ModelRoute>({ primary: { model_id: "", effort: null }, fallbacks: [], on_exhausted: "fail-closed" });
   const [editRevision, setEditRevision] = useState<number | null>(null), [dirty, setDirty] = useState(false);
-  const [nextScope, setNextScope] = useState<string | null>(null), [reloadGuard, setReloadGuard] = useState(false);
+  const [nextScope, setNextScope] = useState<string | null>(null), [discardGuard, setDiscardGuard] = useState(false);
   const [restoreRevision, setRestoreRevision] = useState(""), [restore, setRestore] = useState<{ revision: number; expected: number } | null>(null);
+  const [checkedVersion, setCheckedVersion] = useState<number | null>(null);
+  const [changedVersion, setChangedVersion] = useState<number | null>(null);
   const [restoreSnapshot, setRestoreSnapshot] = useState<ConfigurationSnapshot | null>(null);
-  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<ReturnType<typeof modelReadFailure> | null>(null);
   useEffect(() => {
+    setChangedVersion(null);
+    if (runtime.accessDenied) {
+      setRestore(null);
+      setRestoreRevision("");
+      setRestoreSnapshot(null);
+      setRestoreError(null);
+      setDialog(current => current === "restore" ? null : current);
+      return;
+    }
     if (!restore) return;
     const abort = new AbortController();
     setRestoreSnapshot(null);
     setRestoreError(null);
-    void runtime.readRevision(restore.revision, abort.signal).then(snapshot => {
-      if (snapshot.revision !== restore.revision || snapshot.current_revision !== restore.expected) throw new Error("Settings changed. Reopen the restoration review.");
-      if (!abort.signal.aborted) setRestoreSnapshot(snapshot);
+    void runtime.readRevision(restore.revision, AbortSignal.any([abort.signal, AbortSignal.timeout(20_000)])).then(snapshot => {
+      if (abort.signal.aborted) return;
+      if (snapshot.revision !== restore.revision) throw new Error("Unexpected version.");
+      if (snapshot.current_revision !== restore.expected) {
+        setChangedVersion(snapshot.current_revision);
+        return;
+      }
+      setRestoreSnapshot(snapshot);
     }).catch(cause => {
-      if (!abort.signal.aborted) setRestoreError(cause instanceof Error ? cause.message : "This retained revision could not be read.");
+      if (!abort.signal.aborted) setRestoreError(modelReadFailure(cause, "Revision unavailable",
+        "Couldn’t read the selected version. Check the current version before restoring."));
     });
     return () => abort.abort();
-  }, [restore, runtime.readRevision]);
+  }, [restore, runtime.readRevision, runtime.accessDenied]);
+  useEffect(() => {
+    if (dialog !== "routing" || !runtime.fresh) setCheckedVersion(null);
+  }, [dialog, runtime.fresh]);
+  const checkSettings = async () => {
+    setCheckedVersion(null);
+    const current = await runtime.refresh().catch(() => null);
+    if (current) setCheckedVersion(current.configuration.revision);
+  };
   const operation = runtime.operation;
   const outstanding = Boolean(runtime.selectedId && (!operation || !terminalModelStates.has(operation.state)));
   const busy = runtime.pending || outstanding || connections.pending;
-  const blocked = !runtime.fresh || !registry || busy;
+  const blocked = !runtime.fresh || !registry || busy || runtime.refreshing;
   const draftBlocked=(!runtime.fresh&&!runtime.preview)||!registry||busy;
   const operationNotice = operation ? operationLabels[operation.state] : "Check the original operation in History.";
   const savedSettings = runtime.preview ? "Compare sample versions. Saving is disabled." :
@@ -95,10 +122,13 @@ export function ModelRuntimeControlSurface({ runtime, onDirtyChange, destination
   const search = taskSearch.trim().toLowerCase();
   const scopes = useMemo(() => !registry ? [] : linked ? linkedTasks(registry,linked) :
     [defaultModelScope, ...registry.tasks], [registry,linked]);
-  const taskRows = useMemo(() => registry ? scopes.filter(task =>
-    (task === defaultModelScope ? "System default" : workflowTaskLabel(task) + " " + task).toLowerCase().includes(search) &&
-    (settingFilter === "all" || effectiveModelRoute(registry, task).setting === settingFilter)) : [],
-  [registry, scopes, search, settingFilter]);
+  const taskRows = useMemo(() => registry ? scopes.filter(task => {
+    if (settingFilter !== "all" && effectiveModelRoute(registry, task).setting !== settingFilter) return false;
+    if (!search) return true;
+    const { model, connection } = modelRouteRegisterContent(registry, task, backendLabels);
+    const name = task === defaultModelScope ? "System default" : workflowTaskLabel(task);
+    return [name,task,model,connection].join(" ").toLowerCase().includes(search);
+  }) : [], [registry, scopes, search, settingFilter, backendLabels]);
   const taskPage = useRegisterPage(taskRows, JSON.stringify([search, settingFilter,linked?.capabilityId]), linked ? "Related workflows" : "Workflow routing");
   const selectedScopeExists = selectedScope && scopes.includes(selectedScope);
   const activeScope = selectedScopeExists && (dirty || taskRows.includes(selectedScope)) ? selectedScope :
@@ -171,10 +201,10 @@ export function ModelRuntimeControlSurface({ runtime, onDirtyChange, destination
         return fallbacks ? <TerasRecordCellText title={effort} description={fallbacks} /> : effort;
       },
     },
-    { key: "health", header: "Primary health", intent: "secondary", render: task => registry ? modelRouteHealthLabel(registry, task) : "Health unknown" },
+    { key: "health", header: "Primary health", intent: "secondary", render: task => registry ? modelRouteHealthLabel(registry, task, runtime.health) : "Health unknown" },
     { key: "mode", header: "Setting", intent: "status", render: task => <TerasStatusPill tone="info">{registry ? effectiveModelRoute(registry, task).setting : "Unavailable"}</TerasStatusPill> },
   ];
-  const historyDialog = dialog === "activity" ? <ModelOperationHistory runtime={runtime}
+  const historyDialog = dialog === "activity" && !runtime.accessDenied ? <ModelOperationHistory runtime={runtime}
     onClose={() => { setDialog(null); setReturnTarget(null); }}
     origin={registry && (runtime.fresh || runtime.preview) && !dirty && operation
       ? modelOperationReturn(registry, operation, returnTarget, {
@@ -196,18 +226,28 @@ export function ModelRuntimeControlSurface({ runtime, onDirtyChange, destination
   if (!registry || !config) return <><TerasPanelStack fill="first"><TerasPanel spacing="normal" layout="header-body-footer" frame="padded" treatment="neutral" fit="fill">
     <TerasPanelHeader kicker="Models & routing" title="Models and routing" statusLabel={runtime.sourceError ? "Unavailable" : "Loading"} statusTone={runtime.sourceError ? "warn" : "info"} />
     {runtime.sourceError ? <TerasReadFailure label="Models and routing unavailable" detail={runtime.sourceError}
-      busy={runtime.refreshing} retryLabel={runtime.sourceError === "Check your sign-in or permissions." ? "Check access again" : "Retry"}
+      busy={runtime.refreshing} retryLabel={runtime.accessDenied ? "Check access again" : "Retry"}
       onRetry={() => void runtime.refresh().catch(() => undefined)} /> : <TerasLoadingState fill label="Loading models and routing…" />}
-    {runtime.selectedId || runtime.records.length ? <TerasActionRow>{historyButton}</TerasActionRow> : null}
+    {!runtime.accessDenied && (runtime.selectedId || runtime.sourceError) ? <TerasActionRow>{historyButton}</TerasActionRow> : null}
   </TerasPanel></TerasPanelStack>{historyDialog}</>;
   const routingFailure = registerReadRecovery(taskPage.rows.length, runtime.sourceError ? {
     label: "Retry", message: runtime.sourceError, onRetry: () => void runtime.refresh().catch(() => undefined),
   } : undefined, { title: "Workflow routing", pending: runtime.refreshing });
   const revisions = registry.configuration.history.filter(item => item.revision !== registry.configuration.revision);
   const retained = revisions.find(item => String(item.revision) === restoreRevision);
-  const restoreBlocked = draftBlocked || dirty || !retained;
+  const restoreBlocked = draftBlocked || dirty || !retained || runtime.refreshing;
+  const versionChanged = restore && (changedVersion !== null || restore.expected !== registry.configuration.revision);
   const comparison = restoreSnapshot ? modelRestorationChanges(config, restoreSnapshot.configuration, backendLabels) : [];
-  const closeRestore = () => { setRestore(null); setRestoreSnapshot(null); setRestoreError(null); };
+  const closeRestore = () => { setRestore(null); setRestoreSnapshot(null); setRestoreError(null); setChangedVersion(null); };
+  const reloadVersions = async () => {
+    const next = await runtime.refresh().catch(() => null);
+    if (!next) return;
+    if (changedVersion !== null && next.configuration.revision < changedVersion) {
+      setRestoreError({ label: "Newer settings pending", retryLabel: "Reload current settings", detail: "The latest version isn’t available yet. Try again shortly." });
+      return;
+    }
+    closeRestore();
+  };
   const currentCapability = registry.capabilities?.find(item => item.capability_id === linked?.capabilityId);
   const assignmentNote = currentCapability && currentCapability.selected_profile_id !== linked?.profileId
     ? "This profile is not assigned. Changes affect the capability’s workflows." :
@@ -246,7 +286,7 @@ export function ModelRuntimeControlSurface({ runtime, onDirtyChange, destination
         description={linked ? noLink ? "Model routing is unavailable for this profile." : assignmentNote : "See which model and settings each workflow uses."}
         actions={linked ? <TerasActionButton size="table-compact" emphasis="secondary" disabled={dirty}
           onClick={() => setFocused(false)}>All workflows</TerasActionButton> : undefined}
-        filterBar={noLink ? null : <TerasFilterBar search={{ ariaLabel: "Search workflows", onValueChange: setTaskSearch, placeholder: "Search workflows...", value: taskSearch }}
+        filterBar={noLink ? null : <TerasFilterBar search={{ ariaLabel: "Search workflows", onValueChange: setTaskSearch, placeholder: "Search workflow, model or provider…", value: taskSearch }}
           filters={[{ label: "Filter routing setting", value: settingFilter, onValueChange: setSettingFilter, options: [
             { value: "all", label: "All settings" }, ...["Default", "Inherited", "Override", "Unavailable"].map(value => ({ value, label: value })),
           ] }]} />}
@@ -257,7 +297,7 @@ export function ModelRuntimeControlSurface({ runtime, onDirtyChange, destination
       selected={activeScope ? <TerasSelectedPanel kicker="Selected routing" title={scope === defaultModelScope ? "System default" : workflowTaskLabel(scope)}
         description={scopeInResults ? effectiveRouteLabel(registry, scope, backendLabels) : "This draft is outside the current results."} variant="compact" selected
         status={{ label: dirty ? "Unsaved draft" : runtime.preview ? "Sample" : runtime.fresh ? "Saved configuration" : "Last known settings", tone: dirty || !runtime.fresh && !runtime.preview ? "warn" : "info" }}
-        meta={modelSelectedRouteMetadata(registry, scope)}
+        meta={modelSelectedRouteMetadata(registry, scope, runtime.health)}
         action={{ kicker: "Routing settings", title: dirty ? "Continue routing draft" : "Review model choices",
           description: "Inspect the primary model, reasoning level and ordered fallbacks for this workflow.",
           node: <TerasActionButton onClick={() => { setRoutingTarget(scope); setDialog("routing"); }}>Review routing</TerasActionButton> }}>
@@ -291,13 +331,19 @@ export function ModelRuntimeControlSurface({ runtime, onDirtyChange, destination
               <TerasFactTable ariaLabel="Routing details" items={modelRoutingMetadata(issue)} />
             </> : null}
             {moved ? <TerasFactTable ariaLabel="Routing details" items={modelRoutingConflictMetadata()} /> : null}
+            {runtime.refreshing ? <TerasLoadingState announceOnly label="Checking current settings…" />
+              : runtime.sourceError ? <TerasReadNotice title="Couldn’t check current settings"
+                  reason="Showing the last verified settings. Check again before saving." />
+              : !moved && checkedVersion === registry.configuration.revision
+                ? <TerasContentTray role="status" description={`Version ${checkedVersion} is current.` + (dirty ? " Your draft is still unsaved." : "")} /> : null}
             <TerasActionRow>
-              <TerasActionButton disabled={runtime.pending || runtime.preview} emphasis="secondary" onClick={() => void runtime.refresh().catch(() => undefined)}>Check current settings</TerasActionButton>
+              <TerasActionButton busy={runtime.refreshing} busyLabel="Checking…" disabled={busy || runtime.preview}
+                emphasis="secondary" onClick={() => void checkSettings()}>Check current settings</TerasActionButton>
               <TerasActionButton disabled={blocked || !isCurrentEditScope || !dirty || Boolean(issue) || moved || editRevision === null} onClick={async () => {
                 if (!config || editRevision === null) return;
                 if (await send("routing.save", routingInput(config, editScope, mode, route), editRevision)) setDirty(false);
               }}>Save routing</TerasActionButton>
-              <TerasActionButton disabled={!dirty || runtime.pending} emphasis="secondary" onClick={() => setReloadGuard(true)}>Discard draft and reload</TerasActionButton>
+              <TerasActionButton disabled={!dirty || runtime.pending || runtime.refreshing} emphasis="secondary" onClick={() => setDiscardGuard(true)}>Discard draft</TerasActionButton>
             </TerasActionRow>
           </TerasFieldStack>
           </TerasFieldStack>
@@ -326,22 +372,28 @@ export function ModelRuntimeControlSurface({ runtime, onDirtyChange, destination
     {dialog==="permission"?<ModelCapabilityProfilesDialog registry={registry} preview={runtime.preview} blocked={blocked} pending={runtime.pending}
       initialCapabilityId={capability} onClose={() => setDialog(null)}
       onOpenProfiles={(capabilityId,profileId) => navigate({view:"profiles",assignment:capabilityId,profile:{capabilityId,profileId}})} onSubmit={(input,revision)=>send("profile.assign",input,revision)}/>:null}
-    <ProviderConnectionsDialog preview={runtime.preview} open={connectionsOpen} onClose={() => setConnectionsOpen(false)} runtime={connections} registry={registry} changesBlocked={dirty || runtime.pending || outstanding || (!runtime.fresh&&!runtime.preview)}
+    <ProviderConnectionsDialog preview={runtime.preview} open={connectionsOpen} registryFresh={runtime.fresh} registryBusy={runtime.refreshing} onClose={() => setConnectionsOpen(false)} runtime={connections} registry={registry} changesBlocked={dirty || runtime.pending || outstanding || (!runtime.fresh&&!runtime.preview)}
       onContinueRegistration={id=>{setConnectionsOpen(false);setPreferredBackendId(id);setPreferredModel(undefined);setDialog("registration");void runtime.refresh().catch(()=>undefined);}} />
     <TerasDraftCloseGuardDialog kicker="Routing draft" title="Discard unsaved changes?" description="The saved model settings remain unchanged until you submit new settings."
-      open={nextScope !== null || reloadGuard || closeRouting} keepEditingLabel="Keep editing" leaveLabel="Discard draft"
-      onKeepEditing={() => { setNextScope(null); setReloadGuard(false); setCloseRouting(false); }} onLeave={() => { setDirty(false); if (nextScope) { setSelectedScope(nextScope); setRoutingTarget(nextScope); } setNextScope(null); setReloadGuard(false); if (closeRouting) setDialog(null); setCloseRouting(false); }} />
+      open={nextScope !== null || discardGuard || closeRouting} keepEditingLabel="Keep editing" leaveLabel="Discard draft"
+      onKeepEditing={() => { setNextScope(null); setDiscardGuard(false); setCloseRouting(false); }} onLeave={() => { setDirty(false); if (nextScope) { setSelectedScope(nextScope); setRoutingTarget(nextScope); } setNextScope(null); setDiscardGuard(false); if (closeRouting) setDialog(null); setCloseRouting(false); }} />
     {restore ? <TerasDialog open onClose={closeRestore} title={"Version " + restore.expected + " → Version " + restore.revision} kicker="Compare configuration"
       width="standard" height="content" contentOverflow="auto"
       description={(runtime.preview ? "Sample comparison. " : "") + "Restoring creates a new version of the entire configuration. Keys, policies and previous versions stay unchanged."}
       actions={<>
-        <TerasActionButton emphasis="secondary" onClick={closeRestore}>Back to versions</TerasActionButton>
+        <TerasActionButton emphasis="secondary" disabled={runtime.refreshing} onClick={closeRestore}>Back to versions</TerasActionButton>
+        {versionChanged ? <TerasActionButton busy={runtime.refreshing} busyLabel="Reloading…" disabled={busy || runtime.preview}
+          emphasis="secondary" onClick={() => void reloadVersions()}>Reload current settings</TerasActionButton> : null}
         <TerasActionButton disabled={runtime.preview || !restoreSnapshot || restoreBlocked || blocked || restore.expected !== registry.configuration.revision || !comparison.length}
           onClick={() => { if (restoreSnapshot && !runtime.preview && !restoreBlocked && !blocked && restore.expected === registry.configuration.revision && comparison.length) { void send("routing.rollback", { revision: restore.revision }, restore.expected); closeRestore(); } }}>Restore configuration</TerasActionButton>
       </>}>
-      {restore.expected !== registry.configuration.revision ? <TerasContentTray kicker="Settings changed" description="Close this review and compare the retained revision with the current settings again." />
-        : restoreError ? <TerasContentTray kicker="Revision unavailable" description={restoreError}
-        actions={<TerasActionButton emphasis="secondary" onClick={() => setRestore({ ...restore })}>Retry</TerasActionButton>} />
+      {versionChanged ? <TerasFieldStack>
+        <TerasContentTray kicker="Settings changed" description="This comparison is out of date. Reload the current settings and compare versions again before restoring." />
+        {runtime.refreshing ? <TerasLoadingState announceOnly label="Reloading current settings…" />
+          : runtime.sourceError ? <TerasReadNotice title="Couldn’t reload current settings" reason="Check your connection and try again." />
+          : restoreError ? <TerasReadNotice title={restoreError.label} reason={restoreError.detail} /> : null}
+      </TerasFieldStack>
+        : restoreError ? <TerasReadFailure {...restoreError} onRetry={() => setRestore({ ...restore })} />
         : restoreSnapshot ? (() => {
           const changes = comparison;
           return changes.length ? <TerasDialogMetadata ariaLabel="Settings affected by restoration" items={changes} />

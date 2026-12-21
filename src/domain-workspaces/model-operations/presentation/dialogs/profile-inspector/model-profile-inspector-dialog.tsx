@@ -33,7 +33,7 @@ export function ModelProfileInspectorDialog({inspector,onClose,profile}:{inspect
     <TerasFieldStack spacing="normal">
       {details.length ? <TerasDialogMetadata ariaLabel="Profile evidence details" items={details} /> : <TerasEmptyState>No evidence has been recorded for this view.</TerasEmptyState>}
       {inspector==="policy" ? <>
-        <TerasReadoutField fit="content" label="Permitted workflows" format="literal" surface="field" value={profile.policy.allowedCallers.join("\n")||"None listed"} />
+        <TerasReadoutField fit="content" label="Calling integrations" format="literal" surface="field" value={profile.policy.allowedCallers.join("\n")||"None listed"} />
         {!bounded ? <TerasReadoutField fit="content" label="Allowed data" value={profile.policy.allowedDataScope.join(" / ")||"Not reported"} />:null}
       </>:null}
       {inspector==="runtime" ? <TerasList>{profile.runtime.gates.map((gate,index)=><TerasStatusItem key={gate.id} tone={modelReadinessTone(gate.state)} detail={gate.detail}

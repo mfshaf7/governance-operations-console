@@ -25,7 +25,7 @@ test("the default Model Operations fixture reflects canonical suspended truth", 
 
 test("summary buckets are exclusive and keep zero-value categories", () => {
   assert.deepEqual(modelOperationsSummaryFromProfiles(modelProfileRecords), [
-    { id: "available", label: "Available", tone: "ok", value: "0" },
+    { id: "available", label: "Permitted", tone: "ok", value: "0" },
     { id: "blocked", label: "Blocked", tone: "danger", value: "0" },
     { id: "suspended", label: "Suspended", tone: "warn", value: "1" },
     { id: "exception", label: "Exception", tone: "warn", value: "0" },

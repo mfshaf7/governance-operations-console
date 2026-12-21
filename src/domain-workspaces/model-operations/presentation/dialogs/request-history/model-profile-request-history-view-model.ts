@@ -1,3 +1,4 @@
+import { formatTimelineTimestamp } from "../../../../../teras/timeline-timestamp.ts";
 import type { TerasTone } from "@/teras";
 import type { ModelOperationsOperatingProjection, ModelProfileRequestProjection } from "../../../live-runtime/model-operations-live-types.ts";
 import { modelProfileRequestReceiptItems } from "../../../work-model/profile-requests/model-profile-request-model.ts";
@@ -11,13 +12,14 @@ export function modelProfileImplementationStatus(value: string) {
   return ({"not-started":"Not started",implementing:"In progress",applied:"Applied",failed:"Failed"} as Record<string,string>)[value] ?? words(value);
 }
 export function modelProfileNextMove(value: string) {
-  return ({"revise-or-submit":"Edit the draft or submit it for review.","start-review":"Start reviewing this request.","record-review-decision":"Record a review decision.","revise-and-resubmit":"Revise the request, then submit it again.",complete:"No further request action.","begin-platform-fulfillment":"Await implementation by Platform.","await-platform-fulfillment":"Implementation is in progress.","retry-or-correct-fulfillment":"Implementation needs attention from Platform.","refresh-authoritative-projections":"Verify the recorded implementation. Check current permissions separately in Purpose profiles."} as Record<string,string>)[value] ?? words(value);
+  return ({"revise-or-submit":"Edit the draft or submit it for review.","start-review":"Start reviewing this request.","record-review-decision":"Record a review decision.","revise-and-resubmit":"Revise the request, then submit it again.",complete:"No further request action.","begin-platform-fulfillment":"Open implementation to check whether the change can start.","await-platform-fulfillment":"Implementation is in progress.","retry-or-correct-fulfillment":"Open implementation to see what failed and what you can do.","refresh-authoritative-projections":"Open implementation to verify the change. Check current permissions in Purpose profiles."} as Record<string,string>)[value] ?? words(value);
 }
 export function modelProfileRequestHistoryMetadata(request: ModelProfileRequestProjection) {
   const intent=request.request.profile_intent;
   const environments:Record<string,string>={"dev-integration":"Local development",stage:"Staging",prod:"Production"};
   const classifications:Record<string,string>={public:"Public",internal:"Internal",confidential:"Confidential",restricted:"Restricted"};
   return [
+    ...modelProfileRequestStatusMetadata(request).slice(0,2),
     {label:"Environment",value:intent.requested_environments.map(env=>environments[env]??env).join(", ")},
     {label:"Most sensitive data",value:classifications[intent.input_data_classification]??intent.input_data_classification},
     {label:"Requesting repository",value:intent.requesting_owner},
@@ -58,7 +60,7 @@ export function modelProfileRequestEvent(event: Event) {
     summary: event.summary,
     timestamp: event.occurred_at,
     displayTimestamp: Number.isNaN(date.getTime()) ? event.occurred_at
-      : new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(date) + " UTC",
+      : formatTimelineTimestamp(date.toISOString(),"UTC"),
     status: isImplementationEvent ? implementation : review,
     tone,
     evidence: [

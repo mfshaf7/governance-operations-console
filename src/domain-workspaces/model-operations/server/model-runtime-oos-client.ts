@@ -10,7 +10,7 @@ import {
 import { consoleMutationAttributionHeaders } from "../../../console-integration/identity/server/console-session-authorization.ts";
 import {
   assertModelCatalogue, assertModelConfiguration, assertModelRegistry, assertModelRuntimeControl,
-  assertModelRuntimeOperation, assertModelRuntimeRequest, modelExact, modelIdentifier, modelRecord,
+  assertOperationSummary, assertModelRuntimeOperation, assertModelRuntimeRequest, modelExact, modelIdentifier, modelRecord,
   ModelRuntimeContractError,
   type ConfigurationSnapshot, type ModelRuntimeOperation, type ModelRuntimePage,
 } from "../work-model/model-runtime-contract.ts";
@@ -183,9 +183,10 @@ export function createModelRuntimeClient(options: ModelRuntimeClientOptions = {}
     list: (cursor: string | null = null, filters = new URLSearchParams()) => checked(async (): Promise<ModelRuntimePage> => {
       if (cursor !== null && !modelIdentifier(cursor)) throw new ModelRuntimeContractError();
       const query = new URLSearchParams(filters); if (!query.has("limit")) query.set("limit", "100"); if (cursor) query.set("cursor", cursor);
+      query.set("view", "summary");
       const row = modelExact(await request("/requests?" + query), ["requests", "next_cursor"]);
       integrity(Array.isArray(row.requests) && row.requests.length <= Number(query.get("limit")) && (row.next_cursor === null || modelIdentifier(row.next_cursor)));
-      const requests = row.requests.map(item => verifyOperation(item));
+      const requests = row.requests.map(assertOperationSummary);
       integrity(new Set(requests.map(item => item.request_id)).size === requests.length);
       return { requests, next_cursor: row.next_cursor as string | null };
     }),

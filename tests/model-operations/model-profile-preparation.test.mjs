@@ -38,3 +38,19 @@ test('only proven pre-create preparation failures release editing; uncertain ori
  for(const code of ['model_profile_request_workflow_setup_changed','model_profile_request_context_preparation_unavailable'])assert.equal(preparedModelProfileRejectedBeforeCreate(code),true);
  for(const code of ['model_profile_request_busy','model_profile_request_idempotency_conflict','model_operations_oos_unavailable'])assert.equal(preparedModelProfileRejectedBeforeCreate(code),false);
 });
+
+test('description and rule limits agree with the saved record, including multi-line drafts',async()=>{
+ const {modelTextHint,ruleFeedback}=await import('../../src/domain-workspaces/model-operations/presentation/shared/model-input-feedback.ts');
+ const value={...draft(),purpose:'é'.repeat(1000),policyChanges:{allowed_data_scope:['Context only ', '', '  Approved brief']}};
+ const body=modelProfileRequestSubmission(value);
+ assert.deepEqual(preparedModelProfileInput(body).changes.allowed_data_scope,['Context only','Approved brief']);
+ assert.equal(value.policyChanges.allowed_data_scope[1],'');
+ assert.throws(()=>preparedModelProfileInput({...body,purpose:value.purpose+'x'}),/Complete the profile details/);
+ assert.equal(modelTextHint('😄',160),'2 / 160 characters (158 remaining)');
+ const registered=['permission','review'];
+ const notes=Array.from({length:18},(_,i)=>'Note '+i).join('\n');
+ assert.equal(ruleFeedback(notes,false,registered).issue,'');
+ assert.match(ruleFeedback(notes+'\nExtra',false,registered).issue,/extra lines/);
+ assert.match(ruleFeedback('A'.repeat(501),true).issue,/500/);
+ assert.equal(ruleFeedback('A'.repeat(500),true).issue,'');
+});

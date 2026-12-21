@@ -1061,6 +1061,10 @@ heading. Choose `presentation="table"` when a dialog benefits from explicit
 **Field / Value** column headings and adjustable column widths. Give both
 layouts a stable accessible name and use a distinct label for each fact. Keep
 long references readable within the table and let the table own any overflow.
+When a scrolling detail pane contains a compact facts table with wrapping
+values, use `fit="content"` to keep one vertical scroll area. Verify the longest
+record with disclosures open. Keep independent scrolling on registers and
+tables that require a separate viewport.
 For a fact with a status pill, place the fact text first and use the trailing
 slot to align the pill at the far end of the value cell. Reserve the full
 width of the pill and its gap on every line. Wrap the value and supporting

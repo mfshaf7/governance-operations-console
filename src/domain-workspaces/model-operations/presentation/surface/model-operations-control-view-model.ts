@@ -16,15 +16,14 @@ import {
 
 export type ModelProfileLifecycleFilter = ModelProfileLifecycle | "all";
 export type ModelProfileAccessFilter = ModelProfileAvailability | "all";
-export type ModelProfileProviderFilter = string;
 
 export function modelProfileSelectedMetadata(
   profile: ModelProfileRecord,
 ): TerasMetadataItem[] {
   return [
-    { label: "Permitted workflows", value: String(profile.consumers.length) },
+    { label: "Calling integrations", value: String(profile.consumers.length) },
     { label: "Lifecycle", value: modelProfileLifecycleLabel(profile.policy.lifecycle) },
-    { label: "Model selection", value: modelProfileResolutionLabel(profile) },
+    ...(profile.evidenceScope === "policy-summary" ? [] : [{ label: "Model selection", value: modelProfileResolutionLabel(profile) }]),
   ];
 }
 
@@ -50,7 +49,7 @@ export function modelSelectedProfileAction(
   return {
     kicker: "Profile details",
     title: "Inspect this profile",
-    description: "Review its permissions and permitted workflows.",
+    description: "Review its permissions and calling integrations.",
   };
 }
 
@@ -78,26 +77,15 @@ export function modelProfileAccessOptions(profiles: ModelProfileRecord[]) {
   ];
 }
 
-export function modelProfileProviderOptions(profiles: ModelProfileRecord[]) {
-  return [
-    { label: "All providers", value: "all" },
-    ...Array.from(
-      new Set(profiles.map((profile) => profile.policy.provider)),
-    ).map((provider) => ({ label: provider, value: provider })),
-  ];
-}
-
 export function filterModelProfiles({
   access,
   lifecycle,
   profiles,
-  provider,
   search,
 }: {
   access: ModelProfileAccessFilter;
   lifecycle: ModelProfileLifecycleFilter;
   profiles: ModelProfileRecord[];
-  provider: ModelProfileProviderFilter;
   search: string;
 }) {
   const query = search.trim().toLowerCase();
@@ -107,17 +95,13 @@ export function filterModelProfiles({
     const matchesAccess = access === "all" || availability === access;
     const matchesLifecycle =
       lifecycle === "all" || profile.policy.lifecycle === lifecycle;
-    const matchesProvider =
-      provider === "all" || profile.policy.provider === provider;
     const matchesSearch = query
       ? [
           modelProfileTitle(profile),
           modelProfilePurpose(profile),
           profile.policy.profileId,
           profile.policy.purpose,
-          profile.policy.provider,
-          profile.policy.upstreamModel,
-          profile.policy.invocationPath,
+          ...profile.consumers.flatMap(row=>[row.callerRepo, row.callerWorkflow.replace(/[-_]/g," ")]),
           ...profile.policy.allowedCallers,
         ]
           .join(" ")
@@ -126,7 +110,7 @@ export function filterModelProfiles({
       : true;
 
     return (
-      matchesAccess && matchesLifecycle && matchesProvider && matchesSearch
+      matchesAccess && matchesLifecycle && matchesSearch
     );
   });
 }

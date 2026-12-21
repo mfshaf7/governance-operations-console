@@ -95,7 +95,7 @@ function ModelProfileControlSurface({controller,destination,navigate}:{
     setLinked(undefined);
     controller.dashboard.open(profile);
   };
-  const page = useRegisterPage(controller.profiles.filtered, JSON.stringify([controller.filters.search.trim().toLowerCase(), controller.filters.lifecycle, controller.filters.access, controller.filters.provider]), 'Purpose profiles');
+  const page = useRegisterPage(controller.profiles.filtered, JSON.stringify([controller.filters.search.trim().toLowerCase(), controller.filters.lifecycle, controller.filters.access]), 'Purpose profiles');
   const [retrying, setRetrying] = useState(false);
   const failure = registerReadRecovery(page.rows.length, controller.source.unavailable ? {
     label: "Retry", onRetry: () => {
@@ -167,17 +167,11 @@ function ModelProfileControlSurface({controller,destination,navigate}:{
                     options: controller.filters.accessOptions,
                     value: controller.filters.access,
                   },
-                  {
-                    label: "Filter profile provider",
-                    onValueChange: controller.filters.onProviderChange,
-                    options: controller.filters.providerOptions,
-                    value: controller.filters.provider,
-                  },
                 ]}
                 search={{
                   ariaLabel: "Search model profiles",
                   onValueChange: controller.filters.onSearchChange,
-                  placeholder: "Search profile, purpose, caller, provider...",
+                  placeholder: "Search by name, purpose or integration…",
                   value: controller.filters.search,
                 }}
               />

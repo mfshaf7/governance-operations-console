@@ -4,13 +4,15 @@ import {
   TerasActionButton, TerasActionRow, TerasContentTray, TerasDialogMetadata, TerasList,
   TerasPanel, TerasPanelHeader, TerasStatusItem, TerasTechnicalDetails,
 } from "@/teras";
+import type { CurrentHealth } from "../../../work-model/model-provider-health.ts";
 import type { ModelRegistry } from "../../../work-model/model-runtime-contract.ts";
 import { modelRegistrationInspection } from "./model-registrations-view-model.ts";
 
 export function RegisteredModelInspector({
-  registry, modelId, backendLabel, selectionOutsidePage, verificationBlocked, removalBlocked, routeReferences, onVerify, onRemove,
+  registry, health, modelId, backendLabel, selectionOutsidePage, verificationBlocked, removalBlocked, routeReferences, onVerify, onRemove,
 }: {
   registry: ModelRegistry;
+  health: CurrentHealth;
   modelId: string;
   backendLabel: string;
   selectionOutsidePage: boolean;
@@ -21,7 +23,7 @@ export function RegisteredModelInspector({
   onRemove: () => void;
 }) {
   const model = registry.configuration.configuration.models[modelId];
-  const inspection = modelRegistrationInspection(registry, modelId);
+  const inspection = modelRegistrationInspection(registry, modelId, health);
 
   return <TerasPanel data-model-registration-selection="true" frame="padded" treatment="neutral"
     spacing="compact" fit="fill" overflow="auto">

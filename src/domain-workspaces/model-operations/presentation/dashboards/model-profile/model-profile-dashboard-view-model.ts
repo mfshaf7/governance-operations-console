@@ -79,7 +79,7 @@ export function modelProfileDashboardProjection(profile: ModelProfileRecord) {
   const mixedWorkflows = needsWorkflow && consumers.some(row=>row.eligibility==="eligible");
   const labels:Record<ModelProfileCheckId,{label:string;detail:string}>={
     "profile-policy":{label:"Profile permission",detail:"Whether this profile is active and its policy evidence is current."},
-    "consumer-contract":{label:"Permitted workflows",detail:summaryOnly ? "Workflows listed in this policy. Each invocation still checks its context and permissions." : "Whether the registered workflows meet their caller requirements."},
+    "consumer-contract":{label:"Calling integrations",detail:summaryOnly ? "Integrations listed in this policy. Each invocation still checks its context and permissions." : "Whether the registered workflows meet their caller requirements."},
     "access-plane":{label:"Access and activation",detail:"Whether the policy permits access through the governed AI service."},
     "runtime-controls":{label:summaryOnly ? "Activation conditions" : "Runtime requirements",detail:summaryOnly ? "Policy activation conditions; provider health is read in Models & routing." : "The runtime requirements reported for this profile."},
     "security-acceptance":{label:"Security review",detail:"The Security decision referenced by the profile policy."},
@@ -119,7 +119,7 @@ export function modelProfileDashboardProjection(profile: ModelProfileRecord) {
 }
 export function modelProfileDashboardFacts(profile: ModelProfileRecord, view: ReturnType<typeof modelProfileDashboardProjection>): TerasMetadataItem[] {
   return [
-    {label:"Workflows",value:String(profile.consumers.length)},
+    {label:"Integrations",value:String(profile.consumers.length)},
     {label:"Environment",value:view.environments.join(", ")||"Not reported"},
     {label:"Evidence",value:view.summaryOnly ? "Policy summary" : "Detailed record"},
   ];

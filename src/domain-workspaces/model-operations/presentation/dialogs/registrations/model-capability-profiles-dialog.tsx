@@ -51,7 +51,7 @@ export function ModelCapabilityProfilesDialog({ registry, initialCapabilityId, p
         {preview ? <TerasContentTray kicker="Design preview" description="Sample choices only. Saving is disabled." /> : blocked ? <TerasContentTray kicker="Read-only selection" description="The source must be current and earlier operations resolved before saving. The last confirmed selection remains visible." /> : null}
         <TerasSelectField label="Console AI Capability" helper="Choose the AI function this permission profile applies to." value={capabilityId} disabled={pending}
           options={[...(!capability ? [{ value:capabilityId, label:"Capability unavailable" }] : []),
-            ...(registry.capabilities ?? []).map(row => ({ value: row.capability_id, label: row.name || workflowTaskLabel(row.capability_id) }))]}
+            ...(registry.capabilities ?? []).map(row => ({ value: row.capability_id, label: row.name && row.name !== row.capability_id ? row.name : workflowTaskLabel(row.capability_id) }))]}
           onValueChange={id => dirty ? setNextCapability(id) : choose(id)} />
         {capability ? <>
           <TerasDialogMetadata ariaLabel="Current permission profile" items={capabilityProfileMetadata(capability).map(({label, ...fact}) => ({...fact, label: String(label)}))} />

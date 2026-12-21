@@ -60,7 +60,7 @@ export function modelOperationsSummaryFromProfiles(
   return [
     {
       id: "available",
-      label: "Available",
+      label: "Permitted",
       tone: "ok",
       value: String(counts.available),
     },

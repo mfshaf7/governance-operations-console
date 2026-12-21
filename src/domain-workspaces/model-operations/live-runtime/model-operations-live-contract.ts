@@ -168,8 +168,16 @@ export function assertModelProfileRequestDraft(
   } catch {
     invalid("Model-profile admitted context reference is invalid.");
   }
+  const lengths = {displayName:160,purpose:1000,justification:2000,operationalExpectations:10000,
+    ownerRepo:128,outputSchemaRepo:128,outputSchemaPath:500,outputSchemaVersion:200};
+  for (const [name, limit] of Object.entries(lengths)) {
+    if (text(draft[name]).length > limit) invalid("Model-profile request " + name + " exceeds the record limit.");
+  }
   parseRegisteredCallers(text(draft.registeredCallers));
-  if (expectations(text(draft.operationalExpectations)).length === 0) {
+  const rules=expectations(text(draft.operationalExpectations));
+  if (rules.length > 20 || rules.some(line=>line.length>500) || new Set(rules).size!==rules.length)
+    invalid("Use at most 20 distinct rules of up to 500 characters each.");
+  if (rules.length === 0) {
     invalid("At least one operational expectation is required.");
   }
   return value as ModelProfileRequestDraft;

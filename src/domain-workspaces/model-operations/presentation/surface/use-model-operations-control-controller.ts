@@ -28,7 +28,6 @@ import {
   filterModelProfiles,
   modelProfileAccessOptions,
   modelProfileLifecycleOptions,
-  modelProfileProviderOptions,
   type ModelProfileAccessFilter,
   type ModelProfileLifecycleFilter,
 } from "./model-operations-control-view-model.ts";
@@ -53,7 +52,6 @@ export function useModelOperationsControlController(enabled = true) {
   const [lifecycle, setLifecycle] =
     useWorkspaceViewState<ModelProfileLifecycleFilter>('model-profiles:lifecycle', "all");
   const [access, setAccess] = useWorkspaceViewState<ModelProfileAccessFilter>('model-profiles:access', "all");
-  const [provider, setProvider] = useWorkspaceViewState('model-profiles:provider', "all");
   const [selectedProfileId, setSelectedProfileId] =
     useWorkspaceViewState<string | null>('model-profiles:selectedProfileId', null);
   const [dashboardProfileId, setDashboardProfileId] = useState<string | null>(null);
@@ -75,10 +73,9 @@ export function useModelOperationsControlController(enabled = true) {
         access: "all",
         lifecycle,
         profiles: readModel.profiles,
-        provider,
         search,
       }),
-    [lifecycle, provider, readModel.profiles, search],
+    [lifecycle, readModel.profiles, search],
   );
   const summary = useMemo(() => modelOperationsSummaryFromProfiles(matchingProfiles), [matchingProfiles]);
   const filteredProfiles = useMemo(() => access === "all" ? matchingProfiles
@@ -129,12 +126,7 @@ export function useModelOperationsControlController(enabled = true) {
       ),
       onAccessChange: setAccess,
       onLifecycleChange: setLifecycle,
-      onProviderChange: setProvider,
       onSearchChange: setSearch,
-      provider,
-      providerOptions: modelProfileProviderOptions(
-        readModel.profiles,
-      ),
       search,
     },
     profiles: {
@@ -153,10 +145,10 @@ export function useModelOperationsControlController(enabled = true) {
       description: fixtureIsolation.fixtureAllowed
         ? "Disconnected design preview; these sample profiles are not current Platform state."
         : liveRuntime.snapshot?.status === "offline"
-          ? "Search profiles by name, purpose or the workflow that uses them."
+          ? "Search profiles by name, purpose or integration. Search for models and providers in Models & routing."
           : !liveRuntime.current && liveRuntime.snapshot
             ? "Showing the last loaded profiles while checking current source state."
-            : "Search profiles by name, purpose or the workflow that uses them.",
+            : "Search profiles by name, purpose or integration. Search for models and providers in Models & routing.",
     },
     request: {
       dirty: requestDirty,

@@ -15,7 +15,7 @@ export function modelProfileAvailabilityLabel(
 ) {
   switch (availability) {
     case "available":
-      return "Available";
+      return "Permitted";
     case "blocked":
       return "Blocked";
     case "exception":
@@ -136,19 +136,6 @@ export function localExceptionRuntimeTone(
   }
 }
 
-export function localExceptionRuntimeMetadata(
-  runtime: LocalExceptionRuntimeProjection,
-): TerasMetadataItem[] {
-  return [
-    { label: "Provider", value: runtime.provider },
-    { label: "Endpoint", value: runtime.endpoint },
-    { label: "State", value: runtime.state },
-    { label: "Observed", value: runtime.observedAt ?? "not observed" },
-    { label: "Models", value: String(runtime.models.length) },
-    { label: "Source", value: runtime.source.ref },
-  ];
-}
-
 export function localExceptionRuntimeSummaryMetadata(
   runtime: LocalExceptionRuntimeProjection,
 ): TerasMetadataItem[] {
@@ -168,6 +155,10 @@ export function modelProfilePurpose(profile: {policy: Pick<ModelProfileRecord["p
     "workspace-intake-assist":"Helps classify workspace intake requests.",
     "agent-console-assist":"Assists conversations in the Agent Console.",
     "governed-runtime-assist":"Provides AI assistance to permitted workflow tasks.",
+    "delivery-work-design-assist":"Helps draft a delivery brief and work breakdown.",
+    "delivery-refinement-assist":"Helps refine delivery work before execution.",
+    "bounded-prototype-source-authoring":"Helps write and edit prototype source files.",
+    "bounded-source-realization":"Helps implement approved delivery work.",
     "delivery-work-design":"Helps draft and review delivery plans.",
     "delivery-refinement":"Helps refine delivery work before execution.",
     "source-authoring":"Authors source within the approved repository scope.",

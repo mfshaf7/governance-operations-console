@@ -1,8 +1,12 @@
+import { workflowTaskLabel } from "../../work-model/model-runtime-routing.ts";
 import type { ModelProfileRequestProjection } from '../../live-runtime/model-operations-live-types.ts';
 import type { ModelCapability } from "../../work-model/model-runtime-contract.ts";
 import type {TerasMetadataItem} from '@/teras';
 import type {ProfileLifecycleOperation,ProfileLifecyclePreparation,ProfileSecurityStatus,ProfilePolicyReview,ProfilePolicyChange} from '../../work-model/profile-requests/model-profile-lifecycle-contract.ts';
-export function profileLifecycleImpactMetadata(prepared:ProfileLifecyclePreparation):TerasMetadataItem[]{return [
+export function profileLifecycleImpactMetadata(prepared:ProfileLifecyclePreparation,profile:string,classification:string):TerasMetadataItem[]{return [
+ {label:"Profile",value:profile},
+ {label:"Most sensitive data",value:classification},
+ {label:"Affected workflows",value:prepared.affected_workflows.length ? prepared.affected_workflows.map(value => /-v\d+\//.test(value) ? workflowTaskLabel(value) : value).join(", ") : "None reported"},
  {label:'Current policy',value:prepared.current_state},{label:'After implementation',value:prepared.result_state},
  {label:'Environment',value:'Development integration'},{label:'Security acceptance',value:prepared.security_acceptance_required?'Required separately':'Not required for this action'},
  ];}
@@ -13,7 +17,7 @@ export function profileLifecycleSecurityMetadata(acceptance:NonNullable<ProfileS
  {label:'Decision reference',value:acceptance.reference.uri},{label:'Decision digest',value:acceptance.reference.digest},
  ];}
 
-export function profilePolicyReviewMetadata(review:ProfilePolicyReview):TerasMetadataItem[]{return [{label:'Profile',value:review.profile_id},{label:'Current policy',value:review.current_state},{label:'After implementation',value:review.result_state},{label:'Affected workflows',value:review.affected_workflows.join(', ')}];}
+export function profilePolicyReviewMetadata(review:ProfilePolicyReview):TerasMetadataItem[]{return [{label:'Profile',value:review.profile_id},{label:'Current policy',value:review.current_state},{label:'After implementation',value:review.result_state},{label:'Affected workflows',value:review.affected_workflows.map(value => /-v\d+\//.test(value) ? workflowTaskLabel(value) : value).join(', ')}];}
 export function profilePolicyChangeMetadata(change:ProfilePolicyChange):TerasMetadataItem[]{const text=(v:ProfilePolicyChange['before'])=>Array.isArray(v)?v.join('; '):String(v??'Not set');return [{label:'Current',value:text(change.before)},{label:'Requested',value:text(change.after)}];}
 
 export function profileManagedLimitMetadata(): TerasMetadataItem[] {

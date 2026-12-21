@@ -8,6 +8,7 @@ export type ProviderHealth = {
   models: Array<Observation & { model_id: string; observed_runtime_version: string | null; observed_model_digest: string | null;
     last_success?: { kind: "verification" | "request"; at: string; reference: string } | null }>;
 };
+const successWindow = 15 * 60 * 1000;
 const codes = ["connection-disconnected", "credential-reconcile-required", "api-key-required", "connection-not-probed", "check-budget-exhausted", "metadata-available", "account-sign-in-required",
   "account-present-connection-unprobed", "provider-metadata-invalid", "provider-unavailable", "provider-busy",
   "model-not-advertised", "registration-changed", "metadata-matched", "connection-verified",
@@ -38,25 +39,63 @@ export function readProviderHealth(value: unknown, snapshot: HealthBinding, now 
             typeof success.reference !== "string" || !/^(sha256:|ai-routing-selection:)[0-9a-f]{64}$/.test(success.reference)) return null;
       }
       if ((row.code === "connection-verified" && (field !== "backend_id" || row.state !== "available")) ||
-          (row.code === "recent-model-success" && (field !== "model_id" || row.state !== "available" || !row.last_success || start - Date.parse((row.last_success as { at: string }).at) > 900000)) ||
+          (row.code === "recent-model-success" && (field !== "model_id" || row.state !== "available" || !row.last_success || start - Date.parse((row.last_success as { at: string }).at) > successWindow)) ||
           (["last-request-failed", "model-verification-required"].includes(String(row.code)) && (field !== "model_id" || row.state !== "verification-needed"))) return null;
       seen.add(row[field]);
     }
   }
   return value as unknown as ProviderHealth;
 }
-export function currentProviderHealth(registry: { configuration: HealthBinding; health?: ProviderHealth | null }) {
-  return readProviderHealth(registry.health, registry.configuration);
+type ModelObservation = ProviderHealth["models"][number];
+
+function recentSuccess(row: ModelObservation, now: number) {
+  if (!row.last_success) return false;
+  const age = now - Date.parse(row.last_success.at);
+  return age >= 0 && age <= successWindow;
 }
-export function providerHealthLabel(observation?: Observation & { last_success?: { at: string } | null }) {
+
+// Platform can report a matching local catalogue without having run the model.
+function modelStatus(row: ModelObservation, now: number) {
+  const recent = recentSuccess(row, now);
+  const available = row.state === "available" &&
+    (row.code === "recent-model-success" || row.code === "metadata-matched");
+  const verified = available && recent;
+  const label = available ? (verified ? "Recent model success" : "Verification needed")
+    : row.state === "available" ? "Health unknown" : observationLabel(row);
+  return { row, label, recent, verified };
+}
+
+export function providerHealthLabel(observation?: Observation | ModelObservation, now = Date.now()) {
   if (!observation) return "Health unknown";
+  return "model_id" in observation ? modelStatus(observation, now).label : observationLabel(observation);
+}
+
+function observationLabel(observation: Observation) {
   if (observation.code === "connection-disconnected") return "Disconnected";
   if (observation.code === "credential-reconcile-required") return "Key update needs reconciliation";
   if (observation.code === "api-key-required") return "API key required";
   if (observation.code === "account-sign-in-required") return "Account sign-in required";
   if (observation.code === "account-present-connection-unprobed") return "Verification needed";
   if (observation.code === "connection-verified") return "Connection verified";
-  if (observation.code === "recent-model-success") return observation.last_success && Date.now() - Date.parse(observation.last_success.at) <= 900_000 ? "Recent model success" : "Verification needed";
   if (observation.code === "last-request-failed") return "Last attempt failed; verify again";
   return ({ available: "Metadata current", unavailable: "Unavailable", "verification-needed": "Verification needed", unknown: "Health unknown" })[observation.state];
 }
+
+// Use one time and configuration for the entire open surface, including its dialogs.
+export function projectProviderHealth(registry: { configuration: HealthBinding; health?: ProviderHealth | null } | null, now = Date.now()) {
+  const health = registry && readProviderHealth(registry.health, registry.configuration, now);
+  if (!health) return null;
+  let nextChange = Date.parse(health.expires_at);
+  const models = new Map<string, ReturnType<typeof modelStatus>>();
+  for (const row of health.models) {
+    const status = modelStatus(row, now);
+    models.set(row.model_id, status);
+    if (status.recent && row.last_success) {
+      nextChange = Math.min(nextChange, Date.parse(row.last_success.at) + successWindow + 1);
+    }
+  }
+  return { models, backends: new Map(health.backends.map(row => [row.backend_id, row])),
+    checkedAt: health.checked_at, nextChange };
+}
+
+export type CurrentHealth = ReturnType<typeof projectProviderHealth>;

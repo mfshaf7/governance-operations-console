@@ -10,6 +10,7 @@ import { modelProfileAvailability } from "../../read-model/selectors/model-profi
 import type { ModelProfileRecord } from "../../read-model/types/model-operations-types.ts";
 import {
   modelProfileTitle,
+  modelProfilePurpose,
   modelProfileAvailabilityLabel,
   modelProfileAvailabilityTone,
   modelProfileLifecycleLabel,
@@ -29,6 +30,7 @@ export function ModelProfileRegisterTable({
   rowOffset: number;
   selectedProfileId: string | null;
 }) {
+  const summaryOnly = profiles.every(profile => profile.evidenceScope === "policy-summary");
   const columns: Array<TerasRecordTableColumn<ModelProfileRecord>> = [
     {
       header: "Profile",
@@ -36,7 +38,7 @@ export function ModelProfileRegisterTable({
       key: "profile",
       render: (profile) => (
         <TerasRecordCellText
-          description={profile.policy.profileId}
+          description={modelProfilePurpose(profile)}
           title={modelProfileTitle(profile)}
         />
       ),
@@ -54,7 +56,7 @@ export function ModelProfileRegisterTable({
       ),
     },
     {
-      header: "Availability",
+      header: "Policy access",
       intent: "status",
       key: "access",
       render: (profile) => {
@@ -68,10 +70,11 @@ export function ModelProfileRegisterTable({
       },
     },
     {
-      header: "Model selection",
+      header: summaryOnly ? "Integrations" : "Model selection",
       intent: "secondary",
       key: "resolution",
       render: (profile) => {
+        if (summaryOnly) return String(profile.consumers.length);
         const selection = modelProfileResolutionLabel(profile);
         const provider = profile.policy.provider;
 

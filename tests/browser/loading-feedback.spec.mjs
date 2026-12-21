@@ -157,15 +157,19 @@ test("Retained release rows remain visible during refresh and then failure", asy
   expect(writes).toEqual([]);
 });
 
-test("Model refresh signals its own read and retains workflow rows", async ({ page }) => {
+test("Model refresh signals its own read and retains workflow rows", { tag: "@smoke" }, async ({ page }) => {
   const registry = modelRuntimePreviewRegistry();
-  let refreshing = false, release;
+  let refreshing = false, release, reads = 0, failed = false;
   const gate = new Promise(resolve => { release = resolve; });
   await page.route("**/api/**", async route => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/console/capabilities") return route.fulfill({ json: { artifactType: "console-runtime-capability-projection", schemaVersion: 1, mode: "live", capabilities: [] } });
     if (path === "/api/model-operations/runtime/registry") {
-      if (refreshing) await gate;
+      if (refreshing) {
+        reads++;
+        await gate;
+        if (failed) return route.fulfill({ status: 503, json: { error: "Service unavailable" } });
+      }
       return route.fulfill({ json: registry });
     }
     if (path === "/api/model-operations/runtime/requests") return route.fulfill({ json: { requests: [], next_cursor: null } });
@@ -174,18 +178,43 @@ test("Model refresh signals its own read and retains workflow rows", async ({ pa
   await page.goto(base, { waitUntil: "domcontentloaded" });
   await hydrated(page);
   await page.locator('button[title="Open MODEL"]').click();
-  const control = page.getByRole("dialog", { name: "Model Operations Control", exact: true });
+  const control = page.getByRole("dialog", { name: "Model Operations", exact: true });
   await control.getByRole("radio", { name: "Models & routing", exact: true }).click();
-  await expect(control.locator("tbody tr")).toHaveCount(3);
+  const rows = control.getByRole("table", { name: "AI workflow routing" }).locator("tbody tr");
+  await expect(rows).toHaveCount(registry.tasks.length + 1);
+  await control.getByRole("button", { name: "Review routing", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Workflow routing", exact: true });
+  const button = dialog.getByRole("button", { name: "Check current settings", exact: true });
   refreshing = true;
-  const button = control.getByRole("button", { name: "Refresh", exact: true });
-  await button.click();
-  await expect(button).toBeDisabled();
-  await expect(button).toHaveAttribute("aria-busy", "true");
-  await expect(control.locator("tbody tr")).toHaveCount(3);
-  release();
+  try {
+    await button.click();
+    await expect.poll(() => reads).toBe(1);
+    await page.screenshot({path:test.info().outputPath("routing-wait.png")});
+    const busy = dialog.getByRole("button", { name: "Checking…", exact: true });
+    await expect(busy).toBeDisabled();
+    await expect(busy).toHaveAttribute("aria-busy", "true");
+    const motion = busy.locator("[data-teras-loading-signal] i").first();
+    await expect(motion).toBeVisible();
+    await expect(motion).not.toHaveCSS("animation-name", "none");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(motion).toHaveCSS("animation-name", "none");
+    await busy.evaluate(node => node.click());
+    await expect(rows).toHaveCount(registry.tasks.length + 1);
+    expect(reads).toBe(1);
+  } finally { release(); }
   await expect(button).toBeEnabled();
-  await expect(button).not.toHaveAttribute("aria-busy", "true");
+  await expect(dialog.getByRole("status")).toContainText("Version 1 is current");
+  failed = true;
+  await button.click();
+  await expect(dialog.getByRole("alert")).toContainText("Couldn’t check current settings");
+  await expect(dialog).not.toContainText("Version 1 is current");
+  await expect(rows).toHaveCount(registry.tasks.length + 1);
+  await page.screenshot({path:test.info().outputPath("routing-failure.png")});
+  failed = false;
+  await button.press("Enter");
+  await expect(dialog.getByRole("status")).toContainText("Version 1 is current");
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  expect(reads).toBe(3);
 });
 
 test("Profile history waits before claiming unavailable or empty", async ({ page }) => {
