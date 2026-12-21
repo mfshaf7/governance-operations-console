@@ -37,7 +37,7 @@ test("recorded source sessions are scoped facts, never browser-inferred source p
   const record={session_id:"work-session:delivery-1:work",work_item_ids:["work-item-3"],updated_at:at,state:"recorded"};
   const model=projectCanonicalDeliveryOverview(overview({posture:"In Progress",sessions:[record]}),"revision",at);
   assert.deepEqual(model.packages[0].work_sessions,[record]);assert.equal(model.packages[0].available_actions.length,0);
-  for(const wrong of [{...record,work_item_ids:["work-item-999"]},{...record,state:"approved"}]) assert.throws(()=>projectCanonicalDeliveryOverview(overview({sessions:[wrong]}),"revision",at));
+  for(const wrong of [{...record,work_item_ids:["work-item-999"]},{...record,state:"approved"}]) assert.throws(()=>projectCanonicalDeliveryOverview(overview({sessions:[wrong]}),"revision",at), /Canonical Delivery inventory/);
   const bad=overview();bad.operational_initiatives[0].execution_navigation.prepared_work_item_ids=[999];
-  assert.throws(()=>projectCanonicalDeliveryOverview(bad,"revision",at));
+  assert.throws(()=>projectCanonicalDeliveryOverview(bad,"revision",at), /Canonical Delivery inventory/);
 });

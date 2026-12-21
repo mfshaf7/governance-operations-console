@@ -142,11 +142,11 @@ test("case:1326-editor-state-negative: applying, uncertain apply and source-crea
 });
 
 test("case:1326-adapter-binding-negative: closed command, stream budget, path selection and malformed text fail before owner write", async () => {
-  for (const extra of [{ operator_id: "forged" }, { repository: "other/owner" }, { source_intent_ref: "ambient" }, { model: {} }, { context: {} }]) assert.throws(() => assertOperatorDraftCommand({ ...command(), ...extra }));
-  assert.throws(() => assertOperatorDraftCommand({ ...command(), operations: [{ ...command().operations[0], content: "\ud800" }] }));
-  assert.throws(() => sourceFileSelectors("http://example/files?repo=other"));
-  assert.throws(() => sourceFileSelectors("http://example/files?path=src/a&path=src/a"));
-  assert.throws(() => sourceFileSelectors(`http://example/files?${Array.from({ length: 49 }, (_, i) => `path=file${i}`).join("&")}`));
+  for (const extra of [{ operator_id: "forged" }, { repository: "other/owner" }, { source_intent_ref: "ambient" }, { model: {} }, { context: {} }]) assert.throws(() => assertOperatorDraftCommand({ ...command(), ...extra }), /Source editor input or owner response/);
+  assert.throws(() => assertOperatorDraftCommand({ ...command(), operations: [{ ...command().operations[0], content: "\ud800" }] }), /Source editor input or owner response/);
+  assert.throws(() => sourceFileSelectors("http://example/files?repo=other"), /distinct source paths/);
+  assert.throws(() => sourceFileSelectors("http://example/files?path=src/a&path=src/a"), /distinct source paths/);
+  assert.throws(() => sourceFileSelectors(`http://example/files?${Array.from({ length: 49 }, (_, i) => `path=file${i}`).join("&")}`), /distinct source paths/);
   const parsed = await readSourceSaveBody(new Request("http://example/draft", { method: "POST", body: JSON.stringify(command()) }));
   assert.deepEqual(parsed, command());
   await assert.rejects(readSourceSaveBody(new Request("http://example/draft", { method: "POST", body: " ".repeat(1048577) })), /wire budget/);
@@ -163,8 +163,8 @@ test("case:1326-adapter-binding-positive: save acknowledgement binds exact bytes
   const first = verifySourceSaveAcknowledgement(acknowledgement, c, before);
   assert.equal(first.savedDigest, d.digest);
   assert.equal(verifySourceSaveAcknowledgement({ ...acknowledgement, replayed: true }, c, before).savedRevision, later);
-  assert.throws(() => verifySourceSaveAcknowledgement(acknowledgement, { ...c, operations: [{ ...c.operations[0], content: "altered" }] }, before));
-  assert.throws(() => verifySourceDraft(d, { ...before, revision: "2026-10-25T00:00:02.000Z", digest: d.digest, accepted: false }, "delivery-art-source-draft"));
+  assert.throws(() => verifySourceSaveAcknowledgement(acknowledgement, { ...c, operations: [{ ...c.operations[0], content: "altered" }] }, before), /save acknowledgement/);
+  assert.throws(() => verifySourceDraft(d, { ...before, revision: "2026-10-25T00:00:02.000Z", digest: d.digest, accepted: false }, "delivery-art-source-draft"), /retained draft does not bind/);
 });
 
 test("case:1326-git-lineage-positive / negative: exact displayed text and selected operations correspond to real committed Git bytes; moved base or altered digest fails", () => {
@@ -184,8 +184,8 @@ test("case:1326-git-lineage-positive / negative: exact displayed text and select
     writeFileSync(path.join(root, buffer.path), inspected.change_set.operations[0].content); git("add", "."); git("commit", "-qm", c.commit_message);
     assert.equal(readFileSync(path.join(root, buffer.path), "utf8"), after); assert.notEqual(git("rev-parse", "HEAD"), base);
     assert.equal(execFileSync("git", ["-C", root, "show", `HEAD:${buffer.path}`], { encoding: "utf8" }), inspected.change_set.operations[0].content);
-    assert.throws(() => verifySourceCapture({ ...captureBody, context_digest: textDigest(JSON.stringify(captureBody)) }, { sessionId, base: git("rev-parse", "HEAD") }, [buffer.path]));
-    assert.throws(() => verifySourceDraft({ ...d, change_set: { ...d.change_set, operations: [{ ...c.operations[0], content: "altered" }] } }, { sessionId, base, revision: later, digest: d.digest, accepted: false }, "delivery-art-source-draft"));
+    assert.throws(() => verifySourceCapture({ ...captureBody, context_digest: textDigest(JSON.stringify(captureBody)) }, { sessionId, base: git("rev-parse", "HEAD") }, [buffer.path]), /Source files do not bind/);
+    assert.throws(() => verifySourceDraft({ ...d, change_set: { ...d.change_set, operations: [{ ...c.operations[0], content: "altered" }] } }, { sessionId, base, revision: later, digest: d.digest, accepted: false }, "delivery-art-source-draft"), /retained draft does not bind/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

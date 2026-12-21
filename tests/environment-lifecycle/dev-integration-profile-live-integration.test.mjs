@@ -50,7 +50,7 @@ test("original read rejects changed receipt or intent and preserves exact encode
 test("native request history validates receipts and rejects unexpected owner fields",async()=>{
   const response={schema_version:1,requests:[record()],page:{offset:0,limit:20,total:1,next_offset:null}};
   assert.equal((await listProfileRequests(new URLSearchParams(),{config,fetchImpl:async()=>Response.json(response)})).requests.length,1);
-  await assert.rejects(listProfileRequests(new URLSearchParams(),{config,fetchImpl:async()=>Response.json({...response,private_provider_state:"must-not-project"})}));
+  await assert.rejects(listProfileRequests(new URLSearchParams(),{config,fetchImpl:async()=>Response.json({...response,private_provider_state:"must-not-project"})}), /Invalid request history/);
 });
 
 test("registered lifecycle does not fabricate runtime or missing support evidence",()=>{

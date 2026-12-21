@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import {
-  assertModelRegistry, assertModelConfiguration, assertModelRuntimeRequest, sameModelRuntimeRequest,
+  ModelRuntimeContractError, assertModelRegistry, assertModelConfiguration, assertModelRuntimeRequest, sameModelRuntimeRequest,
 } from "../../src/domain-workspaces/model-operations/work-model/model-runtime-contract.ts";
 import {
   defaultModelScope, effectiveRouteLabel, eligibleModelIds, readRoutingDraft, routingDraftIssue, routingInput,
@@ -62,13 +62,13 @@ test("cold registry works with no prior request, lifecycle receipt or registered
 test("configuration digest agrees with independent canonical JSON including Unicode", () => {
   const value = { model: "模型", effort: false, revision: 1 };
   assert.equal(modelRuntimeDigest(value), hash(value));
-  assert.throws(() => modelRuntimeDigest({ revision: 1.5 }));
-  assert.throws(() => modelRuntimeDigest({ model: "\ud800" }));
+  assert.throws(() => modelRuntimeDigest({ revision: 1.5 }), ModelRuntimeContractError);
+  assert.throws(() => modelRuntimeDigest({ model: "\ud800" }), ModelRuntimeContractError);
 });
 test("discovery distinguishes unknown native effort metadata from verified registration", async () => {
   const catalogue = { backend_id: "local", models: [{ model: "synthetic-local", supported_efforts: null, model_digest: "synthetic-digest", runtime_version: "synthetic-runtime" }] };
   assert.equal((await client(catalogue).catalogue("local")).models[0].supported_efforts, null);
-  await assert.rejects(client({ ...catalogue, token: "not-forwarded" }).catalogue("local"));
+  await assert.rejects(client({ ...catalogue, token: "not-forwarded" }).catalogue("local"), { code: "model_operations_owner_evidence_invalid" });
 });
 test("system default eligibility accounts for explicit source and model overrides", () => {
   const value = registry();
@@ -103,8 +103,8 @@ test("fallback order is explicit and duplicates cannot masquerade as another cho
 });
 test("requests reject browser identity, credentials, endpoints and policy expansion", () => {
   for (const extra of [{ operator_id: "operator:other" }, { token: "synthetic" }, { endpoint: "https://arbitrary.test" }]) {
-    assert.throws(() => assertModelRuntimeRequest({ ...intent(), ...extra }));
-    assert.throws(() => assertModelRuntimeRequest({ ...intent(), input: { ...intent().input, ...extra } }));
+    assert.throws(() => assertModelRuntimeRequest({ ...intent(), ...extra }), ModelRuntimeContractError);
+    assert.throws(() => assertModelRuntimeRequest({ ...intent(), input: { ...intent().input, ...extra } }), ModelRuntimeContractError);
   }
 });
 test("real receipt binding validates original request and its historical accepted revision", async () => {
@@ -144,16 +144,16 @@ test("owner rejection messages and oversized responses cannot expose private pro
 });
 test("no provider or profile source secret can be hidden inside an otherwise valid configuration", () => {
   const value = snapshot(); value.configuration.credential = "synthetic";
-  assert.throws(() => assertModelConfiguration(value));
+  assert.throws(() => assertModelConfiguration(value), ModelRuntimeContractError);
 });
 test("effective choice evidence preserves task outputs and only permits pre-submit fallback before success", () => {
   const evidence = { revision: 2, configuration_digest: "sha256:" + "a".repeat(64), task: "profile/task", selection_ref: "ai-routing-selection:" + "b".repeat(64),
     attempts: [{ backend_id: "cloud", model: "synthetic-cloud", effort: "high", outcome: "provider-unavailable" }, { backend_id: "local", model: "synthetic-local", effort: false, outcome: "suggestion-produced" }] };
   assert.deepEqual(assertEffectiveModelSelection(evidence, "profile/task"), evidence);
-  assert.throws(() => assertEffectiveModelSelection(evidence, "other/task"));
-  assert.throws(() => assertEffectiveModelSelection({ ...evidence, token: "synthetic" }, "profile/task"));
+  assert.throws(() => assertEffectiveModelSelection(evidence, "other/task"), /model-selection evidence does not match/);
+  assert.throws(() => assertEffectiveModelSelection({ ...evidence, token: "synthetic" }, "profile/task"), /model-selection evidence does not match/);
   const unknown = structuredClone(evidence); unknown.attempts[0].outcome = "provider-completion-unknown";
-  assert.throws(() => assertEffectiveModelSelection(unknown, "profile/task"));
+  assert.throws(() => assertEffectiveModelSelection(unknown, "profile/task"), /model-selection evidence does not match/);
 });
 
 test("provider observations expire, bind current configuration, and never remove configuration controls", () => {
@@ -201,7 +201,7 @@ test("effective routing uses the owner's inherited source and filters choices fo
   assert.deepEqual(eligibleModelIds(parsed, defaultModelScope), [cloudId, localId]);
   assert.equal(effectiveRouteLabel(registry(config), child), "Effective route unavailable");
   value.routing.configuration_revision++;
-  assert.throws(() => assertModelRegistry(value));
+  assert.throws(() => assertModelRegistry(value), ModelRuntimeContractError);
 });
 
 test("restoration reads the exact retained revision without issuing a command", async () => {

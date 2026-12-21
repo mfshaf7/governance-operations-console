@@ -304,6 +304,7 @@ test("artifact references require an exact digest and absolute URI", () => {
       { AUTHORITY_DIGEST: "sha256:nope", AUTHORITY_URI: "relative" },
       names,
     ),
+    { code: "console_authority_reference_unavailable" },
   );
 });
 

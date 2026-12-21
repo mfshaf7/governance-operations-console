@@ -92,7 +92,12 @@ test('thousands of terminal projects preserve the global register without expand
  const model=projectCanonicalDeliveryOverview(overview,revision,at);
  assert.equal(model.packages.length,original+2000);assert.equal(model.art_tree.roots.length,3);
  assert.equal(model.board_summary.by_posture.Done,2001);
- for(const mutate of [v=>v.roots.push(v.roots[0]),v=>v.operational_initiatives.pop(),v=>v.deferred_history_refs.push(ref(99999)),v=>v.operational_initiatives[0].epic.status='ready']){
-  const bad=structuredClone(overview);mutate(bad);assert.throws(()=>projectCanonicalDeliveryOverview(bad,revision,at));
+ for(const [mutate, expectedFailure] of [
+   [v=>v.roots.push(v.roots[0]), /Invalid Delivery root/],
+   [v=>v.operational_initiatives.pop(), /Global Delivery scope/],
+   [v=>v.deferred_history_refs.push(ref(99999)), /Foreign or duplicate/],
+   [v=>v.operational_initiatives[0].epic.status='ready', /Active Delivery changed/],
+ ]){
+  const bad=structuredClone(overview);mutate(bad);assert.throws(()=>projectCanonicalDeliveryOverview(bad,revision,at), expectedFailure);
  }
 });

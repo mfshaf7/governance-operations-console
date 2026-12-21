@@ -188,7 +188,13 @@ test('history summaries preserve valid Unicode names without accepting hidden co
 test('history pages reject duplicates, wrong cursors and non-bounded or incomplete summaries',()=>{
  const row=profileRequestSummary(requestProjection({revision:2,reviewState:'submitted'})),page={schema_version:1,requests:[row],next_cursor:row.request_id};
  assert.equal(assertModelProfileRequestPage(page).next_cursor,row.request_id);
- for(const bad of [{...page,requests:[row,row]},{...page,next_cursor:'model-profile-request:another'},{...page,requests:[],next_cursor:row.request_id},{...page,requests:[{...row,revision:0}]},{...page,requests:Array(26).fill(row)}])assert.throws(()=>assertModelProfileRequestPage(bad));
+ for(const [bad, expectedFailure] of [
+   [{...page,requests:[row,row]}, /history summary/],
+   [{...page,next_cursor:'model-profile-request:another'}, /history cursor/],
+   [{...page,requests:[],next_cursor:row.request_id}, /history cursor/],
+   [{...page,requests:[{...row,revision:0}]}, /history summary/],
+   [{...page,requests:Array(26).fill(row)}, /history page/],
+ ])assert.throws(()=>assertModelProfileRequestPage(bad), expectedFailure);
  assert.throws(()=>assertModelProfileRequestPage(page,row.request_id),/out of order/);
 });
 

@@ -41,9 +41,9 @@ test("Prototype source reads negotiate canonical source envelopes and curate own
   assert.doesNotMatch(JSON.stringify(projected), /not-projected|server-only-test-secret/);
 });
 test("configured-live source reads reject legacy JSON, stale envelopes and wrong owner", async () => {
-  await assert.rejects(readPrototypeSource(requestId, { config, fetchImpl: async () => Response.json(raw()) }));
-  await assert.rejects(readPrototypeSource(requestId, { config, fetchImpl: async () => canonicalSourceResponse(raw(), { recordRef: `oos://prototype-source-requests/${requestId}`, sourceOwner: "operator-orchestration-service" }, { freshnessState: "stale" }) }));
-  await assert.rejects(readPrototypeSource(requestId, { config, fetchImpl: async () => canonicalSourceResponse(raw(), { recordRef: `oos://prototype-source-requests/${requestId}`, sourceOwner: "fixture" }) }));
+  await assert.rejects(readPrototypeSource(requestId, { config, fetchImpl: async () => Response.json(raw()) }), { code: "source_authority_invalid" });
+  await assert.rejects(readPrototypeSource(requestId, { config, fetchImpl: async () => canonicalSourceResponse(raw(), { recordRef: `oos://prototype-source-requests/${requestId}`, sourceOwner: "operator-orchestration-service" }, { freshnessState: "stale" }) }), { code: "source_projection_stale" });
+  await assert.rejects(readPrototypeSource(requestId, { config, fetchImpl: async () => canonicalSourceResponse(raw(), { recordRef: `oos://prototype-source-requests/${requestId}`, sourceOwner: "fixture" }) }), { code: "source_authority_conflict" });
 });
 test("create reconciles its exact immutable request rather than trusting a write acknowledgement", async () => {
   const seen = [];
@@ -51,8 +51,8 @@ test("create reconciles its exact immutable request rather than trusting a write
     seen.push(init); return init.method === "POST" ? Response.json({}) : response(raw());
   } });
   assert.deepEqual(JSON.parse(seen[0].body), request()); assert.equal(result.request_id, requestId);
-  assert.throws(() => assertPrototypeSourceRequest({ ...request(), repository: "other/owner" }));
-  assert.throws(() => assertPrototypeSourceRequest({ ...request(), objective: "é".repeat(9000) }));
+  assert.throws(() => assertPrototypeSourceRequest({ ...request(), repository: "other/owner" }), /Prototype source state or intent/);
+  assert.throws(() => assertPrototypeSourceRequest({ ...request(), objective: "é".repeat(9000) }), /Prototype source state or intent/);
 });
 test("native source list is bounded metadata, never draft material", async () => {
   const { source_request, source_delivery, source_intent_ref, realization, ...summary } = raw();
@@ -63,15 +63,15 @@ test("native source list is bounded metadata, never draft material", async () =>
   assert.equal(result.length, 1); assert.equal(Object.hasOwn(result[0], "realization"), false);
 });
 test("source subject and model scope must name the same actual Prototype", () => {
-  const source = raw(); source.subject.prototype_id = "prototype:other"; assert.throws(() => projectPrototypeSourceSummary(source));
-  source.subject.prototype_id = "prototype:example"; source.source_scope.source_root = "prototypes/other"; assert.throws(() => projectPrototypeSourceSummary(source));
+  const source = raw(); source.subject.prototype_id = "prototype:other"; assert.throws(() => projectPrototypeSourceSummary(source), /Prototype source state or intent/);
+  source.subject.prototype_id = "prototype:example"; source.source_scope.source_root = "prototypes/other"; assert.throws(() => projectPrototypeSourceSummary(source), /Prototype source state or intent/);
 });
 test("acceptance binds the operator-inspected revision and exact digest", () => {
   const source = projectPrototypeSource(raw()), accepted = source.realization.attempt.change_set.digest;
   assert.equal(buildPrototypeSourceCommand(source, intent("accept", { acceptedChangeSetDigest: accepted })).command.accepted_change_set_digest, accepted);
-  assert.throws(() => buildPrototypeSourceCommand(source, intent("accept", { acceptedChangeSetDigest: digest("different") })));
-  assert.throws(() => buildPrototypeSourceCommand(source, intent("accept", { acceptedChangeSetDigest: accepted, expectedRevision: time })));
-  assert.throws(() => assertPrototypeSourceIntent({ ...intent("accept"), acceptedChangeSetDigest: accepted, operatorId: "someone-else" }));
+  assert.throws(() => buildPrototypeSourceCommand(source, intent("accept", { acceptedChangeSetDigest: digest("different") })), /inspected exact current source draft digest/);
+  assert.throws(() => buildPrototypeSourceCommand(source, intent("accept", { acceptedChangeSetDigest: accepted, expectedRevision: time })), /Prototype source changed/);
+  assert.throws(() => assertPrototypeSourceIntent({ ...intent("accept"), acceptedChangeSetDigest: accepted, operatorId: "someone-else" }), /Prototype source state or intent/);
 });
 test("cold interrupted generation reuses original time, execution, revision and retry identity", () => {
   const source = projectPrototypeSource(raw("accepted")), successor = "source-intent:explicit-successor";
@@ -124,7 +124,7 @@ test("trusted Preview preparation exposes finite owner intent and evidence witho
   attempt.model = null; delete attempt.owner_preparation;
   await assert.rejects(readPrototypeSource(requestId, options), /lacks its native/);
   for (const value of [null, { ...owner, command: "shell" }, { ...owner, port: 80 }, { ...owner, decision_ref: "" }]) {
-    assert.throws(() => assertPrototypeSourceRequest({ ...request(), owner_preparation: value }));
+    assert.throws(() => assertPrototypeSourceRequest({ ...request(), owner_preparation: value }), /Prototype source state or intent/);
   }
 });
 
@@ -134,7 +134,7 @@ test("Delivery owner preparation accepts only its packet/registry intent and doe
     evidence_refs: ["record://evidence/synthetic"], rationale: "Continue through Delivery", decision_ref: "record://decisions/synthetic-handoff" };
   assert.deepEqual(assertPrototypeSourceRequest({ ...request(), owner_preparation: owner }).owner_preparation, owner);
   for (const value of [{ ...owner, baseline: "caller-approved" }, { ...owner, source_revision: {} }, { ...owner, evidence_refs: [] }, { ...owner, work: { ...owner.work, remaining_work: [] } }]) {
-    assert.throws(() => assertPrototypeSourceRequest({ ...request(), owner_preparation: value }));
+    assert.throws(() => assertPrototypeSourceRequest({ ...request(), owner_preparation: value }), /Delivery preparation must retain/);
   }
   const source = raw(); source.source_request.owner_preparation = owner;
   const attempt = source.realization.attempt; attempt.context = null; attempt.model = null;

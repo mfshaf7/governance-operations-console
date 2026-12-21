@@ -114,7 +114,13 @@ test("custody preparation preserves owner-derived provider binding and submissio
 });
 
 test("custody preparation rejects altered bytes, mismatched target and malformed provider identity", async () => {
-  for (const mode of ["digest", "target", "numeric-id", "extra-binding", "invalid-name"]) {
+  for (const [mode, expectedFailure] of [
+    ["digest", { code: "workspace_intake_projection_invalid", message: /candidate digest/ }],
+    ["target", { code: "workspace_intake_projection_invalid", message: /read-only authority/ }],
+    ["numeric-id", { code: "workspace_intake_projection_invalid", message: /provider binding/ }],
+    ["extra-binding", { code: "workspace_intake_projection_invalid", message: /provider binding/ }],
+    ["invalid-name", { code: "workspace_intake_projection_invalid", message: /provider binding/ }],
+  ]) {
     const reviewed = custodyPreparation();
     const wire = reviewed.source_candidate;
     if (mode === "digest") wire.requested_record.notes = "Substituted owner response";
@@ -124,7 +130,7 @@ test("custody preparation rejects altered bytes, mismatched target and malformed
     if (mode === "invalid-name") wire.requested_record.provider_repository.full_name = "../untrusted";
     await assert.rejects(prepareWorkspaceIntake({ kind: "repo", name: "synthetic-owner" }, {
       config, fetchImpl: async () => json(reviewed),
-    }));
+    }), expectedFailure);
   }
   const wire = custodyPreparation().source_candidate;
   const candidateValue = { ...wire, label: "Synthetic owner" };

@@ -51,9 +51,9 @@ test("missing, expired and preview owner reads never become live facts or requir
 });
 test("owner failure, stale state and unexpected DTO shapes fail closed before projection", () => {
  for (const [key, body] of Object.entries(bodies)) {
-  assert.throws(() => projectAgentOwnerSnapshot(key, { ...body, error: "failure" }, now));
-  assert.throws(() => projectAgentOwnerSnapshot(key, { ...body, status: "stale" }, now));
-  assert.throws(() => projectAgentOwnerSnapshot(key, {}, now));
+  assert.throws(() => projectAgentOwnerSnapshot(key, { ...body, error: "failure" }, now), /Owner not current/);
+  assert.throws(() => projectAgentOwnerSnapshot(key, { ...body, status: "stale" }, now), /Owner not current/);
+  assert.throws(() => projectAgentOwnerSnapshot(key, {}, now), /(?:Repository|Continuity|Registry) not current|Live owner projection required|Missing owner collection/);
  }
 });
 test("maximum summary and reference bounds still fit the unchanged model-context budget", () => {

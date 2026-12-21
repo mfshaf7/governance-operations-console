@@ -70,9 +70,14 @@ test("the fingerprint covers every diagram's description, order and saved canvas
 
 test("missing selections, duplicate identities and recursive documents are rejected without normalization loss", () => {
   const good = captureContextBoardDiagrams(views()[0].snapshot, views(), "overview");
-  for (const change of [s => { s.activeDiagramId = "missing"; }, s => { s.diagrams[1].id = "overview"; },
-    s => { s.diagrams[1].snapshot.diagrams = []; }, s => { s.diagrams = []; }]) {
-    const invalid = structuredClone(good); change(invalid); assert.throws(() => assertContextBoardDiagrams(invalid));
+  for (const [change, reason] of [
+    [s => { s.activeDiagramId = "missing"; }, /selected diagram is missing/],
+    [s => { s.diagrams[1].id = "overview"; }, /diagram document is invalid/],
+    [s => { s.diagrams[1].snapshot.diagrams = []; }, /diagram document is invalid/],
+    [s => { s.diagrams = []; }, /at least one diagram/],
+  ]) {
+    const invalid = structuredClone(good); change(invalid);
+    assert.throws(() => assertContextBoardDiagrams(invalid), reason);
   }
 });
 

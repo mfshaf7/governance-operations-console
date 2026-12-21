@@ -79,11 +79,16 @@ test("shared arrangement and layer controls operate on admitted objects, includi
 
 test("all invalid group, edge and selection transactions fail atomically", () => {
   const before = grouped(), original = structuredClone(before);
-  for (const patch of [{ addTrays: [{ ...tray("new"), itemIds: ["other-view"] }] }, { updateTrays: [{ id: "missing", x: 1 }] },
-    { removeTrayIds: ["group", "group"] }, { updateConnections: [{ id: "edge", to: { itemType: "custom", itemId: "missing", side: "left" } }] },
-    { arrangements: [{ action: "align-top", items: [{ id: "a", itemType: "custom" }] }] },
-    { layers: [{ action: "send-back", items: [{ id: "absent", itemType: "custom" }] }] }, { updateItems: [{ id: "a", autoSize: "yes" }] }]) {
-    assert.throws(() => applyContextBoardAdvisorPatch(before, patch)); assert.deepEqual(before, original);
+  for (const [patch, expectedFailure] of [
+    [{ addTrays: [{ ...tray("new"), itemIds: ["other-view"] }] }, /Tray members/],
+    [{ updateTrays: [{ id: "missing", x: 1 }] }, /Cannot update an absent or duplicate tray/],
+    [{ removeTrayIds: ["group", "group"] }, /Cannot remove an absent or duplicate tray/],
+    [{ updateConnections: [{ id: "edge", to: { itemType: "custom", itemId: "missing", side: "left" } }] }, /Connector points outside/],
+    [{ arrangements: [{ action: "align-top", items: [{ id: "a", itemType: "custom" }] }] }, /Alignment needs two objects/],
+    [{ layers: [{ action: "send-back", items: [{ id: "absent", itemType: "custom" }] }] }, /Diagram selection names/],
+    [{ updateItems: [{ id: "a", autoSize: "yes" }] }, /automatic card sizing/],
+  ]) {
+    assert.throws(() => applyContextBoardAdvisorPatch(before, patch), expectedFailure); assert.deepEqual(before, original);
   }
 });
 

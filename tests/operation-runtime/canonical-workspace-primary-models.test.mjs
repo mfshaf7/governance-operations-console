@@ -36,7 +36,7 @@ test("primary Delivery projection represents real new work without inventing rea
   assert.equal(model.selected_packages[0].next_execution_target_id, null);
   const empty = delivery(); empty.initiatives = [];
   assert.equal(projectCanonicalDeliveryWorkspace(empty, "sha256:empty", at).packages.length, 0);
-  assert.throws(() => projectCanonicalDeliveryWorkspace({ ...empty, workflow_id: "fixture" }, "sha256:wrong", at));
+  assert.throws(() => projectCanonicalDeliveryWorkspace({ ...empty, workflow_id: "fixture" }, "sha256:wrong", at), /Canonical Delivery inventory/);
 });
 
 test("canonical Delivery tree and routing hints preserve exact work IDs and observed backend states, while duplicate or malformed truth fails closed", () => {
@@ -49,8 +49,8 @@ test("canonical Delivery tree and routing hints preserve exact work IDs and obse
   assert.equal(model.packages[0].workflow_phase, "execution");
   assert.equal(model.art_tree.roots[0].children[0].legacy_work_package_id, 72);
   value.initiatives[0].execution_tree.children[0].id = 71;
-  assert.throws(() => projectCanonicalDeliveryWorkspace(value, "source", at));
-  assert.throws(() => projectCanonicalDeliveryWorkspace({ ...delivery(), project: { identifier: "other" } }, "source", at));
+  assert.throws(() => projectCanonicalDeliveryWorkspace(value, "source", at), /Canonical Delivery inventory/);
+  assert.throws(() => projectCanonicalDeliveryWorkspace({ ...delivery(), project: { identifier: "other" } }, "source", at), /Canonical Delivery inventory/);
 });
 
 test("primary Prototype cold reconstruction includes canonical Proposal captures and no invented landed state, receipt or preview proof", () => {
@@ -69,7 +69,7 @@ test("primary Prototype cold reconstruction includes canonical Proposal captures
   const empty = prototype(); empty.captures = [];
   assert.equal(projectCanonicalPrototypeWorkspace(empty, at).readModel.records.length, 0);
   const duplicate = prototype(); duplicate.captures.push(duplicate.captures[0]);
-  assert.throws(() => projectCanonicalPrototypeWorkspace(duplicate, at));
+  assert.throws(() => projectCanonicalPrototypeWorkspace(duplicate, at), /Canonical Prototype records/);
 });
 
 test("registered terminal lifecycle survives a cold read without fake historical landing or local reapproval", () => {
@@ -150,10 +150,10 @@ test("cold canonical landed setup routes to Candidate without replaying Landing 
   assert.deepEqual(projectCanonicalPrototypeWorkspace(value, at), projected);
   const wrongIdentity = structuredClone(value);
   wrongIdentity.documents["records/prototype-landings/proposal-71/record.json"].id = "prototype:other";
-  assert.throws(() => projectCanonicalPrototypeWorkspace(wrongIdentity, at));
+  assert.throws(() => projectCanonicalPrototypeWorkspace(wrongIdentity, at), /Canonical Prototype records/);
   const unknownNextAction = structuredClone(value);
   unknownNextAction.documents["records/prototype-landings/proposal-71/record.json"].next_action = "invented-action";
-  assert.throws(() => projectCanonicalPrototypeWorkspace(unknownNextAction, at));
+  assert.throws(() => projectCanonicalPrototypeWorkspace(unknownNextAction, at), /Canonical Prototype records/);
 });
 
 test("later canonical lifecycle does not reopen Landing or Candidate when owner workflow history is absent", () => {
@@ -182,11 +182,11 @@ test("canonical design profile is retained as an unverified source reference, ne
   assert.ok(reopened.baseline.evidenceRefs.includes(value.registry.prototypes[0].candidate_record_ref));
   assert.equal(reopened.preview.proofState, "not-started");
   value.registry.prototypes[0].candidate_record_ref = "record://prototype-maturity/another-prototype/candidate";
-  assert.throws(() => projectCanonicalPrototypeWorkspace(value, at));
+  assert.throws(() => projectCanonicalPrototypeWorkspace(value, at), /Canonical Prototype records/);
   delete value.registry.prototypes[0].candidate_record_ref;
   for (const path of ["/tmp/design.md", "docs/../private.md", "docs//design.md", "https://example.test/design.md", "docs\\design.md"]) {
     value.registry.prototypes[0].paths.design_profile = path;
-    assert.throws(() => projectCanonicalPrototypeWorkspace(value, at));
+    assert.throws(() => projectCanonicalPrototypeWorkspace(value, at), /Canonical Prototype records/);
   }
 });
 
@@ -203,8 +203,8 @@ test("primary server adapters negotiate existing canonical envelopes and fail cl
     return canonicalSourceResponse(prototype(), { recordRef: "repo://workspace-prototype-studio/prototypes", sourceRef: "repo://workspace-prototype-studio@main", sourceOwner: "workspace-prototype-studio" });
   } });
   assert.equal(currentPrototype.readModel.records[0].id, "prototype-proposal-71");
-  await assert.rejects(readCanonicalDeliveryWorkspace({ env, fetchImpl: async () => Response.json(delivery()) }));
-  await assert.rejects(readCanonicalPrototypeWorkspace({ config, fetchImpl: async () => Response.json(prototype()) }));
+  await assert.rejects(readCanonicalDeliveryWorkspace({ env, fetchImpl: async () => Response.json(delivery()) }), { code: "source_authority_invalid" });
+  await assert.rejects(readCanonicalPrototypeWorkspace({ config, fetchImpl: async () => Response.json(prototype()) }), { code: "source_authority_invalid" });
 });
 
 test("cold owner progress selection never overwrites a newer request with a stale browser pointer", () => {

@@ -39,8 +39,8 @@ for (const family of ["promotion", "lifecycle"]) {
       { ...valid, revision: 0 }, { ...valid, pending_request_count: 0 },
       { ...valid, pending_request_count: 10 }, { ...valid, records: [], next_cursor: "a".repeat(64) },
       { ...valid, next_cursor: "forged" },
-    ]) assert.throws(() => assertInventoryRequestJournal(invalid, family, target));
-    assert.throws(() => inventoryJournalEndpoint(family, target, "bad cursor"));
+    ]) assert.throws(() => assertInventoryRequestJournal(invalid, family, target), { code: "workspace_registry_contract_invalid" });
+    assert.throws(() => inventoryJournalEndpoint(family, target, "bad cursor"), { code: "workspace_registry_contract_invalid" });
   });
   test(`${family} GET requires the exact fresh OOS journal authority envelope and performs no writes`, async () => {
     const suffix = inventoryJournalEndpoint(family, target), recordRef = `oos://workspace-inventory/${suffix}`;
@@ -52,21 +52,21 @@ for (const family of ["promotion", "lifecycle"]) {
     };
     assert.deepEqual(await readWorkspaceInventoryRequestJournal(family, target, undefined, { config, fetchImpl }), page(family));
     assert.deepEqual(calls, [`${config.baseUrl}/v1/workspace-inventory/${suffix}`]);
-    for (const response of [
-      () => Response.json(page(family)),
-      () => canonicalSourceResponse(page(family), { recordRef, sourceOwner: "workspace-governance" }),
-      () => canonicalSourceResponse(page(family), { recordRef: `${recordRef}&cursor=${"b".repeat(64)}`, sourceOwner: "operator-orchestration-service" }),
-      () => canonicalSourceResponse(page(family), { recordRef, sourceOwner: "operator-orchestration-service" }, { freshnessState: "stale" }),
-      () => new Response("unavailable", { status: 503 }),
-    ]) await assert.rejects(readWorkspaceInventoryRequestJournal(family, target, undefined, { config, fetchImpl: async () => response() }));
+    for (const [response, code] of [
+      [() => Response.json(page(family)), "source_authority_invalid"],
+      [() => canonicalSourceResponse(page(family), { recordRef, sourceOwner: "workspace-governance" }), "source_authority_conflict"],
+      [() => canonicalSourceResponse(page(family), { recordRef: `${recordRef}&cursor=${"b".repeat(64)}`, sourceOwner: "operator-orchestration-service" }), "source_authority_conflict"],
+      [() => canonicalSourceResponse(page(family), { recordRef, sourceOwner: "operator-orchestration-service" }, { freshnessState: "stale" }), "source_projection_stale"],
+      [() => new Response("unavailable", { status: 503 }), "workspace_registry_response_invalid"],
+    ]) await assert.rejects(readWorkspaceInventoryRequestJournal(family, target, undefined, { config, fetchImpl: async () => response() }), { code });
   });
 }
 
 test("Journal rejects count and UTF8 projection oversize without accepting a truncated success", () => {
   const value = page();
-  assert.throws(() => assertInventoryRequestJournal({ ...value, records: Array.from({ length: 26 }, (_, index) => ({ ...value.records[0], request_id: `original:${index}` })) }, "promotion", target));
+  assert.throws(() => assertInventoryRequestJournal({ ...value, records: Array.from({ length: 26 }, (_, index) => ({ ...value.records[0], request_id: `original:${index}` })) }, "promotion", target), { code: "workspace_registry_contract_invalid" });
   const rows = Array.from({ length: 10 }, (_, index) => ({ ...value.records[0], request_id: `${index}:${"界".repeat(2000)}` }));
-  assert.throws(() => assertInventoryRequestJournal({ ...value, revision: 90, pending_request_count: 10, records: rows }, "promotion", target));
+  assert.throws(() => assertInventoryRequestJournal({ ...value, revision: 90, pending_request_count: 10, records: rows }, "promotion", target), { code: "workspace_registry_contract_invalid" });
 });
 
 test("Opaque IDs preserve native text semantics without inventing a Console namespace/length rule", () => {

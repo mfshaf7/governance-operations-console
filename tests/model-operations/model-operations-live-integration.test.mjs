@@ -490,7 +490,7 @@ test("Purpose profile samples require a wholly disconnected Console, never missi
   }
   const partial = { GOVERNANCE_CONSOLE_MODEL_PROFILE_SOURCE_PROJECTION_PATH: "/test-only/projection.json" };
   assert.equal(consoleModelOperationsReadMode(partial), "live");
-  assert.throws(() => resolveConsoleModelOperationsConfiguration(partial));
+  assert.throws(() => resolveConsoleModelOperationsConfiguration(partial), { code: "console_oos_configuration_incomplete" });
   const configured = {
     ...baseConfigEnv(),
     ...partial,

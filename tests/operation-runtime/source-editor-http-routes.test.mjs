@@ -58,8 +58,8 @@ test("assistant and draft HTTP readers preserve separate closed contracts", asyn
   const owner = { revision: "2026-11-10T00:00:00Z", sessionId: "session:http", objective: "Update selected source through the Console.", filePath: "src/app.ts", original: "export const value = 1;\n" };
   assert.deepEqual(await readSourceAssistantBody(post(assistant(owner))), assistant(owner));
   assert.deepEqual(await readSourceSaveBody(post(save(owner))), save(owner));
-  await assert.rejects(readSourceAssistantBody(post(save(owner))));
-  await assert.rejects(readSourceSaveBody(post(assistant(owner))));
-  await assert.rejects(readSourceAssistantBody(post({ ...assistant(owner), operator_id: "forged" })));
-  await assert.rejects(readSourceAssistantBody(post({ ...assistant(owner), prompt: "x".repeat(8001) })));
+  await assert.rejects(readSourceAssistantBody(post(save(owner))), /Source editor input or owner response/);
+  await assert.rejects(readSourceSaveBody(post(assistant(owner))), /Source editor input or owner response/);
+  await assert.rejects(readSourceAssistantBody(post({ ...assistant(owner), operator_id: "forged" })), /Source editor input or owner response/);
+  await assert.rejects(readSourceAssistantBody(post({ ...assistant(owner), prompt: "x".repeat(8001) })), /Source editor input or owner response/);
 });

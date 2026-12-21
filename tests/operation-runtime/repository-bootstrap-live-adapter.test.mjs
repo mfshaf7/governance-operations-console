@@ -29,9 +29,9 @@ test("repository bootstrap GET requires negotiated current authority and curates
   } });
   assert.equal(result.sourceRevision, time); assert.equal(result.revision, later);
   assert.doesNotMatch(JSON.stringify(result), /not-projected|test-server-only-secret/);
-  await assert.rejects(readRepositoryBootstrap(id, { config, fetchImpl: async () => Response.json(raw()) }));
-  await assert.rejects(readRepositoryBootstrap(id, { config, fetchImpl: async () => response({ ...raw(), app_acceptance: true }) }));
-  await assert.rejects(readRepositoryBootstrap(id, { config, fetchImpl: async () => canonicalSourceResponse(raw(), { recordRef, sourceOwner: "fixture" }) }));
+  await assert.rejects(readRepositoryBootstrap(id, { config, fetchImpl: async () => Response.json(raw()) }), { code: "source_authority_invalid" });
+  await assert.rejects(readRepositoryBootstrap(id, { config, fetchImpl: async () => response({ ...raw(), app_acceptance: true }) }), /Owner controls are not/);
+  await assert.rejects(readRepositoryBootstrap(id, { config, fetchImpl: async () => canonicalSourceResponse(raw(), { recordRef, sourceOwner: "fixture" }) }), { code: "source_authority_conflict" });
 });
 test("cold list keeps the actual off-page pending request without source bodies", async () => {
   const body = { schema_version: 1, workflow_id: "repository-owner-bootstrap-list", owner_repo: owner, pending_request: raw(), records: [] };
@@ -128,9 +128,9 @@ test("trusted draft is bound to exact source and permits only finite creates or 
   body.digest = digest(body.change_set);
   assert.equal((await readRepositoryBootstrapDraft(id, options)).digest, body.digest);
   body.change_set.operations[0].path = "app/main.mjs"; body.digest = digest(body.change_set);
-  await assert.rejects(readRepositoryBootstrapDraft(id, options));
+  await assert.rejects(readRepositoryBootstrapDraft(id, options), /Owner draft escapes/);
   body.change_set.operations[0].path = "Makefile"; body.digest = digest(body.change_set);
-  await assert.rejects(readRepositoryBootstrapDraft(id, options));
+  await assert.rejects(readRepositoryBootstrapDraft(id, options), /Owner draft escapes/);
 });
 test("uncertain publication reuses the original retained command across a newer request revision", async () => {
   const value = raw(), original = { schema_version: 1, command_id: "command:original", expected_revision: time, requested_at: time, expected_pull_request: null };
@@ -184,7 +184,7 @@ test("preparation derives operator decision server-side and verifies raw-byte te
     return Response.json({ ...body, preparation_digest: digest(body) });
   };
   assert.equal((await prepareRepositoryBootstrap(selected, { config, fetchImpl: withAuthority("admitted") })).owner_authority.classification, "admitted");
-  await assert.rejects(prepareRepositoryBootstrap(selected, { config, fetchImpl: withAuthority("active") }));
+  await assert.rejects(prepareRepositoryBootstrap(selected, { config, fetchImpl: withAuthority("active") }), /pre-Inventory/);
   await assert.rejects(prepareRepositoryBootstrap({ ...selected, operatorId: "attacker" }, { config, fetchImpl: prepare }), /unauthorized fields/);
 });
 test("provider failures and oversized responses never expose private diagnostics", async () => {
@@ -212,10 +212,15 @@ test("native owner inspection accepts only its exact internal reference and a re
   assert.equal(current.existing_owner_controls.evidence_profile.commands.length,33);
   assert.equal(current.credential_issued, true); assert.equal(current.read_authorization.credential_revoked, true);
   assert.equal(current.checkout_created, false); assert.equal(current.canonical_mutation, false);
-  for (const mutate of [v => { v.read_authorization.credential_revoked = false; }, v => { delete v.read_authorization; },
-    v => { v.credential_issued = false; }, v => { v.owner_authority.record_ref.version++; },
-    v => { v.owner_authority.canonical_authority.record_id = "repo:another-owner"; }, v => { v.token = "must-not-return"; }]) {
-    await assert.rejects(prepareRepositoryBootstrap(selected, { config, fetchImpl: fetchFor(mutate) }));
+  for (const [mutate, expectedFailure] of [
+    [v => { v.read_authorization.credential_revoked = false; }, /requires a revoked read/],
+    [v => { delete v.read_authorization; }, /malformed evidence/],
+    [v => { v.credential_issued = false; }, /inconsistent read-credential/],
+    [v => { v.owner_authority.record_ref.version++; }, /Private inspection must bind/],
+    [v => { v.owner_authority.canonical_authority.record_id = "repo:another-owner"; }, /Private inspection must bind/],
+    [v => { v.token = "must-not-return"; }, /unauthorized fields/],
+  ]) {
+    await assert.rejects(prepareRepositoryBootstrap(selected, { config, fetchImpl: fetchFor(mutate) }), expectedFailure);
   }
 });
 
@@ -278,9 +283,9 @@ test("an active owner reads its current unconfigured plan using Inventory author
   for (const invalid of [{ ...readAuthorization, credential_revoked: false },
     { ...readAuthorization, scope: "repository-checkout" }]) {
     readAuthorization = invalid;
-    await assert.rejects(prepareRepositoryBootstrap(selected, { config, fetchImpl }));
+    await assert.rejects(prepareRepositoryBootstrap(selected, { config, fetchImpl }), /requires a revoked read/);
   }
-  await assert.rejects(prepareRepositoryBootstrap({ ...selected, operation: "other" }, { config, fetchImpl }));
+  await assert.rejects(prepareRepositoryBootstrap({ ...selected, operation: "other" }, { config, fetchImpl }), /Unknown owner setup/);
 });
 
 test("setup register view exposes source continuation and only the exact old-owner rejection permits a first-page compatibility read",async()=>{
@@ -291,8 +296,8 @@ test("setup register view exposes source continuation and only the exact old-own
  const {next_cursor,...legacy}=body;let calls=0;
  const old=await listRepositoryBootstraps(owner,{config,fetchImpl:async url=>{calls++;return new URL(url).searchParams.has("view")?Response.json({error:"repository_owner_bootstrap_query_invalid"},{status:400}):canonicalSourceResponse(legacy,{recordRef:`oos://repository-owner-bootstrap/${owner}`,sourceOwner:"operator-orchestration-service"});}});
  assert.equal(old.historyPagingAvailable,false);assert.equal(calls,2);
- for(const status of [401,403]){let denied=0;await assert.rejects(listRepositoryBootstraps(owner,{config,fetchImpl:async()=>{denied++;return Response.json({error:"denied"},{status});}}));assert.equal(denied,1);}
- let cursorReads=0;await assert.rejects(listRepositoryBootstraps(owner,{config,cursor:"retained-cursor",fetchImpl:async()=>{cursorReads++;return Response.json({error:"repository_owner_bootstrap_query_invalid"},{status:400});}}));assert.equal(cursorReads,1);
+ for(const status of [401,403]){let denied=0;await assert.rejects(listRepositoryBootstraps(owner,{config,fetchImpl:async()=>{denied++;return Response.json({error:"denied"},{status});}}), { code: "repository_bootstrap_owner_rejected", status });assert.equal(denied,1);}
+ let cursorReads=0;await assert.rejects(listRepositoryBootstraps(owner,{config,cursor:"retained-cursor",fetchImpl:async()=>{cursorReads++;return Response.json({error:"repository_owner_bootstrap_query_invalid"},{status:400});}}), { code: "repository_owner_bootstrap_query_invalid" });assert.equal(cursorReads,1);
 });
 
 test("a verification edit keeps independent controls and reports only the actual changes", async () => {

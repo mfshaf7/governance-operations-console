@@ -28,12 +28,12 @@ test("native release fields and evidence remain closed, source-bound and nonterm
   const source=`products:${"a".repeat(40)}:${"b".repeat(40)}`;
   const native={schema_version:1,workflow_id:"runtime",capability_id:"release.openclaw.runtime",action:"governed-release.change-runtime-lifecycle",available:false,unavailable_reason:"Not commissioned",source_version:source,fields:[]};
   assertNativeReleaseWorkflow(native,"runtime",source);
-  assert.throws(()=>assertNativeReleaseWorkflow({...native,available:true},"runtime",source));
-  assert.throws(()=>assertNativeReleaseWorkflow({...native,token:"private"},"runtime",source));
-  assert.throws(()=>assertNativeReleaseWorkflow(native,"runtime","stale"));
+  assert.throws(()=>assertNativeReleaseWorkflow({...native,available:true},"runtime",source), /owner release workflow data is invalid/);
+  assert.throws(()=>assertNativeReleaseWorkflow({...native,token:"private"},"runtime",source), /owner release workflow data is invalid/);
+  assert.throws(()=>assertNativeReleaseWorkflow(native,"runtime","stale"), /owner release workflow data is invalid/);
   const evidence={schema_version:1,workflow_id:"runtime",phase:"awaiting-approval",run_id:42,run_url:"https://github.com/mfshaf7/platform-engineering/actions/runs/42",pull_request_url:null,branch:null,merge_commit:null,desired_state_verified:false};
   assertReleaseWorkflowEvidence(evidence,native.action);
-  for(const change of [value=>value.desired_state_verified=true,value=>value.run_url="https://attacker.example/",value=>value.workflow_id="promotion",value=>value.token="private"]){const altered=structuredClone(evidence);change(altered);assert.throws(()=>assertReleaseWorkflowEvidence(altered,native.action));}
+  for(const change of [value=>value.desired_state_verified=true,value=>value.run_url="https://attacker.example/",value=>value.workflow_id="promotion",value=>value.token="private"]){const altered=structuredClone(evidence);change(altered);assert.throws(()=>assertReleaseWorkflowEvidence(altered,native.action), /owner release workflow data is invalid/);}
 });
 
 test("native runtime selects its exact capability when release and runtime share a product reference",async()=>{
@@ -230,7 +230,7 @@ test("source access retains the exact recorded Technical Plan binding", () => {
   preparation.start_decision.architecture = { required: true, artifact_location: location };
   assert.deepEqual(assertSourceAuthorizationPreparation(preparation).start_decision.architecture.artifact_location, location);
   location.recorded_artifact_digest = "unverified";
-  assert.throws(() => assertSourceAuthorizationPreparation(preparation));
+  assert.throws(() => assertSourceAuthorizationPreparation(preparation), /Source authorization contains malformed/);
 });
 
 function sourceCatalog() {

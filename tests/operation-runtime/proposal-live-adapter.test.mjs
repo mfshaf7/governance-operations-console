@@ -119,7 +119,7 @@ test("register sends the exact scoped selection/cursor and rejects malformed or 
    if(kind==="version")body.records[0].history.record_version="version-999";
    if(kind==="oversize")body.records=Array.from({length:26},()=>body.records[0]);
    return jsonResponse(value);
-  }}));
+  }}), { code: "proposal_register_invalid" });
  }
 });
 
@@ -133,7 +133,10 @@ test("selected source and history use exact identities and reject mismatched ver
    assert.equal(parsed.searchParams.get("include_history"),"true");
    return canonicalSourceResponse({schema_version:1,workflow_id:"proposal-read-snapshot",created_at:"2026-06-20T08:00:00Z",projection:record.projection,history:record.history},{recordRef:record.projection.record_ref,sourceOwner:"workspace-proposals"});
   };
-  if(corrupt){await assert.rejects(readProposalLiveRecord("idea-851",{env,fetchImpl}));await assert.rejects(readProposalHistoryPage("idea-851","activity-page:2",{env,fetchImpl}));}
+  if (corrupt) {
+    await assert.rejects(readProposalLiveRecord("idea-851", { env, fetchImpl }), { code: "proposal_snapshot_invalid" });
+    await assert.rejects(readProposalHistoryPage("idea-851", "activity-page:2", { env, fetchImpl }), { code: "proposal_history_invalid" });
+  }
   else{const value=await readProposalLiveRecord("idea-851",{env,fetchImpl});assert.equal(value.summaryOnly,false);assert.equal(value.creationKnown,true);assert.equal(value.createdAt,"2026-06-20T08:00:00Z");assert.equal((await readProposalHistoryPage("idea-851","activity-page:2",{env,fetchImpl})).next_cursor,"activity-page:2");}
  }
 });
@@ -206,18 +209,19 @@ test("Repository gate adapter binds successful owner receipt, preserves source a
   assert.equal(proposalStatusPillLabel(confirmed), "Review");
   assert.equal(confirmed.status, "ready-to-route");
   assert.equal(projectProposalCanonicalDrafts([{ projection: pending, history: result.history, createdAt: pending.updated_at }]).repositoryGateResolutions["idea-851"], undefined);
-  for (const corrupt of [
-    (value) => { value.projection.repository_resolution.custody_receipt_ref.digest = `sha256:${"b".repeat(64)}`; },
-    (value) => { value.event.command_id = "wrong-resolution"; },
-    (value) => { value.projection.repository_resolution_history_pending = true; },
-    (value) => { delete value.projection.repository_resolution; },
-    (value) => { value.receipt.owner = "wrong-owner"; },
-    (value) => { value.receipt.record_ref = "openproject://work_packages/852"; },
-    (value) => { value.receipt.record_version = "version-19"; },
+  const invalidResolution = { code: "proposal_repository_resolution_invalid" };
+  for (const [corrupt, reason] of [
+    [(value) => { value.projection.repository_resolution.custody_receipt_ref.digest = `sha256:${"b".repeat(64)}`; }, invalidResolution],
+    [(value) => { value.event.command_id = "wrong-resolution"; }, /event binding is invalid/],
+    [(value) => { value.projection.repository_resolution_history_pending = true; }, invalidResolution],
+    [(value) => { delete value.projection.repository_resolution; }, invalidResolution],
+    [(value) => { value.receipt.owner = "wrong-owner"; }, invalidResolution],
+    [(value) => { value.receipt.record_ref = "openproject://work_packages/852"; }, invalidResolution],
+    [(value) => { value.receipt.record_version = "version-19"; }, invalidResolution],
   ]) {
     await assert.rejects(resolveProposalRepositoryGate(intent, { env, fetchImpl: async (_url, init) => {
       const value = resultFor(JSON.parse(init.body)); corrupt(value); return jsonResponse(value);
-    } }));
+    } }), reason);
   }
 });
 
@@ -295,11 +299,11 @@ test("case:console-proposal-adapter-positive projects OOS truth and submits a ve
 });
 
 test("case:console-proposal-adapter-negative fails closed without fixture or direct OpenProject fallback", async () => {
-  const fetchImpl = async () =>
-    jsonResponse(
-      { code: "proposal_record_version_stale", error: "Refresh required." },
-      409,
-    );
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push([init.method, String(url)]);
+    return jsonResponse({ code: "proposal_version_stale", error: "Refresh required." }, 409);
+  };
 
   await assert.rejects(
     applyProposalCommand(
@@ -324,9 +328,12 @@ test("case:console-proposal-adapter-negative fails closed without fixture or dir
     (error) =>
       error instanceof ProposalOosError &&
       error.status === 409 &&
-      error.code === "proposal_record_version_stale",
+      error.code === "proposal_version_stale",
   );
 
+  assert.deepEqual(calls, [["POST", env.OOS_BASE_URL + "/v1/proposals/idea-851/commands"]]);
+
+  // The browser's recovery action is exercised in proposal-usability.spec.mjs.
   const clientSource = readFileSync(
     new URL(
       "../../src/domain-workspaces/proposal/live-runtime/use-proposal-live-runtime.ts",
@@ -336,7 +343,6 @@ test("case:console-proposal-adapter-negative fails closed without fixture or dir
   );
   assert.doesNotMatch(clientSource, /proposalWorkspace(ReadModel|Scenarios)/);
   assert.doesNotMatch(clientSource, /openproject/i);
-  assert.match(clientSource, /response\.status === 409|await refresh\((?:true)?\)/);
 });
 
 test("case:console-proposal-delivery-application submits a stable version-bound application", async () => {
@@ -1036,7 +1042,18 @@ test("original event decisions accept the owner Unicode character limit and reje
  const record=proposalCompletionRecord(),route=prototypeRoute();
  const event={schema_version:1,event_id:"event:original-decision",proposal_id:record.projection.proposal_id,record_version:record.projection.record_version,event_type:"disposition-recorded",status_before:"triaged",status_after:"accepted",actor:{kind:"operator",id:"original-reviewer"},receipt_refs:[],command_id:"command:original",summary:"Original summary",occurred_at:"2026-06-21T08:00:00Z",decision:{type:"disposition",outcome:"accepted",notes:"😀".repeat(2000),route}};
  const history={...record.history,events:[event]};assert.equal(assertProposalOosHistory(history),history);
- for(const corrupt of [value=>{value.events[0].decision.notes+="x";},value=>{value.events[0].actor=null;},value=>{value.events[0].proposal_id="idea-852";},value=>{value.events.push(value.events[0]);},value=>{value.next_cursor="not-history";},value=>{value.events[0].decision.route.target="unknown";}]){const value=structuredClone(history);corrupt(value);assert.throws(()=>assertProposalOosHistory(value));}
+ for (const [corrupt, reason] of [
+  [value => { value.events[0].decision.notes += "x"; }, /Original decision evidence is invalid/],
+  [value => { value.events[0].actor = null; }, /event does not satisfy the live contract/],
+  [value => { value.events[0].proposal_id = "idea-852"; }, /conflicting event identities/],
+  [value => { value.events.push(value.events[0]); }, /conflicting event identities/],
+  [value => { value.next_cursor = "not-history"; }, /history does not satisfy the live contract/],
+  [value => { value.events[0].decision.route.target = "unknown"; }, /Original decision evidence is invalid/],
+ ]) {
+  const value = structuredClone(history);
+  corrupt(value);
+  assert.throws(() => assertProposalOosHistory(value), reason);
+ }
 });
 
 test("only verified caller-bound Proposal responses distinguish a new handoff from a retained review", async () => {

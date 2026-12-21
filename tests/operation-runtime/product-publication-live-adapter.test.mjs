@@ -774,7 +774,7 @@ test("owner locator review builds native initial intent and consumes only an app
   const update = ownerPublicationIntent({ ...draft, action: "update" }, requestId, now, prior);
   assert.equal(update.previous_receipt.receipt_digest, prior.receipt_digest);
   assert.equal(update.expected_publication_version, prior.receipt.publication_version);
-  assert.throws(() => ownerPublicationIntent({ ...emptyOwnerPublicationDraft, action: "update", reason: "Fresh source required." }, requestId, now, prior));
+  assert.throws(() => ownerPublicationIntent({ ...emptyOwnerPublicationDraft, action: "update", reason: "Fresh source required." }, requestId, now, prior), { code: "product_publication_projection_invalid" });
 });
 
 test("new Publication observes current Registry authority while historical GET preserves the original receipt", async () => {

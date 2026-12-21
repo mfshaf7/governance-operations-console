@@ -10,21 +10,28 @@ for(const kind of ["prototype","delivery"]){
    const input={schema_version:1,request_id:"assistant:sample",snapshot_id:"snapshot:sample",expected_revision:owner.revision,expected_change_set_digest:null,mode:"edit",prompt:"Explain this source and propose a small comment",conversation:[],files:[{path:owner.filePath,content:"// my unsaved source\n",expected_digest:"sha256:"+"a".repeat(64)}]};
    const call=()=>kind==="prototype"?assistPrototypeEditor(owner.requestId,input,{config:owner.config}):assistDeliveryEditor(71,input,{env:owner.env});
    const reply=await call();assert.equal(reply.session_id,owner.sessionId);assert.equal(reply.edits[0].content,"// my unsaved source\n// suggested\n");assert.equal(owner.writes.length,0);assert.equal(owner.assistantRequests.length,1);assert.deepEqual(owner.assistantRequests[0],input);assert.equal(owner.draft,null);
-   for(const mutate of [value=>value.request_id="assistant:foreign",value=>value.session_id="session:foreign",value=>value.edits[0].path="other/project.ts"]){owner.setTamper((value,suffix)=>{if(suffix==="assist")mutate(value);return value;});await assert.rejects(call());}
+   for (const [mutate, reason] of [
+     [value => value.request_id = "assistant:foreign", /reply does not match/],
+     [value => value.session_id = "session:foreign", /different session/],
+     [value => value.edits[0].path = "other/project.ts", /read-only or unselected file/],
+   ]) {
+     owner.setTamper((value, suffix) => { if (suffix === "assist") mutate(value); return value; });
+     await assert.rejects(call(), reason);
+   }
   }finally{await owner.close();}
  });
 }
 test("assistant input and output stay bounded and answer-only mode cannot change text",()=>{
  const request={schema_version:1,request_id:"assistant:one",snapshot_id:"snapshot:one",expected_revision:"2026-11-09T00:00:00Z",expected_change_set_digest:null,mode:"ask",prompt:"Explain source",conversation:[],files:[{path:"src/a.ts",content:"unchanged",expected_digest:null}]};assertAssistantRequest(request);
  const reply={schema_version:1,request_id:request.request_id,snapshot_id:request.snapshot_id,session_id:"session:one",revision:request.expected_revision,message:"Answer",created_paths:[],edits:[],evidence:{profile_id:"source-realization-v1",audit_ref:"audit:one",context_ref:"context:one"},replayed:false};assertAssistantReply(reply,request);
- assert.throws(()=>assertAssistantReply({...reply,edits:[{path:"src/a.ts",content:"changed"}]},request));
- assert.throws(()=>assertAssistantRequest({...request,files:[{path:"../a.ts",content:"bad",expected_digest:null}]}));
- assert.throws(()=>assertAssistantRequest({...request,operator_id:"forged"}));
+ assert.throws(()=>assertAssistantReply({...reply,edits:[{path:"src/a.ts",content:"changed"}]},request), /reply does not match/);
+ assert.throws(()=>assertAssistantRequest({...request,files:[{path:"../a.ts",content:"bad",expected_digest:null}]}), /Source editor input or owner response/);
+ assert.throws(()=>assertAssistantRequest({...request,operator_id:"forged"}), /Source editor input or owner response/);
  const readOnly=assertAssistantRequest({...request,mode:"edit",read_only_paths:["src/a.ts"]});
- for(const content of ["changed",null])assert.throws(()=>assertAssistantReply({...reply,edits:[{path:"src/a.ts",content}]},readOnly));
- assert.throws(()=>assertAssistantReply({...reply,created_paths:["src/a.ts"],edits:[{path:"src/a.ts",content:"fake new file"}]},readOnly));
- assert.throws(()=>assertAssistantRequest({...request,read_only_paths:["src/missing.ts"]}));
- assert.throws(()=>assertAssistantRequest({...request,read_only_paths:["src/a.ts","src/a.ts"]}));
+ for(const content of ["changed",null])assert.throws(()=>assertAssistantReply({...reply,edits:[{path:"src/a.ts",content}]},readOnly), /read-only or unselected file/);
+ assert.throws(()=>assertAssistantReply({...reply,created_paths:["src/a.ts"],edits:[{path:"src/a.ts",content:"fake new file"}]},readOnly), /read-only or unselected file/);
+ assert.throws(()=>assertAssistantRequest({...request,read_only_paths:["src/missing.ts"]}), /Read-only context must name selected files/);
+ assert.throws(()=>assertAssistantRequest({...request,read_only_paths:["src/a.ts","src/a.ts"]}), /Read-only context must name selected files/);
  assertAssistantReply(reply,readOnly);
 });
 

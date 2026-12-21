@@ -38,8 +38,13 @@ test("advisor edits are transactional local section drafts and cannot author sou
   const before=editor(),section="architecture:landing_units",rows=[{id:"web",owner_repo:"sample-source",source_backed:true,covered_work_item_ids:["work-item-3"]}];
   const next=technicalPlanAdvisorEdit(before,section,[{field:"sectionJson",value:JSON.stringify(rows)}]);
   assert.deepEqual(technicalPlanSectionValue(next,section),rows);assert.equal(next.rationale,"");assert.equal(next.repoRevisionsJson,"[]");assert.equal(before.architectureJson,"{}");
-  for(const edits of [[{field:"approve",value:true}],[{field:"sectionJson",value:"{}"}],[{field:"sectionJson",value:JSON.stringify(rows)},{field:"scope",value:[]}],[{field:"sectionJson",value:'[{"__proto__":{"polluted":true}}]'}]])
-    assert.throws(()=>technicalPlanAdvisorEdit(before,section,edits));
+  for(const [edits, expectedFailure] of [
+    [[{field:"approve",value:true}], /only the selected local plan/],
+    [[{field:"sectionJson",value:"{}"}], /wrong data shape/],
+    [[{field:"sectionJson",value:JSON.stringify(rows)},{field:"scope",value:[]}], /only the selected local plan/],
+    [[{field:"sectionJson",value:'[{"__proto__":{"polluted":true}}]'}], /Unsafe draft data/],
+  ])
+    assert.throws(()=>technicalPlanAdvisorEdit(before,section,edits), expectedFailure);
   assert.throws(()=>technicalPlanAdvisorEdit(before,"repo_revisions",[{field:"sectionJson",value:'[{"commit":"invented"}]'}]),/cannot author source revision/);
   assert.throws(()=>technicalPlanAdvisorEdit(before,"architecture:descendant_owner_map",[{field:"sectionJson",value:"[]"}]),/Delivery record/);
   const contract=technicalPlanSectionContract(section);assert.equal(contract.version,6);assert.ok(contract.definitions.landingUnitId);assert.ok(contract.schema.items.required.includes("covered_work_item_ids"));
@@ -262,10 +267,10 @@ test("technical plan guidance accepts only read-only advice and bounded starter 
   const answer = message => ({ intent: "answer", message, edits: [] });
   assert.equal(parseTechnicalPlanGuidance(answer("## **Plan recommended:**\n\nUse the recorded compatibility dependency.")).recommendPlan, true);
   assert.equal(parseTechnicalPlanGuidance(answer("LIGHTWEIGHT APPROACH\n\nThis change is isolated.")).recommendPlan, false);
-  assert.throws(() => parseTechnicalPlanGuidance(answer("APPROVED\n\nIt is ready.")));
+  assert.throws(() => parseTechnicalPlanGuidance(answer("APPROVED\n\nIt is ready.")), /clear Technical Plan recommendation/);
   const starter = { rationale: "Change the page then verify the captured dependency.", verification: "Compatibility",
     success: "The page opens.", failure: "An incompatible revision is rejected.", rollback: ["Restore the prior page."] };
   assert.deepEqual(parseTechnicalPlanStarter(answer(JSON.stringify(starter))), starter);
-  assert.throws(() => parseTechnicalPlanStarter(answer(JSON.stringify({ ...starter, approval: true }))));
-  assert.throws(() => parseTechnicalPlanStarter({ ...answer(JSON.stringify(starter)), edits: [{field: "scope", value: "other"}] }));
+  assert.throws(() => parseTechnicalPlanStarter(answer(JSON.stringify({ ...starter, approval: true }))), /incomplete starter plan/);
+  assert.throws(() => parseTechnicalPlanStarter({ ...answer(JSON.stringify(starter)), edits: [{field: "scope", value: "other"}] }), /editable starter plan/);
 });

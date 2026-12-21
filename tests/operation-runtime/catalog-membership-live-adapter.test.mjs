@@ -31,7 +31,7 @@ test("duplicate-key mutation text survives forwarding for strict OOS rejection",
 test("malformed native membership never becomes an empty or preview success",async t=>{
  configure(t);t.mock.method(globalThis,"fetch",async()=>Response.json({members:[]}));
  const response=await membershipApiRoute(request());assert.equal(response.status,502);assert.match((await response.json()).message,/could not be read safely/);
- assert.throws(()=>assertMembershipProjection({...membershipPreview(),project_identifier:"another-project"}));
+ assert.throws(()=>assertMembershipProjection({...membershipPreview(),project_identifier:"another-project"}), /Current project members/);
 });
 test("membership read and mutation routes retain verified Console authorization",()=>{
  const source=readFileSync(new URL("../../src/app/api/delivery/catalog/memberships/route.ts",import.meta.url),"utf8");

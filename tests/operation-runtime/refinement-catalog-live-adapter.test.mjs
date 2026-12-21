@@ -165,21 +165,21 @@ test("Refinement run polling retains native package/route authority in running a
 
 test("Refinement run polling rejects foreign authority, package, route, run, poll path and receipt", async () => {
   const runId = refinementRun().run_id;
-  for (const change of [
-    ({binding})=>{binding.authority="foreign-owner";},
-    ({binding})=>{binding.sourceOwner="foreign-owner";},
-    ({binding})=>{binding.recordRef="delivery-package://delivery-package:999";},
-    ({binding})=>{binding.recordRef="openproject://work_packages/846";},
-    ({binding})=>{binding.sourceRef="oos://v1/delivery-refinement/delivery-package%3A999/runs/refinement-run%3A846";},
-    ({run})=>{run.run_id="refinement-run:999";},
-    ({run})=>{run.poll_ref="/v1/delivery-refinement/delivery-package:999/runs/refinement-run:846";},
-    ({run})=>{run.poll_ref="/v1/delivery-refinement/delivery-package:846/runs/refinement-run:999";},
-    ({run})=>{run.receipt.run_id="refinement-run:999";},
-    ({run})=>{run.receipt.target.delivery_ref="openproject://work_packages/999";},
+  for (const [change, reason] of [
+    [({binding})=>{binding.authority="foreign-owner";}, { code: "source_authority_conflict" }],
+    [({binding})=>{binding.sourceOwner="foreign-owner";}, { code: "source_authority_conflict" }],
+    [({binding})=>{binding.recordRef="delivery-package://delivery-package:999";}, { code: "source_authority_conflict" }],
+    [({binding})=>{binding.recordRef="openproject://work_packages/846";}, { code: "source_authority_conflict" }],
+    [({binding})=>{binding.sourceRef="oos://v1/delivery-refinement/delivery-package%3A999/runs/refinement-run%3A846";}, { code: "source_authority_conflict" }],
+    [({run})=>{run.run_id="refinement-run:999";}, /different Refinement run/],
+    [({run})=>{run.poll_ref="/v1/delivery-refinement/delivery-package:999/runs/refinement-run:846";}, /Refinement poll path/],
+    [({run})=>{run.poll_ref="/v1/delivery-refinement/delivery-package:846/runs/refinement-run:999";}, /Refinement poll path/],
+    [({run})=>{run.receipt.run_id="refinement-run:999";}, /Refinement receipt/],
+    [({run})=>{run.receipt.target.delivery_ref="openproject://work_packages/999";}, /Refinement receipt/],
   ]) {
     const candidate={run:refinementRun(),binding:{recordRef:"delivery-package://delivery-package:846",sourceOwner:"workspace-delivery-art",sourceRef:`oos://v1/delivery-refinement/delivery-package%3A846/runs/${encodeURIComponent(runId)}`}};
     change(candidate);
-    await assert.rejects(readRefinementRun("delivery-package:846",runId,{env,fetchImpl:async()=>canonicalSourceResponse(candidate.run,candidate.binding)}));
+    await assert.rejects(readRefinementRun("delivery-package:846",runId,{env,fetchImpl:async()=>canonicalSourceResponse(candidate.run,candidate.binding)}), reason);
   }
 });
 

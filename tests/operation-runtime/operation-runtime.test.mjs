@@ -122,6 +122,7 @@ test("cross-domain packet custody must match packet identity and owner", () => {
       custody: { ...custody, packetId: "packet-2" },
       packet,
     }),
+    /Packet custody .* does not match/,
   );
 });
 

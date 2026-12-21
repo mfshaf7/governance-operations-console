@@ -48,8 +48,8 @@ test("reclassification denies pending records beyond the visible page, incomplet
     value => { value.records[0].candidate.source = { ...source, class: "prototype" }; },
     value => { value.records[0].candidate.target = { ...target, name: "other" }; },
     value => { value.records[0].candidate.target = { ...target, record_id: "product:other" }; },
-  ]) { const invalid = structuredClone(page()); mutate(invalid); assert.throws(() => completedDirectIntakeCandidate(invalid, "workspace-intake-request:original")); }
-  assert.throws(() => completedDirectIntakeCandidate(page(), "workspace-intake-request:missing"));
+  ]) { const invalid = structuredClone(page()); mutate(invalid); assert.throws(() => completedDirectIntakeCandidate(invalid, "workspace-intake-request:original"), /Select a completed direct candidate/); }
+  assert.throws(() => completedDirectIntakeCandidate(page(), "workspace-intake-request:missing"), /Select a completed direct candidate/);
 });
 
 test("a new explicit Admitted decision updates the existing record using the completed candidate's original provenance", async () => {
@@ -90,8 +90,8 @@ test("owner rejection findings survive native and browser projection without lea
     value => { value.readiness.receipt.findings[0].raw = "not-admitted"; },
     value => { value.readiness.receipt.findings[0].severity = "invented"; },
     value => { value.readiness_findings = [{ ...finding, message: "Contradictory" }]; },
-  ]) { const invalid = structuredClone(native); mutate(invalid); assert.throws(() => assertWorkspaceIntakeResult(invalid)); }
-  assert.throws(() => assertWorkspaceIntakeResult({ ...result(), readiness_findings: [finding] }));
+  ]) { const invalid = structuredClone(native); mutate(invalid); assert.throws(() => assertWorkspaceIntakeResult(invalid), { code: "workspace_intake_contract_invalid" }); }
+  assert.throws(() => assertWorkspaceIntakeResult({ ...result(), readiness_findings: [finding] }), { code: "workspace_intake_contract_invalid" });
   assert.deepEqual(assertWorkspaceIntakeResult({ ...native, ...result("requires-action"), readiness: {
     receipt: { ...native.readiness.receipt, outcome: "requires-action" } } }).readiness_findings, [finding]);
 });
