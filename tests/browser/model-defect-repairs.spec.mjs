@@ -1,7 +1,8 @@
 import{test,expect}from'../support/filled-surface-layout.mjs';
 import{execFileSync}from'node:child_process';
 import{requestProjection,requestSummary as profileRequestSummary}from'../support/model-profile-request-fixture.mjs';
-const base=process.env.CONSOLE_TEST_BASE_URL??'http://127.0.0.1:4317';if(new URL(base).port==='3317')throw Error('Use isolated preview.');test.use({viewport:{width:1700,height:1000},actionTimeout:15000});test.setTimeout(90000);
+const base=process.env.CONSOLE_TEST_BASE_URL??'http://127.0.0.1:4317';if(new URL(base).port==='3317')throw Error('Use isolated preview.');test.use({actionTimeout:15000});
+if (!process.env.CONSOLE_BROWSER_SMOKE) test.use({viewport:{width:1700,height:1000}});test.setTimeout(90000);
 const fixture=JSON.parse(execFileSync(process.execPath,['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON','--experimental-strip-types','--input-type=module','-e',`import{repositoryUiFixture}from'./tests/support/repository-ui-fixture.mjs';import{modelRuntimePreviewRegistry}from'./src/domain-workspaces/model-operations/read-model/fixtures/model-runtime.fixture.ts';import{modelConnectionsPreview,modelProfileRequestsPreview}from'./src/domain-workspaces/model-operations/read-model/fixtures/model-review-preview.fixture.ts';import{projectLiveModelOperationsReadModel}from'./src/domain-workspaces/model-operations/live-runtime/model-operations-live-projection.ts';const digest='sha256:'+'0'.repeat(64);process.stdout.write(JSON.stringify({capabilities:(await repositoryUiFixture()).capabilities,registry:modelRuntimePreviewRegistry(),connections:modelConnectionsPreview(),profileRequests:modelProfileRequestsPreview(),readModel:projectLiveModelOperationsReadModel({sourceProjection:{source:{source_version:'a'.repeat(40)},digest,profiles:[{profile_id:'sample-assistant-v1',lifecycle:'active',purpose:'planning',allowed_callers:['sample-project/planning'],selected_environments:['dev-integration'],activation:{activation_allowed:true,reason:'Sample policy'},security_review_ref:{uri:'review://sample',digest}}]}})}));`],{encoding:'utf8'}));
 async function open(page){await page.goto(base,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>{const n=document.querySelector('button[title="Open MODEL"]');return n&&Object.keys(n).some(k=>k.startsWith('__reactProps$'));});await page.locator('button[title="Open MODEL"]').click();return page.getByRole('dialog',{name:'Model Operations',exact:true});}
 function liveSnapshot(){return{mode:'live',status:'current',observedAt:new Date().toISOString(),requests:[],source:{authority:'platform-engineering'},readModel:fixture.readModel};}
@@ -75,7 +76,7 @@ test('register recovery removes selected request details on access loss and neve
   await check.press('Enter');
   await expect(inspect).toBeVisible();
   await expect(heading).toHaveCount(0);
-  expect(reads).toEqual(['','','?q=Protected','?q=Protected']);
+  expect(reads).toEqual(['?limit=25','?limit=25','?q=Protected&limit=25','?q=Protected&limit=25']);
   expect(originals).toBe(1);
   const search=history.getByLabel('Search profile requests',{exact:true});
   await history.getByRole("button",{name:"Find by reference",exact:true}).click();
@@ -95,4 +96,151 @@ test('register recovery removes selected request details on access loss and neve
   await expect(heading).toHaveCount(0);
   expect(originals).toBe(2);
   expect(writes).toEqual([]);
+});
+
+// Exercise real read transitions. A failed GET carries no authority to retry a command.
+async function openConnections(page, initial, connections = fixture.connections) {
+  const statuses = [...initial], counts = { reads: 0, registry: 0, commands: 0 };
+  await page.route("**/api/**", route => {
+    const request = route.request(), path = new URL(request.url()).pathname;
+    if (request.method() !== "GET") {
+      counts.commands++;
+      return route.abort();
+    }
+    if (path === "/api/console/capabilities") return route.fulfill({ json: fixture.capabilities });
+    if (path === "/api/model-operations") return route.fulfill({ json: liveSnapshot() });
+    if (path === "/api/model-operations/runtime/registry") {
+      counts.registry++;
+      return route.fulfill({ json: fixture.registry });
+    }
+    if (path === "/api/model-operations/runtime/connections") {
+      counts.reads++;
+      const status = statuses.shift() ?? 200;
+      return route.fulfill({ status, json: status === 200 ? connections : { error: "Unavailable" } });
+    }
+    return route.continue();
+  });
+  const control = await open(page);
+  await control.getByRole("radio", { name: "Models & routing" }).click();
+  await control.getByRole("button", { name: "Models & connections" }).click();
+  await page.getByRole("dialog", { name: "Model registrations", exact: true })
+    .getByRole("button", { name: "Add / manage API connections" }).click();
+  return { form: page.getByRole("dialog", { name: "API connections", exact: true }), counts };
+}
+
+test("API connections recovers failed and denied first reads without commands", { tag: "@smoke" }, async ({ page }) => {
+  const { form, counts } = await openConnections(page, [503, 403, 200]);
+  const name = form.getByRole("textbox", { name: "Connection name" });
+  const list = form.getByRole("button", { name: "Named connection", exact: true });
+  await expect(form.getByRole("alert")).toContainText("Connections unavailable");
+  const registry = counts.registry;
+  await expect(list).toHaveCount(0);
+  await expect(form.getByText(/Loading provider connections|Create a connection, then/i)).toHaveCount(0);
+  await form.getByRole("button", { name: "Retry connections" }).press("Enter");
+  await expect(form.getByRole("alert")).toContainText("Check your sign-in or permissions.");
+  await expect(form.getByText(/Loading provider connections|Create a connection, then/i)).toHaveCount(0);
+  await expect(name).toHaveCount(0);
+  await form.getByRole("button", { name: "Check access again" }).press("Enter");
+  await expect(name).toBeEditable();
+  await expect(form.getByRole("alert")).toHaveCount(0);
+  expect(counts).toEqual({ reads: 3, registry, commands: 0 });
+});
+
+test("connection refresh retains read-only state on outage and forgets a draft key on denial", async ({ page }) => {
+  await page.clock.install();
+  const { form, counts } = await openConnections(page, [200, 503, 401, 200]);
+  const list = form.getByRole("button", { name: "Named connection", exact: true });
+  const select = async () => {
+    await list.click();
+    await page.getByRole("option", { name: /Sample API connection/ }).click();
+  };
+  await select();
+  const key = form.getByRole("textbox", { name: "Replacement API key" });
+  await key.fill("unsubmitted-test-value");
+  await page.clock.fastForward(16_000);
+  await expect(form.getByRole("alert")).toContainText("Showing the last verified connections");
+  await expect(list).toContainText("Sample API connection");
+  await expect(form.getByRole("button", { name: "Replace stored key" })).toBeDisabled();
+  await form.getByRole("button", { name: "Retry connections" }).press("Enter");
+  await expect(form.getByRole("alert")).toContainText("Access denied");
+  await expect(key).toHaveCount(0);
+  await expect(form.getByText(/Sample API connection/)).toHaveCount(0);
+  await form.getByRole("button", { name: "Check access again" }).press("Enter");
+  await select();
+  await expect(key).toHaveValue("");
+  expect(counts.reads).toBe(4);
+  expect(counts.commands).toBe(0);
+});
+
+test("API key clearance and removal require the same reviewed connection", {tag:"@smoke"}, async ({page}) => {
+  await page.clock.install();
+  const snapshot = structuredClone(fixture.connections);
+  const { form, counts } = await openConnections(page, [200], snapshot);
+  await form.getByRole("button", {name:"Named connection", exact:true}).click();
+  await page.getByRole("option", {name:/Sample API connection/}).click();
+  for (const [label, title, image] of [
+    ["Disconnect & clear key", "Disconnect and clear its stored key?", "disconnect"],
+    ["Remove connection", "Remove this named connection?", "remove"]
+  ]) {
+    const entry = form.getByRole("button", { name:label, exact:true });
+    const guard = page.getByRole("alertdialog", { name:title, exact:true });
+    await entry.click();
+    await expect(guard).toBeVisible();
+    await page.screenshot({path:test.info().outputPath(image+".png")});
+    await expect(guard).toContainText("Sample API connection");
+    await guard.getByRole("button", {name:"Cancel",exact:true}).press("Enter");
+    await expect(guard).toHaveCount(0);
+    await entry.click();
+    const previous = counts.reads;
+    snapshot.revision++;
+    snapshot.connections[0].credential_generation = "sha256:" + String(snapshot.revision).padStart(64, "0");
+    await page.clock.fastForward(16_000);
+    await expect.poll(()=>counts.reads).toBeGreaterThan(previous);
+    const changed = page.getByRole("dialog",{name:"Connection changed",exact:true});
+    await expect(changed).toBeVisible();
+    await expect(guard).toHaveCount(0);
+    await page.screenshot({path:test.info().outputPath("connection-changed.png")});
+    await changed.getByRole("button", {name:"Back to connections"}).click();
+    await expect(guard).toHaveCount(0);
+  }
+  expect(counts.commands).toBe(0);
+});
+
+test("unregistering a connection requires no registered models and an unchanged review", async ({page}) => {
+  await page.clock.install();
+  const registry = structuredClone(fixture.registry), commands = [];
+  await page.route("**/api/**", route=>{
+    const request=route.request(),path=new URL(request.url()).pathname;
+    if(request.method()!=="GET"){commands.push(path);return route.abort();}
+    if(path==="/api/console/capabilities")return route.fulfill({json:fixture.capabilities});
+    if(path==="/api/model-operations")return route.fulfill({json:liveSnapshot()});
+    if(path==="/api/model-operations/runtime/registry")return route.fulfill({json:registry});
+    if(path==="/api/model-operations/runtime/connections")return route.fulfill({json:fixture.connections});
+    return route.continue();
+  });
+  const control = await open(page);
+  await control.getByRole("radio", {name:"Models & routing"}).click();
+  await control.getByRole("button", {name:"Models & connections"}).click();
+  const form=page.getByRole("dialog",{name:"Model registrations",exact:true});
+  const unregister=form.getByRole("button",{name:"Unregister connection",exact:true});
+  await form.getByRole("button",{name:"Provider connection"}).click();
+  await page.getByRole("option",{name:"Ollama",exact:true}).click();
+  await expect(unregister).toBeDisabled();
+  const config=registry.configuration;
+  const [local]=config.configuration.default.fallbacks;
+  config.configuration.default.fallbacks=[];
+  delete config.configuration.models[local.model_id];
+  registry.routing.configuration_revision=config.current_revision=++config.revision;
+  await page.clock.fastForward(16_000);
+  await unregister.click();
+  const guard=page.getByRole("alertdialog",{name:"Unregister this connection?"});
+  await expect(guard).toContainText("Ollama");
+  await page.screenshot({path:test.info().outputPath("unregister.png")});
+  await guard.getByRole("button",{name:"Cancel"}).click();
+  await unregister.click();
+  registry.routing.configuration_revision=config.current_revision=++config.revision;
+  await page.clock.fastForward(16_000);
+  await expect(guard).toContainText("The configuration changed");
+  await guard.getByRole("button",{name:"Back to registrations"}).click();
+  expect(commands).toEqual([]);
 });

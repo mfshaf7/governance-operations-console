@@ -1,6 +1,7 @@
+import { formatTimelineTimestamp } from "../../../../../teras/timeline-timestamp.ts";
 import type { TerasMetadataItem, TerasTone } from "@/teras";
 import type { ModelBackend, ModelRegistry } from "../../../work-model/model-runtime-contract.ts";
-import { currentProviderHealth, providerHealthLabel } from "../../../work-model/model-provider-health.ts";
+import { projectProviderHealth, providerHealthLabel, type CurrentHealth } from "../../../work-model/model-provider-health.ts";
 
 export function registeredModelsForBackend(registry: ModelRegistry, backendId: string | undefined) {
   return Object.entries(registry.configuration.configuration.models)
@@ -8,13 +9,12 @@ export function registeredModelsForBackend(registry: ModelRegistry, backendId: s
     .map(([id, model]) => ({ id, ...model }));
 }
 
-export function modelBackendStatusMetadata(registry: ModelRegistry, backend: ModelBackend | null): TerasMetadataItem[] {
-  const health = currentProviderHealth(registry);
-  const observation = health?.backends.find(row => row.backend_id === backend?.backend_id);
+export function modelBackendStatusMetadata(health: CurrentHealth, backend: ModelBackend | null): TerasMetadataItem[] {
+  const observation = backend?.registered ? health?.backends.get(backend.backend_id) : undefined;
   return [
     { label: "Registration", value: backend?.registered ? "Registered" : "Not registered" },
     { label: "Connection health", value: backend?.registered ? providerHealthLabel(observation) : "Not checked",
-      detail: health ? "Checked " + new Date(health.checked_at).toLocaleTimeString() : "No current service health observation" },
+      detail: observation && health ? "Checked " + formatTimelineTimestamp(health.checkedAt) : "No current connection check" },
   ];
 }
 
@@ -25,37 +25,32 @@ export function modelBackendQualificationMetadata(backend: ModelBackend | null):
   ] : [];
 }
 
-export function modelBackendMetadata(registry: ModelRegistry, backend: ModelBackend | null): TerasMetadataItem[] {
-  return [...modelBackendStatusMetadata(registry, backend), ...modelBackendQualificationMetadata(backend)];
-}
-
-export function modelRegistrationHealthLabels(registry: ModelRegistry, modelIds: readonly string[]) {
-  const observations = new Map(currentProviderHealth(registry)?.models.map(row => [row.model_id, row]));
-  return new Map(modelIds.map(id => [id, providerHealthLabel(observations.get(id))]));
+export function modelBackendMetadata(health: CurrentHealth, backend: ModelBackend | null): TerasMetadataItem[] {
+  return [...modelBackendStatusMetadata(health, backend), ...modelBackendQualificationMetadata(backend)];
 }
 
 export type ModelInspectionRow = {
   id: string; label: string; value: string; detail: string; tone: TerasTone;
 };
 
-export function modelRegistrationInspection(registry: ModelRegistry, modelId: string) {
+export function modelRegistrationInspection(registry: ModelRegistry, modelId: string, health = projectProviderHealth(registry)) {
   const model = registry.configuration.configuration.models[modelId];
-  const observation = currentProviderHealth(registry)?.models.find(row => row.model_id === modelId);
+  const status = health?.models.get(modelId);
+  const observation = status?.row;
   const success = observation?.last_success;
-  const recent = success && Date.now() - Date.parse(success.at) <= 900_000;
+  const recent = status?.recent;
   const experimental = registry.backends.find(row => row.backend_id === model.backend_id)?.experimental;
   const observedDigest = observation?.observed_model_digest;
   const runtimeChanged = Boolean(observation?.observed_runtime_version && model.runtime_version
     && observation.observed_runtime_version !== model.runtime_version);
   const contentChanged = Boolean(observedDigest && model.model_digest && observedDigest !== model.model_digest);
-  const healthLabel = providerHealthLabel(observation);
-  const healthTone: TerasTone = !observation ? "muted"
-    : observation.state === "unavailable" || observation.state === "verification-needed" ? "warn"
-    : observation.code === "recent-model-success" && recent ? "ok" : "info";
+  const healthLabel = status?.label ?? "Health unknown";
+  const healthTone: TerasTone = !observation || observation.state === "unknown" ? "muted"
+    : status?.verified ? "ok" : "warn";
   const summary: ModelInspectionRow[] = [
     { id: "success", label: "Last successful check",
       value: success ? (success.kind === "verification" ? "Verification" : "Request") + (recent ? " · recent" : " · stale") : observation ? "No result recorded" : "Not available",
-      detail: success ? new Date(success.at).toLocaleString() : observation ? "No timestamped success for this registration and account." : "No current source observation.",
+      detail: success ? formatTimelineTimestamp(success.at) : observation ? "No timestamped success for this registration and account." : "No current source observation.",
       tone: success && recent ? "info" : "muted" },
     { id: "content", label: "Model content", value: observedDigest
         ? model.model_digest ? contentChanged ? "Changed" : "Unchanged" : "No registered digest"

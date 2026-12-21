@@ -1,5 +1,5 @@
-export function textLimitHint(value: string, limit: number) {
-  const used = Array.from(value).length;
+export function textLimitHint(value: string, limit: number, unit: "codepoints" | "utf16" = "codepoints") {
+  const used = unit === "utf16" ? value.length : Array.from(value).length;
   const count = (n: number) => n.toLocaleString("en-US");
   const left = limit - used;
   const hint = left < 0 ? "remove " + count(-left) : count(left) + " remaining";

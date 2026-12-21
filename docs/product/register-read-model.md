@@ -37,6 +37,13 @@ first populated page, next page, search, selection and refresh independently.
   Check registration separately for each new search. Exact totals and a search
   with no matches can still require all source pages.
   See [the repository read diagram](repository-onboarding.md#how-the-register-checks-a-page).
+- Model Operations reads one verified journal revision for operation history.
+  The browser requests one page on opening and the original by ID on selection.
+  A direct recovery request needs no list. Match action, target, provider
+  identifier and reference across the authorized set. A change invalidates its
+  cursor. Denial clears the affected record even when its dialog is already open.
+  The separate profile request register reuses ordered summaries and reads the
+  original source for review. See the [operation diagram](model-operations-live-integration.md#reading-permissions-routes-and-operations).
 - Delivery Intake uses a service-owned register. Search and workspace narrow
   both recorded and unverified counts. The card and dropdown choose status.
   Do not open package history to populate a page. Inspect one receipt and
@@ -170,6 +177,7 @@ response-time requirement for unrelated views.
 | Delivery Intake | With 1,000 records, ten overlapping opens by the same caller share a single build of 20 source pages. Later pages at sizes 25, 50 and 100 reuse it while valid. Verify a changed record and recheck access. |
 | Proposal | Keep the native page position when excluding an ingress. For 251 items with 51 matching the selected source, verify all 51 including the last match. Only matching items need linked evidence. Count windows cover up to 100 items. For an unfiltered opening, verify one source list read up to 100 and independent row and count positions beyond 100. Include 25, 50 and 100 rows, space-only searches and access loss during counts. |
 | Repository Control | For 1,000 unfiltered records at 25 rows per page, the opening reads one source page. Ten count requests inspect the remaining 39. Moving to page two should read one more source page and keep the original count in progress. Check an early **Next** with no further matches, access loss, revision changes and the last match at 25, 50 and 100 rows. Measure rare and missing searches separately. With a valid private lookup, restart checks file metadata and reads 25 originals for the first page. A missing or damaged lookup requires full verification. |
+| Model operation history | Routing alone requests no operation list. Check 105 authorized operations and one other caller at 25, 50 and 100 rows. One verified load covers the unchanged journal, including a selected original. Concurrent replacement must invalidate the old position. Verify corruption, direct lookup without a page, access loss with detail open and a delayed original reply after denial. |
 | Status or journal | Verify that observation stays fresh on return. An unchanged journal may reuse its ordered selection. Measure first build and changed revision separately. A bounded prefix cannot establish a complete history. |
 
 A slow cold read calls for a source trace first. Check the query plan, evidence

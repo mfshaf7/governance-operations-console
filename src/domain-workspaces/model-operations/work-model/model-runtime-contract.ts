@@ -63,7 +63,24 @@ export type ModelRuntimeOperation = {
   next_action: string;
 };
 export type ModelRuntimeControl = { control_id: string; expected_revision: number; action: "retry" | "reconcile" | "cancel" };
-export type ModelRuntimePage = { requests: ModelRuntimeOperation[]; next_cursor: string | null };
+export type ModelOperationSummary = Pick<ModelRuntimeOperation, "request_id" | "state"> & {
+  action: ModelAction; target: string; updated_at: string;
+};
+export type ModelRuntimePage = { requests: ModelOperationSummary[]; next_cursor: string | null };
+export const actionLabels: Record<ModelAction, string> = {
+  "backend.register": "Register backend", "backend.remove": "Remove backend", "model.register": "Verify model",
+  "model.remove": "Remove model", "profile.assign": "Select permission profile", "routing.save": "Save model routing", "routing.rollback": "Restore settings",
+  "account.login.start": "Connect account", "account.login.cancel": "Cancel account sign-in",
+};
+
+export function assertOperationSummary(value: unknown): ModelOperationSummary {
+  const row = modelExact(value, ["request_id", "state", "action", "target", "updated_at"]);
+  requireModel(modelIdentifier(row.request_id) && modelActions.includes(row.action as ModelAction) &&
+    typeof row.state === "string" && ["queued", "running", "awaiting-account", "retryable", "unknown",
+      "blocked", "completed", "cancelled", "rejected"].includes(row.state) &&
+    modelText(row.target) && modelText(row.updated_at) && Number.isFinite(Date.parse(row.updated_at as string)));
+  return value as ModelOperationSummary;
+}
 export const terminalModelStates = new Set(["completed", "cancelled", "rejected"]);
 export function sameModelRuntimeRequest(a: ModelRuntimeRequest, b: ModelRuntimeRequest): boolean {
   const stable = (value: unknown): string => {

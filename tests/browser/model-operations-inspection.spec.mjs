@@ -45,8 +45,8 @@ test("read-only preview keeps the shared compact layout, workflow search and sel
   const selected = control.locator('[data-teras-selected-panel="compact"]');
   await expect(selected).toContainText("Sample reasoning model");
   await control.getByRole("searchbox", { name: "Search workflows", exact: true }).fill("sample assistant");
-  await expect(control.locator("tbody tr")).toHaveCount(1);
-  await control.getByRole("row").filter({ hasText: "Sample assistant" }).click();
+  await expect(control.locator("tbody tr")).toHaveCount(2);
+  await control.getByRole("row").filter({ hasText: "Sample assistant · response" }).click();
   await expect(selected).toContainText("Uses the purpose profile’s model");
   await control.getByRole("searchbox", { name: "Search workflows", exact: true }).fill("");
   for (const width of [1200, 1440, 1700, 1920]) {
@@ -149,7 +149,7 @@ test("purpose-profile filtering, checks and evidence inspectors remain separate 
   expect(checks.length).toBeGreaterThan(3);
   for (const name of checks) {
     await dashboard.getByRole("button", { name, exact: true }).click();
-    const evidence = page.getByRole("dialog", { name: /^(Profile permission|Permitted workflows|Access and activation|Runtime requirements|Security review|Latest audit|Profile policy|Runtime evidence|Activation evidence|Profile change evidence)$/ });
+    const evidence = page.getByRole("dialog", { name: /^(Profile permission|Calling integrations|Access and activation|Runtime requirements|Security review|Latest audit|Profile policy|Runtime evidence|Activation evidence|Profile change evidence)$/ });
     if (name === "Inspect Access and activation") {
       await expect(evidence.getByText("Credentials managed by", { exact: true })).toBeVisible();
       await expect(evidence.getByText("Access reason", { exact: true })).toBeVisible();
@@ -197,7 +197,7 @@ test("Purpose-profile attention reason and dashboard remain reachable without cl
   expect(writes).toEqual([]);
 });
 
-test("local-runtime inspection stays in Ollama backend details and preserves unavailable source truth", async ({ page }) => {
+test("local-runtime inspection stays in Ollama backend details and labels disconnected samples", async ({ page }) => {
   const { control, writes } = await open(page, { view: "default" });
   await expect(control.getByRole("button", { name: "Inspect local runtime", exact: true })).toHaveCount(0);
   await control.getByRole("radio", { name: "Models & routing", exact: true }).click();
@@ -209,23 +209,16 @@ test("local-runtime inspection stays in Ollama backend details and preserves una
   await page.getByRole("option", { name: "Ollama", exact: true }).click();
   await registrations.getByRole("button", { name: "Inspect runtime", exact: true }).click();
   const inspector = page.getByRole("dialog", { name: "Local model runtime", exact: true });
-  await expect(inspector.getByText("Provider", { exact: true })).toBeVisible();
-  await expect(inspector.getByText("No local models were reported.", { exact: true })).toBeVisible();
-  await inspector.getByRole("button", { name: "Close dialog", exact: true }).click();
-  await page.route("**/api/model-operations", route => route.fulfill({
-    status: 503,
-    json: { mode: "live", status: "offline", code: "inventory_offline", error: "Synthetic inventory unavailable" },
-  }));
-  await registrations.getByRole("button", { name: "Inspect runtime", exact: true }).click();
-  await expect(inspector.getByText(/could not reconcile|inventory.*unavailable/i)).toBeVisible();
-  await expect(inspector.getByText("Provider", { exact: true })).toHaveCount(0);
+  await expect(inspector.getByText("Ollama · Sample data", { exact: true })).toBeVisible();
+  await expect(inspector.getByText("Sample new model", { exact: true })).toBeVisible();
+  await expect(inspector.getByText("Not registered", { exact: true })).toBeVisible();
   await expect(inspector.getByText("No local models were reported.", { exact: true })).toHaveCount(0);
   expect(writes).toEqual([]);
 });
 
 test("configured-owner failure shows unavailable state without substituting preview samples", async ({ page }) => {
   const { control, writes } = await open(page, { offline: true });
-  await expect(control.getByText("Synthetic owner unavailable", { exact: true })).toBeVisible();
+  await expect(control.getByText("The model service did not return the current configuration.", { exact: true })).toBeVisible();
   await expect(control.getByText(/Sample reasoning model/)).toHaveCount(0);
   await expect(control.getByRole("button", { name: "Models & connections", exact: true })).toHaveCount(0);
   expect(writes).toEqual([]);

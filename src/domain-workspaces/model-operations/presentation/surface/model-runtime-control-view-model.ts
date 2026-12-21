@@ -1,6 +1,6 @@
 import { choiceLabel, effectiveModelRoute, workflowTaskLabel } from "../../work-model/model-runtime-routing.ts";
 import { modelEffortLabel } from "../../../../console-integration/governed-ai/model-selection.ts";
-import { currentProviderHealth, providerHealthLabel } from "../../work-model/model-provider-health.ts";
+import { projectProviderHealth } from "../../work-model/model-provider-health.ts";
 import type { TerasMetadataItem, TerasSurfaceStatusModel } from "@/teras";
 import type { ModelConfiguration, ModelRegistry, ModelRoute, ModelRuntimeOperation } from "../../work-model/model-runtime-contract.ts";
 export function modelRoutingMetadata(issue: string | null): TerasMetadataItem[] {
@@ -19,11 +19,11 @@ export function modelOperationMetadata(operation: ModelRuntimeOperation): TerasM
   ];
 }
 
-export function modelRouteHealthLabel(registry: ModelRegistry, task: string) {
+export function modelRouteHealthLabel(registry: ModelRegistry, task: string, health = projectProviderHealth(registry)) {
   const { route } = effectiveModelRoute(registry, task);
   if (route === undefined) return "Route unknown";
   if (route === null) return "Checked when used";
-  return providerHealthLabel(currentProviderHealth(registry)?.models.find(row => row.model_id === route.primary.model_id));
+  return health?.models.get(route.primary.model_id)?.label ?? "Health unknown";
 }
 
 export function modelRuntimeSummaryStatus(fresh: boolean, preview: boolean, error: string | null, revision: number): TerasSurfaceStatusModel {
@@ -36,17 +36,17 @@ export function modelRuntimeSummaryStatus(fresh: boolean, preview: boolean, erro
       facts: [{ label: preview ? "Sample revision" : "Last read revision", value: revision }] }] };
 }
 
-export function modelSelectedRouteMetadata(registry: ModelRegistry, scope: string): TerasMetadataItem[] {
+export function modelSelectedRouteMetadata(registry: ModelRegistry, scope: string, health = projectProviderHealth(registry)): TerasMetadataItem[] {
   const { route, source } = effectiveModelRoute(registry, scope);
-  const health = currentProviderHealth(registry);
-  const verifiedFallbacks = route?.fallbacks.filter(choice =>
-    health?.models.some(row => row.model_id === choice.model_id && row.state === "available"),
-  ).length;
+  const fallbacks = route?.fallbacks.map(choice => health?.models.get(choice.model_id)) ?? [];
+  const recentCount = fallbacks.some(status => !status || status.row.state === "unknown")
+    ? "Unknown" : fallbacks.filter(status => status?.verified).length;
   return [
     { label: "Uses", value: source },
-    { label: "Primary health", value: modelRouteHealthLabel(registry, scope) },
+    { label: "Primary health", value: modelRouteHealthLabel(registry, scope, health) },
     { label: "Saved fallbacks", value: route?.fallbacks.length ?? (route === null ? "Profile-controlled" : "Unknown") },
-    ...(route?.fallbacks.length ? [{ label: "Fallbacks with current health proof", value: health ? verifiedFallbacks : "Unknown" }] : []),
+    ...(fallbacks.length ? [{ label: "Fallbacks with recent success", value: recentCount,
+      title: "A verification or request succeeded in the last 15 minutes and the model still passes its current checks." }] : []),
   ];
 }
 

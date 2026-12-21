@@ -2290,6 +2290,11 @@ button.terasSummaryCard:focus-visible {
   padding-inline: 0.62rem;
 }
 
+.terasDialogMetadataCompact[data-fit="content"] {
+  max-height: none;
+  overflow: clip;
+}
+
 .terasDialogMetadataCompact[data-surface="soft"] {
   border-color: rgba(245, 239, 226, 0.1);
   background: rgba(245, 239, 226, 0.028);

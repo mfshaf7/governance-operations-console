@@ -23,7 +23,7 @@ acceptance and Platform commissioning. Source alone is not activation.
 The overview uses the same compact summary/actions, register and selected-item
 layout as other controls. Connections, models and workflows fill one summary row.
 **Models & connections**, **Choose permission profile** and **Review routing**
-open focused controls. In Model setup, **History** opens the searchable operation register.
+open focused controls. In Model setup, **Operation history** opens the searchable operation register.
 Select an operation to see its timeline, newest first. Selecting an event changes
 the event details only. Sign-in, retry, cancellation and reconciliation depend on
 the current state of the original request. **Back to operations** keeps the filters
@@ -32,6 +32,110 @@ Use **Versions** in Saved settings to compare configurations before restoring.
 Inspection remains available
 when edits are blocked. Disconnected preview is explicitly
 sample-only and cannot submit changes, connect accounts or create receipts.
+
+### Reading permissions, routes and operations
+
+**Permitted** describes the profile policy. Check verification in **Models
+& connections** before relying on a model or its fallback. Search profiles
+by name, purpose or calling integration. One integration can use multiple
+tasks. Use **View routing** in the dashboard to inspect those tasks, or search
+the routing register by workflow, primary model or provider.
+
+In **Request Profile**, select the capability first. Work Design covers
+context advice and work tree advice. This form selects no default task.
+A profile name accepts 160 characters, its description 1,000, and its
+justification 2,000. Each additional rule gets one line of up to 500
+characters. The 20-rule total includes the registered expectations.
+Leave the timeout blank to preserve the current setting. A replacement
+accepts 1–300 seconds even when an existing policy has a higher value.
+
+```mermaid
+flowchart LR
+  P[Purpose profiles] --> S[Permissions and calling integrations]
+  S --> D[Profile dashboard]
+  D --> T[View routing for this capability]
+  D --> A[Prepare policy change]
+  A --> B[Edit permitted inputs and limits]
+  B --> I1[Check impact against the current policy]
+  I1 -->|Current| I2[Review the policy change]
+  I1 -->|Conflict| B
+  I2 -->|Back to edit with draft| B
+  I2 -->|Submit for review| Q
+  R[Models and routing] --> T
+  T --> C[Current configuration and health]
+  C --> C1[Check current settings and keep draft]
+  C1 -->|Success| C2[Show current version or a change warning]
+  C1 -->|Failed| C3[Keep save disabled and offer retry]
+  T --> N[Named connections when needed]
+  R --> M[Models and connections]
+  M --> I[Inspect runtime]
+  I --> L[Ollama catalogue]
+  M --> J[Registered models]
+  R --> H[Operation history]
+  H --> Y{Access and current file revision}
+  Y -->|Changed or first read| Z[Verify file and recheck revision]
+  Z -->|Valid| W[One verified journal]
+  Y -->|Unchanged| W
+  Z -->|Invalid or unavailable| F1[Show read failure and retry]
+  Y -->|Denied| F2[Clear protected data and check access]
+  F2 -->|Access restored| Y
+  W --> U[One page of summaries by latest update]
+  U -->|Page no longer valid| F3[Refresh first page]
+  F3 --> Y
+  U -->|Select| O[Read by original reference]
+  R -->|Recover in progress| O
+  O --> A1{Check access and revision again}
+  A1 -->|Changed| Z
+  A1 -->|Denied| F2
+  A1 -->|Current| E[Selected original record and events]
+  W -->|Authorized direct lookup| E
+  E --> E1[Manual and automatic checks share a pending read by request ID]
+  E1 --> A1
+  R --> V[Versions]
+  V --> X[Compare versions]
+  X -->|Read selected version| X1{Version available and authorized}
+  X1 -->|No| X2[Keep restore disabled and retry the selected version]
+  X1 -->|Yes| X3[Compare against current settings]
+  X3 -->|Registry access lost| X4[Discard comparison and reopen after access returns]
+  X3 -->|Settings changed| X6[Hide stale comparison and block restore]
+  X6 --> X7{Reload current settings}
+  X7 -->|Failed| X6
+  X7 -->|Current| V
+  X3 -->|Difference and current settings| X5[Offer explicit restore]
+  P --> Q[Manage Requests]
+  P --> J1[Request Profile]
+  J1 -->|Submit one request| Q
+  Q --> F[Selected request and outcome]
+  F -->|Awaiting review| F4[Review requested policy and any required Security decision]
+  F -->|View request history| F5[Request events]
+  F -->|Approved and View implementation selected| F6{Request and revision still match}
+  F6 -->|Yes| F7[Implementation progress, verification and rollback when available]
+  F6 -->|No| F8[Return to the request and read the latest revision]
+```
+
+**Inspect runtime** reads the selected Ollama catalogue. The displayed time
+is when the Console received that list. A failed read offers a retry. Only
+a successful empty catalogue means no models were reported. A model that
+is already registered remains visible here and is excluded from discovery
+for a new registration. Inspection never starts generation.
+
+**Operation history** loads summaries only on opening the list. Search for
+the displayed action, model, connection identifier or original request.
+The most recently updated operation comes first. A changed page position
+requires a new first page. Inspecting one operation reads its complete
+original record. An unresolved operation is still recovered by reference
+even if the list cannot load. **Check access again** verifies access after
+a denial. When an operation was open, use **Check original request** to
+retrieve it again. The Console drops a late reply from the previous access
+session. A temporary read failure on a later page allows **Retry** at that
+position. Use **Refresh first page** when a change invalidates the page.
+
+**Check original request** reads the same request as the automatic status
+check. While it runs, sign-in, cancellation and recovery actions wait for the
+result. Checking never submits the command again.
+
+**Manage Requests** shows the decision. For approved requests, choose
+**View implementation** to see the operation and its history.
 
 ### Return from a profile
 
@@ -64,13 +168,28 @@ using existing Teras controls. Its owner workflow is:
 
 ```mermaid
 flowchart LR
-  Preset[Named API connection] --> Key[Explicit transient key entry]
+  Manage[Manage API connections] --> Read{Read connections}
+  Read -->|Current| Preset[Named API connection]
+  Read -->|Initial failure| Retry[Retry connections]
+  Read -->|Temporary refresh failure| Stale[Show last verified list and pause changes]
+  Read -->|Access denied| Denied[Hide records and clear unsent key]
+  Denied --> Check[Check access again]
+  Check --> Read
+  Stale --> Retry
+  Retry --> Read
+  Preset --> Facts[Review status, endpoint and model selection]
+  Facts --> Key[Enter a new or replacement key]
+  Facts -->|Saved connection| Backend
   Key --> Custody[Platform and Vault custody]
   Custody --> Backend[Register admitted backend]
   Backend --> Verify[Verify exact model and native controls]
   Verify --> Route[Review and save workflow routing]
   Key --> Unknown[Original operation read and reconciliation]
   Unknown --> Fence[Explicit disconnect fences uncertain writes]
+  Facts --> Confirm{Review name, revision and model use}
+  Confirm -->|Changed| Read
+  Confirm -->|Disconnect| Clear[Clear the key and keep the connection]
+  Confirm -->|Remove when unused| Remove[Retire the connection]
 ```
 
 Claude, DeepSeek and GLM/Z.AI Standard API remain **Experimental — real-account
@@ -79,18 +198,24 @@ No eligible provider accounts are available for this qualification. The existing
 Codex/Ollama controls, defaults, task overrides, fallbacks and history remain.
 
 Open **Models & connections**, then choose **Add / manage API connections**.
-Select the reviewed preset and a short name, then explicitly enter its API key. Keys use a dedicated protected same-origin ingress
+Choose a saved connection to inspect its status and endpoint before replacing
+a key, disconnecting or opening model registration. For a new connection,
+choose the provider, check the endpoint, give the connection a short name and
+enter its API key. Keys use a dedicated protected same-origin ingress
 to Platform/Vault; they are never autosaved, included in advisor context, kept in
 browser storage or passed through the generic model request journal. Closing or
-changing connection clears unsent key material. Reload recovery stores only the
-original safe command/reference and reads the authenticated owner again.
+changing connection clears unsent key material. Reload recovery uses the
+original safe command or reference. After access was denied, check the
+original operation explicitly once you regain access.
 
 After an uncertain key write, check/reconcile the original operation. Never
-automatically resubmit credentials. Disconnect clears stored credentials and
-fences uncertain prior writes; reconnect requires a new key. Removing a connection
-requires resolving its model/routing references first. A confirmed revision
-conflict can be cleared after refresh and reviewed as a new command; uncertain
-completion retains its original identity. Configuration restoration never
+automatically resubmit credentials. Check the name before confirming.
+**Disconnect & clear key** keeps the connection and prevents an earlier
+uncertain write from reactivating it. Reconnecting requires a new key.
+**Remove connection** retires that connection permanently. Resolve model
+and routing references first. If the connection changes during review or a registered model blocks
+removal, return to the list and review the current record. An uncertain
+operation retains its original identity. Configuration restoration never
 restores provider keys or retired connections. Current state is read
 separately from an original operation's historical receipt.
 
@@ -110,8 +235,9 @@ owns durable connection state and receipts. Source alone does not activate them.
 
 ### Existing registration and routing
 
-1. Open Model Operations, **Models & routing**. The server reads admitted
-   backends, current configuration and caller-owned history through OOS.
+1. Open Model Operations, **Models & routing**. The Console reads current
+   configuration and health through OOS. Open **Operation history** to load
+   the first page. A pending request can be checked separately by reference.
    First registration needs no prior completed request or lifecycle receipt.
    The existing OOS connection and verified operator session are sufficient
    Console-side configuration.
@@ -146,8 +272,8 @@ owns durable connection state and receipts. Source alone does not activate them.
    command. Reload recovery retains only a request reference and reads the
    authenticated owner again. Paginated history is available independently.
 8. Cancellation reports only the owner's confirmed outcome. To restore saved
-   settings, use **Model setup → Restore settings**, select a previous revision,
-   and choose **Review restoration**. Confirming creates a new revision.
+   settings, use **Versions → Compare versions**, select a revision,
+   then choose **Restore configuration**. Confirming creates a new revision.
 
 The closed same-origin adapter routes are:
 
@@ -209,12 +335,12 @@ followed as local paths. Partial live configuration never falls back to fixtures
 2. Confirm the workspace status is `Current` and inspect the Platform-projected
    profile register.
 3. Select `Request Profile`.
-4. Choose the registered workflow and enter the profile name, purpose and reason.
-   Confirm the environment and most sensitive data; add optional operating rules.
-   Registered integration references are supplied by the system. A new integration
-   maintainer can use the explicit technical setup path instead.
-5. Inspect technical details if needed. Missing workflow setup is shown explicitly;
-   refresh it before submitting rather than inventing references.
+4. Select a **Console AI Capability** and enter the profile name, purpose and
+   reason. Confirm the environment, permitted input and most sensitive data.
+   The system supplies registered integration references.
+5. Inspect technical details if needed. If setup is unavailable, retry the
+   read. Integration maintainers with reviewed references can choose
+   **Integration maintainer — explicit references**.
 6. Submit the single form and read its separate recorded outcome.
 7. Inspect the OOS receipt. `submitted` means the request entered review; it
    does not mean Platform fulfillment, Security acceptance, or activation.
@@ -223,17 +349,16 @@ followed as local paths. Partial live configuration never falls back to fixtures
    requirements, owner next move and receipt history. Register polling cannot
    replace the selected scope.
 9. Choose the review action offered by current OOS state. Explicit approval
-   and rejection require a reason and decision reference/digest. Requested
-   changes have typed requirements with owners and next moves. **Revise intent**
+   and rejection require a reason. OOS records the decision reference and digest. Requested
+   changes have typed requirements with owners and next moves. **Revise review details**
    reuses the original typed form and identity; saving is separate from
    resubmitting. Existing multiple-environment scope is displayed and retained.
    The same bound operator may submit and explicitly review its caller-owned
    request; Platform fulfillment uses a distinct caller.
-10. Approval waits for the existing Platform fulfillment and Gary source-authoring
-    path. It does not edit the registry, select a model, grant credentials,
-    accept Security risk or activate runtime access. Refresh the original
-    record to read its actual owner outcome.
-11. After approved/applied, choose **Verify implementation**. Completion
+10. After approval, choose **View implementation** to check source changes
+    by Gary and the Platform result. Approval alone grants no credentials,
+    model selection, Security acceptance or runtime access.
+11. Once the change is applied, choose **Verify implementation**. Completion
     requires this request's original lifecycle receipt, merged readback and
     current OOS record. Its historical merged source is shown separately from
     today's registry; later changes cannot invalidate an earlier completed request.
@@ -266,8 +391,26 @@ The operating projection returns `complete` only when all of these agree:
 
 ## Failure And Recovery
 
-- `disconnected-preview`: no live configuration was selected. Fixture-backed
-  inspection remains explicit and `Request Profile` stays disabled.
+### When a dialog cannot load
+
+**Retry** repeats a read. **Check access again** repeats it after a sign-in
+or permission problem. A failed read does not submit a change. Keep the
+current request reference when the result of a submission is uncertain.
+
+| Where the failure appears | What to do |
+| --- | --- |
+| API connections | Choose **Retry connections**. During a temporary outage, a previously loaded list stays visible with changes paused. A failed first read shows the error in place of the form. |
+| API connections after a save | Keep the confirmed result. **Retry model register** checks model settings. **Retry connections** checks connection state. Neither resends a key. After a denial the Console hides connection details, clears unsent key material and keeps only the original reference for recovery. |
+| Request purpose profile | Retry capability setup or the recorded setup list in the affected panel. A draft stays editable. For a failed reference lookup, retry that reference. |
+| Change profile policy | Retry policy setup. This reads the current rules and submits no decision. |
+| Manage Requests | Retry the selected request, policy and implementation status, or implementation verification where it failed. Checking a recorded outcome does not repeat a decision. |
+| Local model runtime and Register model | Retry the inventory or discovery for the selected provider. An unavailable catalogue does not establish that the list is empty. |
+| Versions | Retry the selected version. If routing access is lost, open Versions again after access returns. Review the comparison before restoring. Identical versions have nothing to restore. |
+
+### Other interruptions
+
+- In `disconnected-preview`, **Request Profile** opens an editable example.
+  The preview labels the sample data and disables submission.
 - `invalid` or `offline`: restore the missing OOS binding, verified Console
   session, or exact Platform artifacts, then refresh. Do not copy credentials
   into the browser or substitute fixture evidence.
@@ -325,6 +468,10 @@ timer; Models & routing reads cached, expiring evidence. A current local metadat
 check is not a successful inference. Account presence is explicitly labelled
 connection unprobed; routine checks never start Codex or send project context.
 The primary health column follows the actual configured workflow route.
+The routing table, selected route, registration list and model details use
+one health report and the same clock. The Console updates them when the
+report or a recent success expires, without contacting the provider.
+If a connection has no observation, there is no check time to display for it.
 
 Select a registered model to inspect its accepted and observed runtime/digest.
 Choose **Verify & update registration** to test the current advertised model and
@@ -400,10 +547,13 @@ included in profile drafts, browser recovery references or advisor input.
 
 ### Single-form request preparation
 
-Open **Request Profile**, choose the registered workflow and enter the profile
-name, purpose and reason. Confirm the environment and most sensitive data; add
-extra rules only when needed. There is no separate review page in this form.
-The real request-review and activation decisions remain later actions.
+Open **Request Profile** and select the **Console AI capability**. On the left,
+read what the capability can do and enter the name, purpose and reason. Add
+review notes only when needed. On the right, confirm the environment, most
+sensitive data and permitted input. Check the defaults before changing limits.
+Open **Technical details** to inspect the supplied setup. Maintainers entering
+references manually use **Technical setup** in the same form. Submit once.
+Review and activation remain separate decisions.
 
 The server reads the current Platform workflow setup. It supplies the responsible
 repository, registered caller bindings and the output schema with its actual
@@ -421,11 +571,10 @@ retains original-request recovery. The separate result dialog names the recorded
 review and implementation states, links to the original request and does not
 claim approval or activation. Pending requests cannot close or double-submit.
 
-**New integration — technical setup** preserves the existing full-reference
-path for integration maintainers and workflows that are not registered yet.
-It is not the ordinary requester path. Revisions retain their original supporting
-references; maintainers can explicitly edit technical setup when the reviewed
-change requires it. Requested changes can be revised and submitted for review
+**Integration maintainer — explicit references** opens **Technical setup**
+for an existing integration. This form cannot create an integration.
+Revisions retain their original supporting references. Maintainers can edit
+technical setup when the reviewed change requires it. Requested changes can be revised and submitted for review
 through the existing native review actions.
 
 Automatic preparation requires the separately accepted Platform metadata
@@ -436,15 +585,25 @@ all real submit/review/account/key effects disabled.
 
 ### Request history layout
 
-**Manage Requests** presents original Request details and Review side by side,
-with Request events below. Select a human-labelled recorded request, or use the
-secondary **Find by reference** lookup. Explicit lookup can read an original
-request outside the current register list; its identity stays selected.
+**Manage Requests** lists requests on the left. Select one to see its details
+and outcome on the right. While a decision is pending, review the requested
+policy and any required Security acceptance beside the request. **View request
+history** opens the request timeline. Use **Find by reference** to select a
+request outside the current page.
+
+For an approved policy request choose **View implementation**. This opens the
+operation, its events and available verification or rollback actions together.
+An approved request can still have a declined source change. Check both the
+decision and the running state. If status cannot be read, **Retry** checks it
+again without submitting a command. Return to the request if its revision
+changed.
 
 **Review action** starts at **Choose an action**. Only the existing native
-transitions are offered. Approval and rejection still require the actual saved
-decision record reference and SHA-256 digest; the Console does not create this
-evidence or infer a decision. Successful commands show **Review recorded** and
+transitions are offered. For approval or rejection, choose the action, enter
+a reason and select **Record reviewed action**. OOS binds that decision to
+the operator and request revision and generates the reference and SHA-256
+digest. Security acceptance is a separate decision when required.
+Successful commands show **Review recorded** and
 the authoritative updated states/events. Unknown outcomes retain the original
 frozen command and read/retry recovery. Implementation verification is available
 when the original request is approved and applied.
@@ -464,9 +623,9 @@ disabled in the labelled disconnected design preview.
 ### Bounded history and retained outcomes maintenance
 
 The Purpose profile register reads its current Platform source independently.
-It does not enumerate profile requests on the15-second register poll. Opening
-Manage Requests loads25 caller-scoped summaries through the existing OOS list
-with `view=summary`; Previous and Next retain native cursors. Full current
+It does not enumerate profile requests on the 15-second register poll. Opening
+Manage Requests loads 25 caller-scoped summaries through the existing OOS list
+with `view=summary`. Previous and Next retain native cursors. Full current
 evidence is read only for the selected request, including direct reference
 lookup outside the visible page. Page failure offers Retry without clearing the
 profile register or an independently loaded original request. Summary rows are
@@ -477,15 +636,20 @@ Changing records or reading another reference requires explicit discard when
 review text, evidence or requested changes are unsaved. Merely typing a lookup
 reference does not change the active review. Uncertain accepted commands retain
 their original recovery path. Connection operations retain confirmed receipts
-when later current-state or model-register reads fail; those read errors are
-reported separately and edits remain blocked until current source is available.
+when later reads of the current state or model register fail temporarily.
+The Console reports these failures separately and blocks edits until it can
+confirm the current state. A permission denial clears the protected view.
+After access returns, check the original request to see the outcome again.
 
-The native private JSON store still verifies and reads its state once per
-requested page. This removes automatic history polling, event-body projection
-and per-row detail fan-out; it does not claim an indexed storage backend or a
-frozen snapshot across independently requested pages. Existing-profile lifecycle
-coverage remains a separate design checkpoint.
-
+The profile request service reuses its ordered summaries until the private
+file revision changes. Reviewing a profile request still reads its current
+source separately. Opening an approved request does not start an implementation
+check. Opening **View implementation** reads the current status and checks the
+request identifier and revision before offering actions. For operations, the
+service checks the journal revision
+before reusing verified records for a page or the selected detail. Changes
+require verification of the entire file. Each write reads the current file
+under its own lock. Neither list authorizes a write.
 
 ## Purpose-profile lifecycle maintenance
 
@@ -500,9 +664,11 @@ its requirements. Workflow and service restrictions need their respective
 maintainers. For a Security decision, use **Manage Requests** to find the
 original activation or exception request.
 
-Choose the change, confirm data sensitivity and give a reason. Use **Check
-impact** to verify affected workflows before **Submit for review**. This
-opens a request for review. The browser cannot execute commands, choose
+Choose the change, confirm data sensitivity and give a reason. **Check impact**
+opens **Review the policy change** in place of the form. Check the affected
+workflows and activation requirements. **Back to edit** keeps the draft.
+Check impact again after edits or a change in the current policy.
+Only **Submit for review** opens a request for review. The browser cannot execute commands, choose
 a checkout or supply an arbitrary target or source digest.
 
 History records approve/reject with its reason as a real OOS decision artifact.
@@ -540,7 +706,7 @@ An installed capability can have several named permission profiles. Create one
 from its registered setup, set permitted-input rules and supported operating
 limits, and submit it through the existing request/review/source path. The result
 is suspended and unselected. Activation needs the separate Security decision.
-Then use **Models & routing → Permission profiles** to explicitly select its
+Then use **Models & routing → Choose permission profile** to explicitly select its
 active profile. The current model-configuration revision guards that selection;
 progress, uncertain completion and recovery use the same original operation.
 Selecting a profile does not register a model or change its reasoning effort.
@@ -579,7 +745,18 @@ extensions still require source review and exact composed operating acceptance.
 The routing register shows the effective settings resolved by Platform.
 Source-editor assistance can inherit from its source-authoring workflow.
 The system default is listed separately from the managed workflows. Saved
-fallbacks and fallbacks with current health evidence are separate counts.
+fallbacks remain listed even when verification is due.
+
+**Fallbacks with recent success** counts saved choices whose model passed a
+verification or completed a request within the last 15 minutes. A later
+failure, a changed registration or a lost connection disqualifies that
+model. A matching Ollama catalogue or a verified account alone cannot
+qualify it. An older success remains visible in the model details with its
+original time. An expired report, a different configuration revision or a
+missing or unknown fallback observation makes the count **Unknown**. A
+confirmed zero means none of the saved choices currently qualify. The count
+does not predict whether a particular request will succeed or change which
+fallbacks the service tries.
 If the readback is missing or belongs to a different configuration revision,
 the Console marks inherited routing unavailable.
 
@@ -589,9 +766,19 @@ fallback can still need verification. Remove a model only after its saved
 routing references have been changed; the removal dialog names the model
 before submitting. A connection with registered models cannot be unregistered.
 
-Use **History** to inspect a command's result. If a request's result
+In **Review routing**, **Check current settings** keeps unsaved edits.
+Wait for the version check before saving. Retry a failed check. If settings
+have changed, review the new version before editing again. **Discard draft**
+removes unsaved changes after confirmation.
+
+Use **Operation history** to inspect a command's result. If a request's result
 is uncertain, check the original reference before retrying. To restore prior
-settings, open **Restore settings** in Model setup. Choose a retained revision
+settings, open **Versions** and choose **Compare versions**. Select a retained revision
 and review its routing, registration
-and permission differences before submitting. Restoration records a new
+and permission differences before choosing **Restore configuration**. Restoration records a new
 revision. Historical configuration evidence stays available.
+
+If someone changes settings during comparison, **Reload current settings**
+and compare again. The outdated comparison disappears. Restore stays disabled
+if the reload fails. If only the selected version failed to load, retry that
+version. After access is restored, reopen **Versions** and select it again.

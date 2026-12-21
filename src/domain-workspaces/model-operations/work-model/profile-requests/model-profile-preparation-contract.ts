@@ -16,12 +16,15 @@ export function assertModelProfileRequestOptions(value:unknown):ModelProfileRequ
  return value as ModelProfileRequestOptions;
 }
 export function modelProfileRequestSubmission(draft:ModelProfileRequestDraft){
- const{workflowId,setupDigest,policyChanges,...legacy}=draft;
+ const{workflowId,setupDigest,policyChanges:edited,...legacy}=draft;
+ const policyChanges=edited?.allowed_data_scope
+   ? {...edited,allowed_data_scope:edited.allowed_data_scope.map(value=>value.trim()).filter(Boolean)}
+   : edited;
  return workflowId?{requestId:draft.requestId,workflowId,setupDigest:setupDigest??'',displayName:draft.displayName,purpose:draft.purpose,environment:draft.environment,dataClassification:draft.dataClassification,justification:draft.justification,operationalExpectations:draft.operationalExpectations,...(policyChanges?{policyChanges}:{})}:legacy;
 }
 export function preparedModelProfileInput(value:unknown){
  const row=exact(value,['requestId','workflowId','setupDigest','displayName','purpose','environment','dataClassification','justification','operationalExpectations',...(Object.hasOwn(record(value),'policyChanges')?['policyChanges']:[])]);
- if(!/^model-profile-request:[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(String(row.requestId))||!text(row.workflowId,300)||!digest.test(String(row.setupDigest))||!text(row.displayName,160)||!text(row.purpose,2000)||!text(row.justification,2000)||!['dev-integration','stage','prod'].includes(String(row.environment))||!['public','internal','confidential','restricted'].includes(String(row.dataClassification))||typeof row.operationalExpectations!=='string'||row.operationalExpectations.length>10000)throw Error('Complete the profile details and select a current workflow setup.');
+ if(!/^model-profile-request:[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(String(row.requestId))||!text(row.workflowId,300)||!digest.test(String(row.setupDigest))||!text(row.displayName,160)||!text(row.purpose,1000)||!text(row.justification,2000)||!['dev-integration','stage','prod'].includes(String(row.environment))||!['public','internal','confidential','restricted'].includes(String(row.dataClassification))||typeof row.operationalExpectations!=='string'||row.operationalExpectations.length>10000)throw Error('Complete the profile details and select a current workflow setup.');
  let changes:ModelProfileRequestDraft['policyChanges'];
  if(row.policyChanges){const policy=record(row.policyChanges);if(Object.keys(policy).some(k=>!['allowed_data_scope','runtime_limits'].includes(k)))throw Error('Choose supported operating rules.');
  if(policy.allowed_data_scope!==undefined&&(!Array.isArray(policy.allowed_data_scope)||policy.allowed_data_scope.length<1||policy.allowed_data_scope.length>20||policy.allowed_data_scope.some(v=>!text(v,500))))throw Error('Use one to twenty allowed-input rules.');

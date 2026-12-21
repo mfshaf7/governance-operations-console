@@ -212,3 +212,16 @@ test("restoration reads the exact retained revision without issuing a command", 
   assert.equal(calls[0].options.method, "GET");
   await assert.rejects(() => client(retained).configuration(4), /incomplete or conflicting/);
 });
+
+test("history list requests summaries and rejects detail leakage and duplicate records",async()=>{
+  const calls=[];
+  const row={request_id:"model:test",action:"model.register",target:"sample",state:"completed",updated_at:"2026-01-01T10:00:00Z"};
+  const value={requests:[row],next_cursor:null};
+  const page=await client(value,calls).list(null,new URLSearchParams({q:"Verify model",limit:"25"}));
+  const url=new URL(calls[0].url);
+  assert.deepEqual(Object.fromEntries(url.searchParams),{q:"Verify model",limit:"25",view:"summary"});
+  assert.deepEqual(page,value);
+  for (const requests of [[{...row,history:[]}],[row,row],[{...row,updated_at:"none"}]]) {
+    await assert.rejects(client({ requests, next_cursor: null }).list(), { code: "model_operations_owner_evidence_invalid", status: 502 });
+  }
+});

@@ -60,7 +60,7 @@ export const guard = {
       'case "retired":',
       'case "suspended":',
       'id: "available"',
-      'label: "Available"',
+      'label: "Permitted"',
       'id: "blocked"',
       'label: "Blocked"',
       'id: "suspended"',

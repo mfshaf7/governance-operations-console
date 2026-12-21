@@ -92,7 +92,7 @@ export function ModelProfileDashboard({onClose,onOpenRouting,onManageRequests,pr
             </TerasPanel>
 
             <TerasPanel frame="padded" treatment="neutral" spacing="normal">
-              <TerasPanelHeader kicker="Who can use this profile" title="Permitted workflows" description={view.summaryOnly ? "Listed by the profile policy. Actual requests still pass their normal context and access checks." : "Eligibility is reported separately for each workflow."}
+              <TerasPanelHeader kicker="Who can use this profile" title="Calling integrations" description={view.summaryOnly ? "One integration can run several tasks. Each request still needs permission. Check model verification in Models & routing." : "Eligibility is reported separately for each workflow."}
                 statusLabel={`${profile.consumers.length} listed`} statusTone="info" />
               {profile.consumers.length ? <TerasList>{profile.consumers.map(consumer=><TerasStatusItem key={consumer.callerId}
                 label={consumer.callerWorkflow.replace(/[-_]/g," ")} detail={consumer.callerRepo}

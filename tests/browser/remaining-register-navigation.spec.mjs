@@ -81,7 +81,10 @@ test('Model register paging distinguishes an automatic selection from an explici
  await editor.getByRole('button',{name:'Back to Models & routing',exact:true}).click();
  await checkSelection(workspace,'AI workflow routing','Workflow routing pages','workflow');
  await workspace.getByRole('searchbox',{name:'Search workflows',exact:true}).fill('no_matching_workflow');
- await expect(workspace.getByText('This selection is outside the current results.',{exact:true})).toBeVisible();
+ await expect(workspace.getByText('No workflows match these filters.',{exact:true})).toBeVisible();
+ await expect(workspace.getByRole('button',{name:'Review routing',exact:true})).toHaveCount(0);
+ await workspace.getByRole('searchbox',{name:'Search workflows',exact:true}).clear();
+ await expect(workspace.getByRole('table',{name:'AI workflow routing'}).locator('tr[aria-selected=true]')).toHaveCount(1);
  await workspace.getByRole('button',{name:'Models & connections',exact:true}).click();
  await checkSelection(registrations,'Registered models','Registered models pages','model',1);
  await registrations.getByRole('button',{name:'Next',exact:true}).click();
@@ -104,7 +107,7 @@ for(const width of [1280,1700]){
   const h=await openModelRegisters(page);
   const w=page.getByRole('dialog',{name:'Model Operations',exact:true}),profiles=w.getByRole('navigation',{name:'Purpose profiles pages',exact:true});
   await expect(profiles.getByRole('status')).toHaveText('Showing 1–25 of 61 · Page 1');await expect(w.locator('tbody tr')).toHaveCount(25);
-  await expect(w.getByRole('columnheader')).toHaveText(['No.','Profile','Lifecycle','Availability','Model selection','Action']);
+  await expect(w.getByRole('columnheader')).toHaveText(['No.','Profile','Lifecycle','Policy access','Integrations','Action']);
   for(const expected of ['Showing 26–50 of 61 · Page 2','Showing 51–61 of 61 · Page 3']){await profiles.getByRole('button',{name:'Next',exact:true}).click();await expect(profiles.getByRole('status')).toHaveText(expected);}
   await expect(w.locator('tbody tr').first().getByRole('cell').first()).toHaveText('51');
   await expect(w.locator('tbody tr')).toHaveCount(11);await expect(profiles.getByRole('button',{name:'Next',exact:true})).toBeDisabled();
@@ -178,7 +181,14 @@ for(const width of [1280,1700]){
  });
 }
 
-test('Model operation history keeps its page after inspection and retries transient failures',async({page})=>{
+// Operation history reads a summary page first. Only opening a row reads the full record.
+function operationSummary(row) {
+ return {request_id:row.request_id, state:row.state, action:row.request.action,
+   target:row.request.input.model ?? row.request.input.backend_id ?? 'Configuration',
+   updated_at:row.history.at(-1).occurred_at};
+}
+
+test('Model operation history keeps its page after inspection and retries transient failures', {tag:'@smoke'}, async({page})=>{
  const seed=structuredClone(fixture.operations.find(item => item.request_id === 'model-operation:design-sample'));
  seed.request.expected_configuration_revision=fixture.registry.configuration.revision-1;seed.applied_configuration=fixture.registry.configuration;seed.owner_receipt={command_id:seed.owner_command_id,command_digest:fixture.registry.configuration.digest,actor:'operator:synthetic',action:seed.request.action,previous_revision:seed.request.expected_configuration_revision,revision:fixture.registry.configuration.revision,configuration_digest:fixture.registry.configuration.digest,receipt_digest:fixture.registry.configuration.digest};
  const operations=Array.from({length:201},(_,i)=>JSON.parse(JSON.stringify(seed).replaceAll(seed.request_id,'model-operation:history-'+String(i).padStart(3,'0'))));
@@ -187,9 +197,9 @@ test('Model operation history keeps its page after inspection and retries transi
   if(path==='/api/model-operations'){await route.fulfill({json:{mode:'live',status:'current',observedAt:new Date().toISOString(),requests:[],source:{authority:'platform-engineering'},readModel:fixture.readModel}});return true;}
   if(path==='/api/model-operations/runtime/registry'){await route.fulfill({json:fixture.registry});return true;}
   if(path==='/api/model-operations/runtime/requests'){
-   const offset=Number(url.searchParams.get('cursor')??0);cursors.push(offset);
+   const offset=Number(url.searchParams.get('cursor')??0),limit=Number(url.searchParams.get('limit'));cursors.push(offset);
    if(denied&&offset===200){await route.fulfill({status:503,json:{error:'Synthetic history read unavailable'}});return true;}
-   await route.fulfill({json:{requests:operations.slice(offset,offset+100),next_cursor:offset+100<operations.length?String(offset+100):null}});return true;
+   await route.fulfill({json:{requests:operations.slice(offset,offset+limit).map(operationSummary),next_cursor:offset+limit<operations.length?String(offset+limit):null}});return true;
   }
   if(path.startsWith('/api/model-operations/runtime/requests/')){const id=decodeURIComponent(path.split('/').at(-1));originals.push(id);await route.fulfill({json:operations.find(row=>row.request_id===id)});return true;}
   return false;
@@ -198,6 +208,7 @@ test('Model operation history keeps its page after inspection and retries transi
  const d=page.getByRole('dialog').last(),pager=d.getByRole('navigation',{name:'Model operation history pages',exact:true});
  await pager.getByRole('button',{name:'Model operation history rows per page',exact:true}).click();await page.getByRole('option',{name:'100',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 1–100 · Page 1');await pager.getByRole('button',{name:'Next',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 101–200 · Page 2');
  await pager.getByRole('button',{name:'Next',exact:true}).click();await expect(pager.getByRole('status')).toHaveText('Showing 201–201 · Page 3');
+ expect(originals).toEqual([]);
  await d.getByRole('table',{name:'Recorded model operations',exact:true}).getByRole('row').filter({hasText:'Verify model'}).click();
  await expect.poll(()=>originals.at(-1)).toBe('model-operation:history-200');
  await expect(d.getByRole('region',{name:'Event details'})).toContainText('Result verified');
@@ -211,8 +222,10 @@ test('Model operation history keeps its page after inspection and retries transi
  expect(cursors).toContain(100);expect(cursors).toContain(200);expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);
 });
 
-test('Model event inspection keeps recovery and sign-in bound to the latest state', async ({ page }) => {
+test('Model event inspection keeps recovery and sign-in bound to the latest state', {tag:'@smoke'}, async ({ page }) => {
   const row = structuredClone(fixture.operations.find(item => item.request_id === 'model-operation:design-sample'));
+  const initialTime = new Date('2026-12-21T10:00:00Z');
+  await page.clock.install({time:initialTime});
   row.state = 'awaiting-account';
   row.next_action = 'complete-account-sign-in';
   row.request.action = 'account.login.start';
@@ -223,15 +236,18 @@ test('Model event inspection keeps recovery and sign-in bound to the latest stat
   };
   row.history[2].state = row.state;
   const requestReads = [];
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
   const h = await open(page, 'MODEL', async (route, {path}) => {
     if (path === '/api/model-operations') {
       await route.fulfill({json:{mode:'live',status:'current',observedAt:new Date().toISOString(),requests:[],source:{authority:'platform-engineering'},readModel:fixture.readModel}});
     } else if (path === '/api/model-operations/runtime/registry') {
       await route.fulfill({json:fixture.registry});
     } else if (path === '/api/model-operations/runtime/requests') {
-      await route.fulfill({json:{requests:[row],next_cursor:null}});
+      await route.fulfill({json:{requests:[operationSummary(row)],next_cursor:null}});
     } else if (path.startsWith('/api/model-operations/runtime/requests/')) {
       requestReads.push(decodeURIComponent(path.split('/').at(-1)));
+      if (requestReads.length === 2) await gate;
       await route.fulfill({json:row});
     } else return false;
     return true;
@@ -241,6 +257,8 @@ test('Model event inspection keeps recovery and sign-in bound to the latest stat
   const button = name => history.getByRole('button',{name,exact:true});
   await setup.getByRole('radio',{name:'Models & routing',exact:true}).click();
   await setup.getByRole('button',{name:'Operation history',exact:true}).click();
+  await expect(history.getByRole('row').filter({hasText:'Connect account'})).toBeVisible();
+  await page.clock.pauseAt(new Date(initialTime.getTime()+120000));
   await history.getByRole('row').filter({hasText:'Connect account'}).click();
   await expect(button('Open account sign-in')).toBeEnabled();
   await expect(history).toContainText('SAMPLE-CODE');
@@ -259,7 +277,17 @@ test('Model event inspection keeps recovery and sign-in bound to the latest stat
   };
   row.account_login = null;
   update('unknown','reconcile-original-operation','account-progress-unavailable');
-  await button('Check original request').click();
+  try {
+    await button('Check original request').click();
+    await expect.poll(()=>requestReads.length).toBe(2);
+    await page.screenshot({path:test.info().outputPath('operation-wait.png')});
+    const waiting=button('Checking…');
+    await expect(waiting).toBeDisabled();
+    await expect(button('Cancel operation')).toBeDisabled();
+    await expect(button('Open account sign-in')).toBeDisabled();
+    await page.clock.fastForward(4500);
+    expect(requestReads).toHaveLength(2);
+  } finally {release();}
   await expect(button('Reconcile original operation')).toBeEnabled();
   await expect(button('Open account sign-in')).toHaveCount(0);
   await expect(history).not.toContainText('SAMPLE-CODE');
@@ -286,11 +314,13 @@ test('Model restoration compares only the selected revision and blocks a stale r
   previous.digest = previous.history[0].digest;
   previous.configuration.default.primary.effort = 'medium';
   const reads = [];
+  let current=fixture.registry, unavailable=false;
   const h = await open(page, 'MODEL', async (route, {path}) => {
     if (path === '/api/model-operations') {
       await route.fulfill({json:{mode:'live',status:'current',observedAt:new Date().toISOString(),requests:[],source:{authority:'platform-engineering'},readModel:fixture.readModel}});
     } else if (path === '/api/model-operations/runtime/registry') {
-      await route.fulfill({json:fixture.registry});
+      if (unavailable) await route.fulfill({status:503,json:{error:'Offline'}});
+      else await route.fulfill({json:current});
     } else if (path === '/api/model-operations/runtime/requests') {
       await route.fulfill({json:{requests:[], next_cursor:null}});
     } else if (path.startsWith('/api/model-operations/runtime/configuration/')) {
@@ -314,10 +344,29 @@ test('Model restoration compares only the selected revision and blocks a stale r
   await comparison.getByRole('button',{name:'Back to versions',exact:true}).click();
   previous.current_revision++;
   await picker.getByRole('button',{name:'Compare versions'}).click();
+  await expect(confirm).toBeDisabled();
+  await expect(comparison).not.toContainText('Reading the retained revision');
+  await page.screenshot({path:test.info().outputPath('restore-changed.png')});
   await expect(comparison).toContainText('Settings changed');
+  await expect(comparison).not.toContainText('Revision unavailable');
   await expect(confirm).toBeDisabled();
   await expect(comparison).not.toContainText('Medium');
   expect(reads).toEqual(Array(2).fill('/api/model-operations/runtime/configuration/0'));
+  current=structuredClone(fixture.registry);
+  current.configuration.revision++;
+  current.routing.configuration_revision=++current.configuration.current_revision;
+  const reload=comparison.getByRole('button',{name:'Reload current settings'});
+  unavailable=true;
+  await reload.click();
+  await expect(comparison.getByRole('alert')).toContainText('Couldn’t reload current settings');
+  await expect(confirm).toBeDisabled();
+  unavailable=false;
+  await reload.click();
+  await expect(picker).toContainText('Current version · 2');
+  await picker.getByRole('button',{name:'Compare versions'}).click();
+  const updated=page.getByRole('dialog',{name:'Version 2 → Version 0',exact:true});
+  await expect(updated.getByRole('button',{name:'Restore configuration'})).toBeEnabled();
+  expect(reads).toHaveLength(3);
   expect(h.writes).toEqual([]);
   expect(h.errors).toEqual([]);
 });

@@ -26,7 +26,7 @@ type TerasDialogMetadataTableProps = {
 };
 
 type TerasDialogMetadataProps =
-  | (TerasDialogMetadataTableProps & { presentation?: "compact"; surface?: "dark" | "soft" })
+  | (TerasDialogMetadataTableProps & { presentation?: "compact"; fit?: "content"; surface?: "dark" | "soft" })
   | (TerasDialogMetadataTableProps & { presentation: "table" })
   | {
       columns?: 1 | 2 | 3;
@@ -80,7 +80,8 @@ export function TerasDialogMetadata(props: TerasDialogMetadataProps) {
 
   return (
     <div className={cx(styles.recordTableShell, styles.terasDialogMetadataCompact)}
-      aria-label={viewportLabel} data-surface={props.surface ?? "dark"} role="region" tabIndex={0}>
+      aria-label={props.fit ? undefined : viewportLabel} data-fit={props.fit} data-surface={props.surface ?? "dark"}
+      role={props.fit ? undefined : "region"} tabIndex={props.fit ? undefined : 0}>
       <table aria-label={props.ariaLabel}>
         <tbody>
           {props.items.map((item, index) => (
