@@ -19,13 +19,13 @@ test("governed maturity drafts expose narrative fields and preserve manual field
   assert.equal(next.objective, "Manual objective"); assert.equal(next.decision, draft.decision);
   assert.deepEqual(next.scope.included, draft.scope.included);
   assert.deepEqual(applyCandidateAdvisorEdits(next, [{ field: "scope.included", value: fields.find((field) => field.key === "scope.included").value }]).scope.included, draft.scope.included);
-  assert.throws(() => applyCandidateAdvisorEdits(draft, [{ field: "objective", value: "Partial overwrite" }, { field: "scope.included", value: "x".repeat(121) }]));
+  assert.throws(() => applyCandidateAdvisorEdits(draft, [{ field: "objective", value: "Partial overwrite" }, { field: "scope.included", value: "x".repeat(121) }]), /Candidate scope requires/);
   assert.equal(draft.objective, "Manual objective");
-  assert.throws(() => applyCandidateAdvisorEdits(draft, [{ field: "decision", value: "promote-candidate" }]));
+  assert.throws(() => applyCandidateAdvisorEdits(draft, [{ field: "decision", value: "promote-candidate" }]), /Candidate field is not available/);
   const baseline = baselinePromotionDraftFromRecord(null);
   assert.ok(!baselineAdvisorFields(baseline).some((field) => field.key === "decision"));
   assert.equal(applyBaselineAdvisorEdits(baseline, [{ field: "baselineTitle", value: "Requested title" }]).decision, baseline.decision);
-  assert.throws(() => applyBaselineAdvisorEdits(baseline, [{ field: "decision", value: "approve-baseline" }]));
+  assert.throws(() => applyBaselineAdvisorEdits(baseline, [{ field: "decision", value: "approve-baseline" }]), /Baseline field is not available/);
 });
 
 test("Candidate Promotion requires structured audience, proof, and scope truth", () => {

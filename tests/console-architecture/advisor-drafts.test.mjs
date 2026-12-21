@@ -46,7 +46,7 @@ test("larger complete architecture scopes are restricted to both Work Design rol
   assert.deepEqual(JSON.parse(context).observations, content);
   for (const role of ["work-design-context", "work-design-tree"])
     assert.equal(assertAdvisorScope({ ...scope(), role, context }).context, context);
-  assert.throws(() => assertAdvisorScope({ ...scope(), context }));
+  assert.throws(() => assertAdvisorScope({ ...scope(), context }), /Advisor text is absent or exceeds/);
   assert.throws(() => advisorWorkContext({ architecture: "x".repeat(64001) }, { provided: [], unavailable: [] }, 64000), /no evidence was silently removed/);
 });
 
@@ -77,10 +77,13 @@ test("every general draft-advisor role consumes only its selected text field and
     assert.deepEqual(answer.edits, []);
     const edit = { field: key, value: "Requested explanatory draft" };
     assert.deepEqual(parseAdvisorReply(JSON.stringify(draft([edit])), local).edits, [edit]);
-    for (const invalid of [draft([edit, { field: "unselected-field", value: "Must not apply" }]),
-      draft([{ field: key, value: "x".repeat(101) }]), { ...answer, edits: [edit] }])
-      assert.throws(() => parseAdvisorReply(JSON.stringify(invalid), local));
-    assert.throws(() => parseAdvisorReply(JSON.stringify(draft([edit])), { ...local, readOnly: true }));
+    for (const [invalid, expectedFailure] of [
+      [draft([edit, { field: "unselected-field", value: "Must not apply" }]), /unavailable or duplicate draft target/],
+      [draft([{ field: key, value: "x".repeat(101) }]), /Advisor text is absent or exceeds/],
+      [{ ...answer, edits: [edit] }, /cannot edit drafts/],
+    ])
+      assert.throws(() => parseAdvisorReply(JSON.stringify(invalid), local), expectedFailure);
+    assert.throws(() => parseAdvisorReply(JSON.stringify(draft([edit])), { ...local, readOnly: true }), /draft is read-only/);
     assert.equal(local.fields[0].value, "Retained manual draft");
   }
 });
@@ -100,7 +103,7 @@ test("System Health troubleshooting is a read-only advisor scope", () => {
   }), diagnostic).edits, []);
   assert.throws(() => parseAdvisorReply(JSON.stringify(draft([
     { field: "state", value: "verified" },
-  ])), diagnostic));
+  ])), diagnostic), /draft is read-only/);
 });
 
 test("system-context answers cannot edit a retained architecture; an explicit draft keeps manual source and geometry", () => {
@@ -114,7 +117,7 @@ test("system-context answers cannot edit a retained architecture; an explicit dr
   });
   const answer = parseAdvisorReply(JSON.stringify({ intent: "answer", message: "A plan/code/test list does not describe how the system works.", edits: [] }), descriptor);
   assert.deepEqual(answer.edits, []);
-  assert.throws(() => parseAdvisorReply(JSON.stringify({ ...answer, edits: [{ field: "note", value: "Unrequested replacement" }] }), descriptor));
+  assert.throws(() => parseAdvisorReply(JSON.stringify({ ...answer, edits: [{ field: "note", value: "Unrequested replacement" }] }), descriptor), /cannot edit drafts/);
   const proposed = parseAdvisorReply(JSON.stringify({ intent: "draft", message: "Add the requested system interaction; retain the reviewed note.", edits: [{ field: "board", value: {
     addItems: [{ id: "system-interface", kind: "component", label: "Application interface", detail: "Proposed request boundary", x: 420.25, y: 100.5 }],
   } }] }), descriptor);
@@ -143,7 +146,7 @@ test("an empty Context board advertises card choices accepted by the real draft 
     const reply = assertAdvisorReply(draft([{ field: "board", value }]), transmitted);
     assert.equal(applyContextBoardAdvisorPatch(empty, reply.edits[0].value).customItems[0].kind, kind);
   }
-  assert.throws(() => applyContextBoardAdvisorPatch(empty, { addItems: [{ id: "invalid", kind: "box", label: "Unsupported", detail: "", x: 0, y: 0 }] }));
+  assert.throws(() => applyContextBoardAdvisorPatch(empty, { addItems: [{ id: "invalid", kind: "box", label: "Unsupported", detail: "", x: 0, y: 0 }] }), /Invalid board card/);
   assert.deepEqual(empty.customItems, []);
 });
 
@@ -160,7 +163,7 @@ test("Context note proposals stay consumable by the native 8000-character note c
     const value = "n".repeat(size);
     assert.equal(parseAdvisorReply(JSON.stringify(draft([{ field: "note", value }])), descriptor).edits[0].value, value);
   }
-  assert.throws(() => parseAdvisorReply(JSON.stringify(draft([{ field: "note", value: "n".repeat(8001) }])), descriptor));
+  assert.throws(() => parseAdvisorReply(JSON.stringify(draft([{ field: "note", value: "n".repeat(8001) }])), descriptor), /Advisor text is absent or exceeds/);
   assert.equal(descriptor.fields[0].value, current);
 });
 
@@ -171,19 +174,19 @@ test("draft advisor constructs the current canonical request envelope instead of
   assert.equal(request.mode, "focused"); assert.equal(request.message, "Draft my summary");
   assert.equal(request.candidate.scope, "page"); assert.equal(request.invocationNonce, invocation);
   assert.deepEqual(request.session, session);
-  assert.throws(() => buildAdvisorAgentRequest(scope(), "", session, invocation));
-  assert.throws(() => buildAdvisorAgentRequest(scope(), "Draft my summary", session, "not-a-valid-nonce"));
+  assert.throws(() => buildAdvisorAgentRequest(scope(), "", session, invocation), /message is required/);
+  assert.throws(() => buildAdvisorAgentRequest(scope(), "Draft my summary", session, "not-a-valid-nonce"), /invocation nonce is invalid/);
 });
 
 test("question and clarification proposals cannot contain edits; final or foreign fields never become draft targets", () => {
   for (const intent of ["answer", "clarify"]) {
     assert.equal(assertAdvisorReply({ intent, message: "Explanation", edits: [] }, scope()).edits.length, 0);
-    assert.throws(() => assertAdvisorReply({ intent, message: "Explanation", edits: [{ field: "summary", value: "overwrite" }] }, scope()));
+    assert.throws(() => assertAdvisorReply({ intent, message: "Explanation", edits: [{ field: "summary", value: "overwrite" }] }, scope()), /cannot edit drafts/);
   }
-  for (const key of ["approve", "status", "decision", "__proto__"]) assert.throws(() => assertAdvisorScope({ ...scope(), fields: [{ key, label: key, value: "" }] }));
-  assert.throws(() => assertAdvisorReply(draft([{ field: "approve", value: "yes" }]), scope()));
-  assert.throws(() => assertAdvisorReply(draft([{ field: "summary", value: "A" }, { field: "summary", value: "B" }]), scope()));
-  assert.throws(() => assertAdvisorReply(draft([{ field: "summary", value: "A" }]), { ...scope(), readOnly: true }));
+  for (const key of ["approve", "status", "decision", "__proto__"]) assert.throws(() => assertAdvisorScope({ ...scope(), fields: [{ key, label: key, value: "" }] }), /duplicate or final-decision fields/);
+  assert.throws(() => assertAdvisorReply(draft([{ field: "approve", value: "yes" }]), scope()), /unavailable or duplicate draft target/);
+  assert.throws(() => assertAdvisorReply(draft([{ field: "summary", value: "A" }, { field: "summary", value: "B" }]), scope()), /unavailable or duplicate draft target/);
+  assert.throws(() => assertAdvisorReply(draft([{ field: "summary", value: "A" }]), { ...scope(), readOnly: true }), /draft is read-only/);
 });
 
 test("draft scope fingerprints bind the selected source and manual content independently of transport and read-only formatting", () => {
@@ -195,10 +198,10 @@ test("draft scope fingerprints bind the selected source and manual content indep
 });
 
 test("malformed, executable, oversized and unavailable-choice replies fail before local editing", () => {
-  assert.throws(() => parseAdvisorReply("run shell command", scope()));
-  assert.throws(() => parseAdvisorReply('{"intent":"draft","message":"x","edits":[],"execute":"anything"}', scope()));
-  assert.throws(() => assertAdvisorReply(draft([{ field: "summary", value: "x".repeat(24001) }]), scope()));
-  assert.throws(() => assertAdvisorReply(draft([{ field: "summary", value: "unavailable" }]), { ...scope(), fields: [{ ...scope().fields[0], allowedValues: ["valid"] }] }));
+  assert.throws(() => parseAdvisorReply("run shell command", scope()), /unstructured advice/);
+  assert.throws(() => parseAdvisorReply('{"intent":"draft","message":"x","edits":[],"execute":"anything"}', scope()), /Unexpected advisor data field/);
+  assert.throws(() => assertAdvisorReply(draft([{ field: "summary", value: "x".repeat(24001) }]), scope()), /Advisor text is absent or exceeds/);
+  assert.throws(() => assertAdvisorReply(draft([{ field: "summary", value: "unavailable" }]), { ...scope(), fields: [{ ...scope().fields[0], allowedValues: ["valid"] }] }), /invalid field choice/);
   assert.equal(parseAdvisorReply('```json\n{"intent":"answer","message":"Hello","edits":[]}\n```', scope()).intent, "answer");
 });
 
@@ -218,11 +221,11 @@ test("diagram drafting preserves manual cards, sketches and core positions and c
 test("a malformed diagram transaction makes no partial changes and cannot link unknown or removed nodes", () => {
   const base = board(), before = structuredClone(base);
   const addition = { id: "new", kind: "note", label: "New", detail: "", x: 0, y: 0 };
-  assert.throws(() => applyContextBoardAdvisorPatch(base, { addItems: [addition], updateItems: [{ id: "missing", label: "Bad" }] }));
+  assert.throws(() => applyContextBoardAdvisorPatch(base, { addItems: [addition], updateItems: [{ id: "missing", label: "Bad" }] }), /outside this board/);
   assert.deepEqual(base, before);
-  for (const itemId of ["unknown", "manual"]) assert.throws(() => applyContextBoardAdvisorPatch(base, { removeItemIds: ["manual"], addConnections: [{ id: "bad", from: { itemType: "custom", itemId, side: "right" }, to: { itemType: "custom", itemId: "manual", side: "left" } }] }));
-  assert.throws(() => applyContextBoardAdvisorPatch(base, { addItems: [{ ...addition, x: Infinity }] }));
-  assert.throws(() => applyContextBoardAdvisorPatch(base, { addItems: [{ ...addition, id: "core" }] }, ["core"]));
+  for (const itemId of ["unknown", "manual"]) assert.throws(() => applyContextBoardAdvisorPatch(base, { removeItemIds: ["manual"], addConnections: [{ id: "bad", from: { itemType: "custom", itemId, side: "right" }, to: { itemType: "custom", itemId: "manual", side: "left" } }] }), /Connector points outside/);
+  assert.throws(() => applyContextBoardAdvisorPatch(base, { addItems: [{ ...addition, x: Infinity }] }), /Invalid board card/);
+  assert.throws(() => applyContextBoardAdvisorPatch(base, { addItems: [{ ...addition, id: "core" }] }, ["core"]), /card identity conflicts/);
 });
 
 test("tree drafting preserves existing text and creates ordinary Feature/story decomposition atomically", () => {
@@ -232,8 +235,13 @@ test("tree drafting preserves existing text and creates ordinary Feature/story d
   assert.deepEqual(base, before);
   assert.deepEqual(result.children[0], before.children[0]);
   assert.equal(result.children[1].children[0].kind, "User story");
-  for (const patch of [{ removeNodeIds: ["epic"] }, { updateNodes: [{ id: "manual-feature", status: "done" }] }, { addNodes: [{ parentId: "epic", node: node("bad-story", "User story") }] }]) {
-    assert.throws(() => applyWorkDesignAdvisorPatch(base, patch)); assert.deepEqual(base, before);
+  for (const [patch, expectedFailure] of [
+    [{ removeNodeIds: ["epic"] }, /Cannot remove the root/],
+    [{ updateNodes: [{ id: "manual-feature", status: "done" }] }, /Unsupported tree patch field/],
+    [{ addNodes: [{ parentId: "epic", node: node("bad-story", "User story") }] }, /Unsupported tree patch field/],
+    [{ addNodes: [{ parentId: "epic", node: addition("bad-story", "User story") }] }, /Invalid draft parent\/child relationship/],
+  ]) {
+    assert.throws(() => applyWorkDesignAdvisorPatch(base, patch), expectedFailure); assert.deepEqual(base, before);
   }
 });
 
@@ -248,7 +256,7 @@ test("large structured tree replies preserve complete outcomes within the shared
   const result = applyWorkDesignAdvisorPatch(selected.fields[0].value, decoded.edits[0].value);
   assert.equal(result.children.length, 3);
   assert.equal(result.children[2].draftBody.length, 18000);
-  assert.throws(() => parseAdvisorReply(JSON.stringify({ ...reply, message: "x".repeat(12001) }), selected));
+  assert.throws(() => parseAdvisorReply(JSON.stringify({ ...reply, message: "x".repeat(12001) }), selected), /Advisor text is absent or exceeds/);
   const tooLarge = structuredClone(reply);
   tooLarge.edits[0].value.addNodes = Array.from({ length: 8 }, (_, i) => ({ parentId: "epic", node: { ...addition(`over-${i}`, "Feature"), draftBody: "x".repeat(18000) } }));
   assert.throws(() => parseAdvisorReply(JSON.stringify(tooLarge), selected), /exceeds its bound/);

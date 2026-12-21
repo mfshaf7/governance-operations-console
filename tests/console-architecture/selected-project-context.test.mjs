@@ -9,7 +9,13 @@ const env={OOS_BASE_URL:"http://127.0.0.1:8080",OOS_CALLER_ID:"governance-operat
 function proposalResponse(record){return canonicalSourceResponse({workflow_id:"proposal-read-snapshot",projection:record.projection,history:record.history},
  {sourceOwner:"workspace-proposals",recordRef:record.projection.record_ref});}
 test("selection accepts only exact project kinds and IDs, never arbitrary locations or supplied facts",()=>{
- for(const value of [{kind:"proposal",id:"https://external.invalid"},{kind:"delivery",id:"../private"},{kind:"repository",id:"repo:private"},{kind:"prototype",id:"prototype-../other"},{kind:"proposal",id:"idea-851",body:"forged"}])assert.throws(()=>assertSelectedProject(value));
+ for(const [value, expectedFailure] of [
+   [{kind:"proposal",id:"https://external.invalid"}, /supported project identifier/],
+   [{kind:"delivery",id:"../private"}, /supported project identifier/],
+   [{kind:"repository",id:"repo:private"}, /supported project identifier/],
+   [{kind:"prototype",id:"prototype-../other"}, /supported project identifier/],
+   [{kind:"proposal",id:"idea-851",body:"forged"}, /Choose one Proposal/],
+ ])assert.throws(()=>assertSelectedProject(value), expectedFailure);
  const selected={kind:"proposal",id:"idea-851"};assert.deepEqual(assertSelectedProject(selected),selected);
  const candidate=selectedProjectCandidate({...selected,title:"Recorded project"},new Date().toISOString());
  assert.match(candidate.summary,/when you send/);assert.match(candidate.boundary,/Read-only/);
@@ -39,5 +45,5 @@ test("selected Delivery reads exactly one item and never falls back to a global 
  const body={schema_version:1,workflow_id:"delivery-console-overview",project:{identifier:"workspace-delivery-art"},mutation_authority:"none",roots:[root],operational_initiatives:[],deferred_history_refs:[root.record_ref],register_page:{next_cursor:null}};
  const knowledge=await readSelectedProjectKnowledge({kind:"delivery",id:"delivery-71"},undefined,{env,fetchImpl:async(url,init)=>{calls.push(new URL(url));assertCanonicalSourceRequest(init);return canonicalSourceResponse(body,binding);}});
  assert.equal(calls.length,1);assert.equal(calls[0].searchParams.get("id"),"delivery-71");assert.equal(knowledge.title,"Recorded Delivery");assert.equal(knowledge.observations.status,"done");
- let deniedReads=0;await assert.rejects(readSelectedProjectKnowledge({kind:"delivery",id:"delivery-71"},undefined,{env,fetchImpl:async()=>{deniedReads++;return Response.json({error:"The optional view must be console."},{status:400});}}));assert.equal(deniedReads,1);
+ let deniedReads=0;await assert.rejects(readSelectedProjectKnowledge({kind:"delivery",id:"delivery-71"},undefined,{env,fetchImpl:async()=>{deniedReads++;return Response.json({error:"The optional view must be console."},{status:400});}}), { code: "delivery_oos_rejected", status: 400 });assert.equal(deniedReads,1);
 });

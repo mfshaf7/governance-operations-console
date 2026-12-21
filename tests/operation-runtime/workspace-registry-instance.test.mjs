@@ -68,9 +68,9 @@ test("an unavailable, substituted or missing private Registry protocol cannot be
   const wrongDigest = page(); wrongDigest.eligible_promotions[0].active_record.value.owns = ["Substituted metadata"];
   const overlap = page(); overlap.eligible_promotions[0].target = workspaceRegistryFixture.eligible_promotions[0].target;
   for (const value of [wrongDigest, overlap, { schema_version: 1, mode: "not-configured", projected_at: at, records: [] }]) {
-    await assert.rejects(readWorkspaceRegistry({ config, selection: { scope: "eligible" }, fetchImpl: async url => new URL(url).pathname.endsWith("/registry") ? registry() : sourcePage(url, value) }));
+    await assert.rejects(readWorkspaceRegistry({ config, selection: { scope: "eligible" }, fetchImpl: async url => new URL(url).pathname.endsWith("/registry") ? registry() : sourcePage(url, value) }), { code: "workspace_registry_projection_invalid" });
   }
-  for (const status of [404, 503]) await assert.rejects(readWorkspaceRegistry({ config, fetchImpl: async url => new URL(url).pathname.endsWith("/registry") ? registry() : Response.json({ code: "synthetic_unavailable" }, { status }) }));
+  for (const status of [404, 503]) await assert.rejects(readWorkspaceRegistry({ config, fetchImpl: async url => new URL(url).pathname.endsWith("/registry") ? registry() : Response.json({ code: "synthetic_unavailable" }, { status }) }), { code: "synthetic_unavailable" });
 });
 
 test("native promotion uses exact reviewed project state and internal receipt without public Git workflow fields", async () => {
@@ -123,12 +123,12 @@ test("native lifecycle preserves current identity and restores only against the 
 
 test("native preparation and completed result reject changed record bytes and recomputed unrelated receipts", async () => {
   const prep = promotionPreparation(); prep.current_record.notes = "Substituted source";
-  await assert.rejects(prepareWorkspaceInventoryPromotion(prep.target, { config, fetchImpl: async () => Response.json(prep) }));
+  await assert.rejects(prepareWorkspaceInventoryPromotion(prep.target, { config, fetchImpl: async () => Response.json(prep) }), { code: "workspace_registry_projection_invalid" });
   const h = harness(); await submitWorkspaceInventoryPromotion(promotionIntent(), h.options);
   for (const mutate of [v => { v.readback.record.owns = ["Changed metadata"]; }, v => { v.receipt.previous.digest = digest("wrong-state"); },
     v => { v.receipt = bind({ ...v.receipt, decision_digest: digest("different-decision"), receipt_digest: undefined }, "receipt_digest"); v.readback.receipt = v.receipt; }]) {
     const wrong = nativeResult(h.command, "succeeded"); mutate(wrong);
-    await assert.rejects(continueWorkspaceInventoryPromotion(h.command.request.request_id, { config, fetchImpl: async () => Response.json(wrong) }));
+    await assert.rejects(continueWorkspaceInventoryPromotion(h.command.request.request_id, { config, fetchImpl: async () => Response.json(wrong) }), { code: "workspace_registry_projection_invalid" });
   }
 });
 

@@ -32,20 +32,20 @@ test("all presets and connections retain Experimental independently of credentia
   const value = snapshot();
   assert.equal((await client(value).connections()).presets.length, 3);
   for (const target of [value.presets[0], value.connections[0]]) {
-    target.experimental = false; assert.throws(() => assertProviderConnections(value)); target.experimental = true;
-    target.qualification = "qualified"; assert.throws(() => assertProviderConnections(value)); target.qualification = experimentalQualification;
+    target.experimental = false; assert.throws(() => assertProviderConnections(value), /Provider-connection evidence/); target.experimental = true;
+    target.qualification = "qualified"; assert.throws(() => assertProviderConnections(value), /Provider-connection evidence/); target.qualification = experimentalQualification;
   }
   value.connections[0].credential_generation = "sha256:" + "c".repeat(64); value.connections[0].credential_present = true;
   assert.equal(assertProviderConnections(value).connections[0].experimental, true);
-  value.presets[0].endpoint_origin = "https://synthetic-redirect.test"; assert.throws(() => assertProviderConnections(value));
+  value.presets[0].endpoint_origin = "https://synthetic-redirect.test"; assert.throws(() => assertProviderConnections(value), /Provider-connection evidence/);
 });
 test("recovery shapes reject raw keys and owner projections reject secret-bearing extra fields", async () => {
   const safe = safeCredentialCommand(ingress);
   assert.deepEqual(safe.input, { connection_id: connectionId });
   assert.equal(JSON.stringify(safe).includes(ingress.api_key), false);
-  assert.throws(() => assertSafeConnectionCommand(ingress));
-  assert.throws(() => assertSafeConnectionCommand({ ...safe, input: { ...safe.input, api_key: ingress.api_key } }));
-  for (const key of ["short", "trailing-space ", "line\nbreak", "é-invalid"]) assert.throws(() => safeCredentialCommand({ ...ingress, api_key: key }));
+  assert.throws(() => assertSafeConnectionCommand(ingress), /model owner returned/);
+  assert.throws(() => assertSafeConnectionCommand({ ...safe, input: { ...safe.input, api_key: ingress.api_key } }), /model owner returned/);
+  for (const key of ["short", "trailing-space ", "line\nbreak", "é-invalid"]) assert.throws(() => safeCredentialCommand({ ...ingress, api_key: key }), /Provider-connection evidence/);
   const value = snapshot(); value.connections[0].api_key = ingress.api_key;
   await assert.rejects(client(value).connections(), error => !error.message.includes(ingress.api_key));
 });
@@ -56,7 +56,7 @@ test("dedicated key ingress is sent once without redirects and receipt hash excl
   assert.equal(calls[0].options.redirect, "error"); assert.equal(JSON.parse(calls[0].options.body).api_key, ingress.api_key);
   assert.equal(result.command_digest, digest({ actor: config.operatorId, command: safe }));
   assert.equal(JSON.stringify(result).includes(ingress.api_key), false);
-  await assert.rejects(client(result).connectionCommand(safe));
+  await assert.rejects(client(result).connectionCommand(safe), { code: "model_operations_owner_evidence_invalid" });
   let attempts = 0;
   const unavailable = createModelRuntimeClient({ config, attribution: () => ({}), fetchImpl: async () => { attempts++; throw new Error(ingress.api_key); } });
   await assert.rejects(unavailable.connectionCredentials(ingress), error => !error.message.includes(ingress.api_key));
@@ -64,9 +64,15 @@ test("dedicated key ingress is sent once without redirects and receipt hash excl
 });
 test("receipt validation binds operator, complete command, resulting identity and canonical digest", async () => {
   const accepted = receipt(command); assert.equal((await client(accepted).connectionCommand(command)).revision, 1);
-  for (const patch of [{ actor: "operator:another" }, { action: "connection.disconnect" }, { connection_id: connectionId }, { command_digest: "sha256:" + "e".repeat(64) }, { revision: 3 }]) {
+  for (const [patch, expectedFailure] of [
+    [{ actor: "operator:another" }, { code: "model_operations_owner_evidence_invalid", message: /model owner returned/ }],
+    [{ action: "connection.disconnect" }, { code: "model_operations_owner_evidence_invalid", message: /model owner returned/ }],
+    [{ connection_id: connectionId }, { code: "model_operations_owner_evidence_invalid", message: /model owner returned/ }],
+    [{ command_digest: "sha256:" + "e".repeat(64) }, { code: "model_operations_owner_evidence_invalid", message: /model owner returned/ }],
+    [{ revision: 3 }, { code: "model_operations_owner_evidence_invalid", message: /Provider-connection evidence/ }],
+  ]) {
     const changed = { ...accepted, ...patch }; changed.receipt_digest = digest(changed, "receipt_digest");
-    await assert.rejects(client(changed).connectionCommand(command));
+    await assert.rejects(client(changed).connectionCommand(command), expectedFailure);
   }
   const safe = safeCredentialCommand(ingress);
   // Another connection may advance registry revision while Vault acknowledges.
@@ -81,8 +87,8 @@ test("recovery reads original owner effect and never resubmits a key", async () 
   assert.equal(calls[0].options.method, "GET"); assert.equal(calls[1].url.endsWith("/connections/reconcile"), true);
   assert.deepEqual(JSON.parse(calls[1].options.body), { command_id: safe.command_id });
   assert.equal(JSON.stringify(calls).includes(ingress.api_key), false);
-  assert.throws(() => assertConnectionOperation({ ...operation, state: "pending" }, safe.command_id));
-  await assert.rejects(client({ ...operation, actor: "operator:another" }).connectionOperation(safe.command_id));
+  assert.throws(() => assertConnectionOperation({ ...operation, state: "pending" }, safe.command_id), /Provider-connection evidence/);
+  await assert.rejects(client({ ...operation, actor: "operator:another" }).connectionOperation(safe.command_id), { code: "model_operations_owner_evidence_invalid" });
   assert.equal(assertConnectionOperation({ ...operation, state: "cancelled", receipt: null }, safe.command_id).state, "cancelled");
 });
 test("API backend controls and unknown cloud metadata remain explicit without weakening built-in shape", () => {
@@ -93,5 +99,5 @@ test("API backend controls and unknown cloud metadata remain explicit without we
   assert.equal(assertModelRegistry(value).backends[0].catalogue_supported, false);
   const catalogue = { backend_id: connectionId, models: [{ model: "synthetic-model", runtime_version: null, model_digest: null, supported_efforts: [null] }] };
   assert.equal(assertModelCatalogue(catalogue, connectionId).models[0].runtime_version, null);
-  delete value.backends[0].experimental; assert.throws(() => assertModelRegistry(value));
+  delete value.backends[0].experimental; assert.throws(() => assertModelRegistry(value), /model owner returned/);
 });

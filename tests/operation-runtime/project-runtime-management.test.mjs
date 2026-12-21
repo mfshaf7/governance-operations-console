@@ -26,36 +26,36 @@ const post = (segments, body) => readRuntimeManagementRequest(new Request("http:
 test("setup and current instance readback preserve project identity and unavailable states", async () => {
   const settings = await read(["settings"]);
   assert.equal(runtimeManagementResult(settings, setup, subject).setup, null);
-  assert.throws(() => runtimeManagementResult(settings, { ...setup, subject: { ...subject, ref: "work-item-72" } }, subject));
-  assert.throws(() => runtimeManagementResult(settings, { ...setup, configured: true }, subject));
+  assert.throws(() => runtimeManagementResult(settings, { ...setup, subject: { ...subject, ref: "work-item-72" } }, subject), /another project/);
+  assert.throws(() => runtimeManagementResult(settings, { ...setup, configured: true }, subject), /setup and configuration disagree/);
   const request = await read(["instance"]);
   assert.equal(runtimeManagementResult(request, { ...setup, instance: null }, subject).instance, null);
   assert.equal(runtimeManagementResult(request, ownerInstance, subject).instance.reset_data_revision, null);
   const confirm = await read(["instance"], "?include_reset_confirmation=true");
   assert.equal(runtimeManagementResult(confirm, ownerInstance, subject).instance.reset_data_revision, confirmation);
-  assert.throws(() => runtimeManagementResult(confirm, { ...ownerInstance, read_only: true }, subject));
+  assert.throws(() => runtimeManagementResult(confirm, { ...ownerInstance, read_only: true }, subject), /Reset confirmation/);
 });
 
 test("the instances page keeps a continuation when access filtering removes every row", async () => {
   const request = await read(["instances"], "?limit=25");
   const owner = { instances: [], next_after: "e".repeat(64) };
   assert.deepEqual(runtimeManagementResult(request, owner, subject), owner);
-  await assert.rejects(read(["instances"], "?limit=51"));
-  await assert.rejects(read(["instances"], "?limit=25&limit=25"));
+  await assert.rejects(read(["instances"], "?limit=51"), /runtime limit or revision/);
+  await assert.rejects(read(["instances"], "?limit=25&limit=25"), /one runtime selection/);
 });
 
 test("Reset requires exact confirmation and original action reads reject another command", async () => {
   const input = { action: "reset", command_id: command, expected_revision: 4 };
-  await assert.rejects(post(["instance", "control"], input));
-  await assert.rejects(post(["instance", "control"], { ...input, confirmed_data_revision: confirmation, project_ref: "project:72" }));
+  await assert.rejects(post(["instance", "control"], input), /Source editor input or owner response/);
+  await assert.rejects(post(["instance", "control"], { ...input, confirmed_data_revision: confirmation, project_ref: "project:72" }), /Source editor input or owner response/);
   const request = await post(["instance", "control"], { ...input, confirmed_data_revision: confirmation });
   assert.equal(request.status, 202);
   assert.equal(request.recordSuffix, undefined);
   assert.equal(runtimeManagementResult(request, { ...operation, data_reset: true }, subject).data_reset, true);
   const original = await read(["instance", "commands", command], `?operation_id=${operationId}`);
   assert.equal(original.recordSuffix, "/instance/commands/control:original");
-  assert.throws(() => runtimeManagementResult(original, { ...operation, operation_id: `project-operation:${"b".repeat(64)}` }, subject));
-  assert.throws(() => runtimeManagementResult(original, { ...operation, command_id: "control:another" }, subject));
+  assert.throws(() => runtimeManagementResult(original, { ...operation, operation_id: `project-operation:${"b".repeat(64)}` }, subject), /another operation/);
+  assert.throws(() => runtimeManagementResult(original, { ...operation, command_id: "control:another" }, subject), /another operation/);
 });
 
 test("logs reject foreign operation/stream and are bounded by UTF-8 bytes", async () => {
@@ -63,7 +63,7 @@ test("logs reject foreign operation/stream and are bounded by UTF-8 bytes", asyn
   assert.equal(request.recordSuffix, undefined);
   const owner = { project_ref: "project:71", command_id: command, operation_id: operationId,
     stream: "api", logs: { text: "é\né", truncated: true } };
-  assert.throws(() => runtimeManagementResult(request, owner, subject));
-  assert.throws(() => runtimeManagementResult(request, { ...owner, stream: "primary", logs: null }, subject));
+  assert.throws(() => runtimeManagementResult(request, owner, subject), /Logs exceed/);
+  assert.throws(() => runtimeManagementResult(request, { ...owner, stream: "primary", logs: null }, subject), /Logs do not match/);
   assert.deepEqual(runtimeManagementResult(request, { ...owner, logs: null }, subject), { project_ref: "project:71", logs: null });
 });

@@ -102,11 +102,11 @@ test("package history preserves original owner evidence and rejects foreign, mal
   v=>{v.sections.work_design.data.records[0].tone="approved";},
   v=>{v.mutation_authority="apply";},
   v=>{v.sections.refinement.data={state:"completed"};},
- ]){const invalid=structuredClone(native);mutate(invalid);assert.throws(()=>assertDeliveryHistoryProjection(invalid,"delivery-71"));}
+ ]){const invalid=structuredClone(native);mutate(invalid);assert.throws(()=>assertDeliveryHistoryProjection(invalid,"delivery-71"), /Delivery owner history/);}
  let reads=0;const got=await readCanonicalDeliveryHistory("delivery-71",{env,fetchImpl:async(url,init)=>{reads++;assert.equal(init.method,"GET");assert.match(String(url),/\/delivery-71\/history$/);assertCanonicalSourceRequest(init);return canonicalSourceResponse(native,binding(ref));}});
  assert.deepEqual(got.sections.intake.data,source());assert.equal(got.package.owner_repo,"later-owner");assert.equal(reads,1);
- await assert.rejects(readCanonicalDeliveryHistory("71",{env,fetchImpl:async()=>{throw Error("must not read");}}));
- await assert.rejects(readCanonicalDeliveryHistory("delivery-71",{env,fetchImpl:async()=>canonicalSourceResponse(native,binding("openproject://work_packages/99"))}));
+ await assert.rejects(readCanonicalDeliveryHistory("71",{env,fetchImpl:async()=>{throw Error("must not read");}}), /exact Delivery package/);
+ await assert.rejects(readCanonicalDeliveryHistory("delivery-71",{env,fetchImpl:async()=>canonicalSourceResponse(native,binding("openproject://work_packages/99"))}), { code: "source_authority_conflict" });
 });
 
 
@@ -156,7 +156,7 @@ test("Intake uses one owner request for each selected page and sparse match",asy
  assert.equal(last.rows[0].receipt_ref,"receipt:original:1104");
  assert.equal(last.total,1);
  assert.equal((await read({limit:100})).rows.length,100);
- await assert.rejects(read({cursor:"25"}));
+ await assert.rejects(read({cursor:"25"}), { code: "delivery_intake_page_invalid" });
  corrupt=true;
  await assert.rejects(read({}),/does not match/);
  await assert.rejects(readDeliveryIntakeRegister(new URLSearchParams({view:"register"}),undefined,{env,fetchImpl:async()=>Response.json({error:"Forbidden"},{status:403})}),error=>error.status===403);

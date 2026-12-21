@@ -23,11 +23,15 @@ test("Delivery choices use actual active native and legacy registration, with ex
 
 test("Delivery choices reject failed, oversized or substituted searches instead of using example records", async () => {
   const current = await snapshot();
-  for (const response of [new Response("offline", { status: 503 }), new Response("x".repeat(2_097_153)), Response.json(current)]) {
-    await assert.rejects(readRepositoryCatalogChoices("another-name", { fetchImpl: async () => response }));
+  for (const [response, reason] of [
+    [new Response("offline", { status: 503 }), /registered repositories could not be read/],
+    [new Response("x".repeat(2_097_153)), /exceeded the read budget/],
+    [Response.json(current), /do not match the current search/],
+  ]) {
+    await assert.rejects(readRepositoryCatalogChoices("another-name", { fetchImpl: async () => response }), reason);
   }
   const controller = new AbortController(); controller.abort();
-  await assert.rejects(readRepositoryCatalogChoices("", { signal: controller.signal, fetchImpl: async (_url, init) => { init.signal.throwIfAborted(); return Response.json(current); } }));
+  await assert.rejects(readRepositoryCatalogChoices("", { signal: controller.signal, fetchImpl: async (_url, init) => { init.signal.throwIfAborted(); return Response.json(current); } }), { name: "AbortError" });
 });
 
 test("Delivery linking resolves selected native registration independently of the visible search page and blocks suspended or conflicting truth", async () => {

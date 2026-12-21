@@ -279,8 +279,13 @@ test("explicit shared landing coverage survives fresh source preparation without
 });
 
 test("invalid coverage cannot replace the selected target or create an owner preparation", async () => {
-  for (const coveredWorkItemIds of [[], ["work-item-714", "work-item-714"], ["714"], ["work-item-0"]]) {
-    assert.throws(() => assertDeliveryWorkSessionDecisionInput({ ...decisionInput(), coveredWorkItemIds }));
+  for (const [coveredWorkItemIds, expectedFailure] of [
+    [[], /non-empty and unique/],
+    [["work-item-714", "work-item-714"], /non-empty and unique/],
+    [["714"], /covered ART items is invalid/],
+    [["work-item-0"], /covered ART items is invalid/],
+  ]) {
+    assert.throws(() => assertDeliveryWorkSessionDecisionInput({ ...decisionInput(), coveredWorkItemIds }), expectedFailure);
   }
   let calls = 0;
   await assert.rejects(prepareDeliveryWorkSessionDecision(714,
@@ -658,9 +663,9 @@ test("recovery uses reviewed owner bindings and preserves exact replay input wit
   await recoverDeliveryWorkSession(714,command,{env,fetchImpl});await recoverDeliveryWorkSession(714,command,{env,fetchImpl});
   assert.deepEqual(calls[0],calls[1]);assert.equal(calls[0].method,"POST");assert.match(calls[0].url,/work-session\/recover$/);
   assert.deepEqual(calls[0].body.command.recovery,recovery);
-  assert.throws(()=>assertDeliveryWorkSessionRecovery({...recovery,session_revision:"2020-01-01T00:00:00Z"},command.expectedSessionRevision));
-  assert.throws(()=>recoveryFromWorkSession({...current,pull_request:{state:"missing"}},command.recovery.reason));
-  const before=calls.length;await assert.rejects(recoverDeliveryWorkSession(714,{...command,recovery:{...recovery,reason:"short"}},{env,fetchImpl}));assert.equal(calls.length,before);
+  assert.throws(()=>assertDeliveryWorkSessionRecovery({...recovery,session_revision:"2020-01-01T00:00:00Z"},command.expectedSessionRevision), /substantive recovery reason/);
+  assert.throws(()=>recoveryFromWorkSession({...current,pull_request:{state:"missing"}},command.recovery.reason), /substantive recovery reason/);
+  const before=calls.length;await assert.rejects(recoverDeliveryWorkSession(714,{...command,recovery:{...recovery,reason:"short"}},{env,fetchImpl}), /substantive recovery reason/);assert.equal(calls.length,before);
   await reconstructDeliveryWorkSession(714,{commandId:"work-session-command:reconstruct",expectedSessionRevision:current.session_revision},{env,fetchImpl});
   assert.match(calls.at(-1).url,/work-session\/reconstruct$/);
 });
@@ -678,21 +683,40 @@ test("history accepts distinct closed work groups and rebuilds without an action
   assert.deepEqual(assertDeliveryWorkSessionProjection(archived),archived);
   const mixed = {...archived, closed_review_archived_count:1, closed_review:result.closed_review};
   assert.deepEqual(assertDeliveryWorkSessionProjection(mixed),mixed);
-  for (const patch of [{closed_review_archived_count:3},{closed_review_archived_count:0},
-    {closed_review_archived_count:"1"},{closed_review_unavailable:true},{closed_review:result.closed_review},
-    {closed_review_archived_count:1},{state:"active"}]) {
-    assert.throws(() => assertDeliveryWorkSessionProjection({...archived,...patch}));
+  for (const [patch, expectedFailure] of [
+    [{closed_review_archived_count:3}, /Invalid archived review coverage/],
+    [{closed_review_archived_count:0}, /Invalid archived review coverage/],
+    [{closed_review_archived_count:"1"}, /Invalid archived review coverage/],
+    [{closed_review_unavailable:true}, /Invalid archived review coverage/],
+    [{closed_review:result.closed_review}, /Invalid archived review coverage/],
+    [{closed_review_archived_count:1}, /Invalid archived review coverage/],
+    [{state:"active"}, /Session history requires/],
+  ]) {
+    assert.throws(() => assertDeliveryWorkSessionProjection({...archived,...patch}), expectedFailure);
   }
   for (const patch of [{verification_recorded:true},{passed_checks:["Pass"]}]) {
-    assert.throws(() => assertDeliveryWorkSessionProjection({...mixed, closed_review:{...mixed.closed_review,...patch}}));
+    assert.throws(() => assertDeliveryWorkSessionProjection({...mixed, closed_review:{...mixed.closed_review,...patch}}), /Invalid archived review coverage/);
   }
-  for (const patch of [{session_id:first.session_id},{session_revision:first.finalized_at},{state:"cleanup-required"},
-    {landing_unit_id:"work"},{cleanup_receipt:first},{cleanup_history:[]},{cleanup_history:[first]},
-    {cleanup_history:[first,first]},{delivery_id:"delivery-699"},
-    {source_authorization:{intent_ref:"source-intent:other",session_id:second.session_id}}]) {
-    assert.throws(() => assertDeliveryWorkSessionProjection({...result,...patch}));
+  for (const [patch, expectedFailure] of [
+    [{session_id:first.session_id}, /Session history requires/],
+    [{session_revision:first.finalized_at}, /Session history requires/],
+    [{state:"cleanup-required"}, /Session history requires/],
+    [{landing_unit_id:"work"}, /Session history requires/],
+    [{cleanup_receipt:first}, /Session history requires/],
+    [{cleanup_history:[]}, /Session history requires/],
+    [{cleanup_history:[first]}, /Session history requires/],
+    [{cleanup_history:[first,first]}, /Closed session identity/],
+    [{delivery_id:"delivery-699"}, /Closed session identity/],
+    [{source_authorization:{intent_ref:"source-intent:other",session_id:second.session_id}}, /Source authorization belongs/],
+  ]) {
+    assert.throws(() => assertDeliveryWorkSessionProjection({...result,...patch}), expectedFailure);
   }
-  for (const patch of [{outcome:"removed"},{session_id:first.session_id+":r0"},{landing_unit_id:"other"},{finalized_at:"yesterday"}]) {
-    assert.throws(() => assertDeliveryWorkSessionProjection({...result,cleanup_history:[first,{...second,...patch}]}));
+  for (const [patch, expectedFailure] of [
+    [{outcome:"removed"}, /session cleanup result/],
+    [{session_id:first.session_id+":r0"}, /Closed session identity/],
+    [{landing_unit_id:"other"}, /Closed session identity/],
+    [{finalized_at:"yesterday"}, /session closure date/],
+  ]) {
+    assert.throws(() => assertDeliveryWorkSessionProjection({...result,cleanup_history:[first,{...second,...patch}]}), expectedFailure);
   }
 });

@@ -18,7 +18,7 @@ test('later-page requests and required moves survive collection read while summa
  const reads=[],progress=[];
  const snapshot=await readProposalCollection(async(url)=>{reads.push(url);return Response.json(url.includes('cursor=')?page([record(26,true)],null):page(first(),'page-two'));},{onProgress:s=>progress.push(s)});
  assert.equal(reads.length,2);assert.match(reads[1],/cursor=page-two/);assert.equal(proposalCollectionComplete(snapshot),true);
- assert.equal(snapshot.records.length,26);assert.equal(progress[0].coverage.complete,false);
+ assert.equal(snapshot.records.length,26);assert.equal(progress.length,1);assert.equal(progress[0].coverage.complete,false);
  assert.equal(repositoryRequestAttentionCount(snapshot),1);assert.equal(projectCanonicalRepositoryGateRequests(snapshot).find(r=>r.proposalId==='idea-26')?.sourceCurrent,true);
  const attention=projectProposalOwnerAttention({state:'current',payload:snapshot,capturedAt:new Date().toISOString()});
  assert.ok(attention.candidates.some(c=>c.route.entryIntent.subjectRef==='idea-26'));
@@ -35,7 +35,17 @@ for(const status of [401,403,409])test(`later-page refusal ${status} fails close
  let calls=0;await assert.rejects(()=>readProposalCollection(async()=>++calls===1?Response.json(page(first(),'page-two')):Response.json({},{status})),/could not be confirmed/);
 });
 for(const kind of ['repeat-cursor','duplicate-record','changed-total'])test(`collection refuses ${kind}`,async()=>{
- let calls=0;await assert.rejects(()=>readProposalCollection(async()=>Response.json(++calls===1?page(first(),'page-two'):page([record(kind==='duplicate-record'?1:26)],kind==='repeat-cursor'?'page-two':null,kind==='changed-total'?27:26))),/changed|invalid/);
+ const reads=[];
+ const second=page([record(kind==='duplicate-record'?1:26)],
+   kind==='repeat-cursor'?'page-two':null,kind==='changed-total'?27:26);
+ await assert.rejects(()=>readProposalCollection(async url=>{
+   reads.push(url);
+   if(reads.length===1)return Response.json(page(first(),'page-two'));
+   if(reads.length===2)return Response.json(second);
+   throw new Error('Unexpected page request');
+ }),kind==='duplicate-record'?/returned a duplicate/:/changed or its continuation is invalid/);
+ assert.equal(reads.length,2);
+ assert.equal(new URL(reads[1],'http://localhost').searchParams.get('cursor'),'page-two');
 });
 test('collection memory budget is explicit partial coverage rather than a silently complete record ceiling',async()=>{
  const heavy=first();for(const r of heavy)r.projection.body='x'.repeat(60_000);

@@ -12,11 +12,18 @@ test('normal form is complete with meaningful operator choices, without manual c
  const input=preparedModelProfileInput(body);assert.equal(input.workflow_id,setup.workflow_id);assert.deepEqual(input.additional_expectations,[]);assert.equal(Object.hasOwn(input,'operator_id'),false);
 });
 test('automatic submission rejects technical smuggling, invalid identity and native rule limits',()=>{
- const body=modelProfileRequestSubmission(draft());for(const input of [{...body,callerId:'another'},{...body,setupDigest:'invented'},{...body,requestId:'wrong'},{...body,operationalExpectations:'x'.repeat(501)}])assert.throws(()=>preparedModelProfileInput(input));
+ const body = modelProfileRequestSubmission(draft());
+ for (const [change, reason] of [
+  [{ callerId: "another" }, /unrecognised contract/],
+  [{ setupDigest: "invented" }, /Complete the profile details/],
+  [{ requestId: "wrong" }, /Complete the profile details/],
+  [{ operationalExpectations: "x".repeat(501) }, /500 characters/],
+ ]) assert.throws(() => preparedModelProfileInput({ ...body, ...change }), reason);
 });
 test('native owner setup is validated and malformed/unbounded options never become choices',()=>{
  const value=modelProfileOptionsPreview();assert.deepEqual(assertModelProfileRequestOptions(value),value);
- for(const bad of [{...value,operatorId:'forged'},{schema_version:1,workflows:[{...setup,registered_callers:[]}]},{schema_version:1,workflows:[{...setup,setup_digest:'fake'}]},{schema_version:1,workflows:[setup,setup]}])assert.throws(()=>assertModelProfileRequestOptions(bad));
+ assert.throws(() => assertModelProfileRequestOptions({ ...value, operatorId: "forged" }), /unrecognised contract/);
+ for(const bad of [{schema_version:1,workflows:[{...setup,registered_callers:[]}]},{schema_version:1,workflows:[{...setup,setup_digest:'fake'}]},{schema_version:1,workflows:[setup,setup]}])assert.throws(()=>assertModelProfileRequestOptions(bad), /incomplete registered setup/);
 });
 test('server adapter uses authenticated owner options and prepared endpoint, binding the original ID',async()=>{
  const calls=[],result=requestProjection({revision:2,reviewState:'submitted',requestId:'model-profile-request:prepared-test'});

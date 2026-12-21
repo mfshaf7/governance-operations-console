@@ -241,10 +241,20 @@ test("Curation produces structured relative listing drafts and deterministic com
     ),
     true,
   );
-  assert.equal(
-    createProductListingCommand(commandInput).idempotencyKey,
-    createProductListingCommand(commandInput).idempotencyKey,
-  );
+  const first = createProductListingCommand(commandInput);
+  assert.ok(first.idempotencyKey.trim());
+  const retry = createProductListingCommand({ ...commandInput, submittedAt: "2026-07-23T10:01:00.000Z" });
+  assert.equal(retry.idempotencyKey, first.idempotencyKey);
+  const changedDraft = createProductListingCommand({
+    ...commandInput,
+    draft: { ...currentDraft, featured: !currentDraft.featured },
+  });
+  assert.notEqual(changedDraft.idempotencyKey, first.idempotencyKey);
+  const newPublication = createProductListingCommand({
+    ...commandInput,
+    entry: { ...entry, provenance: { ...entry.provenance, publicationReceiptRef: "receipt://publication/updated" } },
+  });
+  assert.notEqual(newPublication.idempotencyKey, first.idempotencyKey);
 });
 
 test("Curation keeps the applied product visible and scopes receipt confirmation", () => {

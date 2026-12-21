@@ -269,6 +269,11 @@ deployment configuration.
 
 ## Validation
 
+For user-facing changes, test the value the operator sees and the result
+of using it. Include one case where a display label differs from its stored
+identifier. A useful search check fails when the matching field is removed.
+Use source checks for structural rules and exercise the behavior separately.
+
 Run validation with Node.js 22 and npm 10.
 
 Run:

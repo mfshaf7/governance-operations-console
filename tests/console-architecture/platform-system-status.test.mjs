@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -44,10 +44,13 @@ test("Platform startup status reports its attempt generation and never projects 
   assert.equal(stale.events.at(-1).outcome, "ready");
   assert.equal((await readSystemStatus({ ...env, GOVERNANCE_CONSOLE_STARTUP_LOG_REVIEW: "true" })).state, "review");
   await save({ ...payload, privateLog: "sensitive output" });
-  await assert.rejects(readSystemStatus(env));
-  await rm(path);
-  await symlink("/etc/hosts", path);
-  await assert.rejects(readSystemStatus(env));
+  await assert.rejects(readSystemStatus(env), { name: "Error", message: "" });
+  await save();
+  assert.deepEqual(await readSystemStatus(env), stale);
+  const valid = join(root, "known-good.json");
+  await rename(path, valid);
+  await symlink(valid, path);
+  await assert.rejects(readSystemStatus(env), { code: "ELOOP" });
 });
 
 test("component streams retain bounded approved records and ignore private fields", async (t) => {

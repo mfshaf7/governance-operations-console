@@ -10,14 +10,14 @@ for(const nativeSize of [20,25,100])for(const pageSize of [25,50,100])test(`disp
 test('a changed size, selection, original native page, source denial or nonadvancing cursor cannot produce a successful continuation',async()=>{
  let reversed=false;const source=Array.from({length:100},(_,id)=>({id}));const readPage=async()=>({rows:reversed?[...source].reverse():source,nextCursor:null});
  const first=await readRegisterWindow({cursor:null,pageSize:25,scope:'same',identity:r=>String(r.id),readPage});
- for(const options of [{pageSize:50,scope:'same'},{pageSize:25,scope:'different'}])await assert.rejects(readRegisterWindow({cursor:first.nextCursor,...options,identity:r=>String(r.id),readPage}));
+ for(const options of [{pageSize:50,scope:'same'},{pageSize:25,scope:'different'}])await assert.rejects(readRegisterWindow({cursor:first.nextCursor,...options,identity:r=>String(r.id),readPage}), /different selection/);
  reversed=true;await assert.rejects(readRegisterWindow({cursor:first.nextCursor,pageSize:25,scope:'same',identity:r=>String(r.id),readPage}),/changed/);
  await assert.rejects(readRegisterWindow({cursor:null,pageSize:100,scope:'same',identity:r=>String(r.id),readPage:async()=>{throw Error('Denied');}}),/Denied/);
- const stalled=await readRegisterWindow({cursor:null,pageSize:25,scope:'same',identity:r=>String(r.id),readPage:async()=>({rows:[],nextCursor:'same'})});await assert.rejects(readRegisterWindow({cursor:stalled.nextCursor,pageSize:25,scope:'same',identity:r=>String(r.id),readPage:async()=>({rows:[],nextCursor:'same'})}));
+ const stalled=await readRegisterWindow({cursor:null,pageSize:25,scope:'same',identity:r=>String(r.id),readPage:async()=>({rows:[],nextCursor:'same'})});await assert.rejects(readRegisterWindow({cursor:stalled.nextCursor,pageSize:25,scope:'same',identity:r=>String(r.id),readPage:async()=>({rows:[],nextCursor:'same'})}), /invalid page/);
 });
 test('a sparse window retains continuation, and an aborted window never returns partial success',async()=>{
  const sparse=await readRegisterWindow({cursor:null,pageSize:100,scope:'sparse',identity:r=>r.id,readPage:async()=>({rows:[],nextCursor:'later'})});assert.deepEqual(sparse.rows,[]);assert.ok(sparse.nextCursor);
- const controller=new AbortController();await assert.rejects(readRegisterWindow({cursor:null,pageSize:50,scope:'abort',signal:controller.signal,identity:r=>r.id,readPage:async()=>{controller.abort();return {rows:[{id:'private-original'}],nextCursor:null};}}));
+ const controller=new AbortController();await assert.rejects(readRegisterWindow({cursor:null,pageSize:50,scope:'abort',signal:controller.signal,identity:r=>r.id,readPage:async()=>{controller.abort();return {rows:[{id:'private-original'}],nextCursor:null};}}), { name: "AbortError" });
 });
 for(const pageSize of [25,50,100])test(`absolute offset display ${pageSize} preserves source revision and exact end range`,async()=>{
  const all=Array.from({length:237},(_,id)=>({id}));let offset=0;const seen=[];

@@ -165,7 +165,7 @@ test("archived child reviews are distinct from missing links and failed reads", 
   const evidence = {completed_child_count:2,matched_child_count:0,unavailable_child_count:1,archived_child_count:1,links:[]};
   assert.deepEqual(assertCompletedChildEvidence(evidence),evidence);
   for (const count of [0,2,-1,0.5,"1"]) {
-    assert.throws(() => assertCompletedChildEvidence({...evidence,archived_child_count:count}));
+    assert.throws(() => assertCompletedChildEvidence({...evidence,archived_child_count:count}), /Archived child evidence/);
   }
 });
 

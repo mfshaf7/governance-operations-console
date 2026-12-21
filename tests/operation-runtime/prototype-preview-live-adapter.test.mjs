@@ -90,6 +90,7 @@ test("Preview owner configuration is all-or-nothing and keeps state outside sour
       GOVERNANCE_CONSOLE_PROTOTYPE_PREVIEW_SOURCE_REVISION: revision,
       GOVERNANCE_CONSOLE_PROTOTYPE_PREVIEW_STATE_ROOT: `${config.ownerRepoRoot}/.state`,
     }),
+    { code: "console_prototype_preview_state_root_invalid" },
   );
 });
 
@@ -109,12 +110,14 @@ test("Preview projection accepts exact loopback owner truth and denies overclaim
       },
       { prototypeSlug: "client-review-portal", sourceRevision: revision },
     ),
+    { code: "prototype_preview_projection_invalid" },
   );
   assert.throws(() =>
     assertPrototypePreviewProjection(
       { ...runningProjection(), source_revision: "0".repeat(40) },
       { prototypeSlug: "client-review-portal", sourceRevision: revision },
     ),
+    { code: "prototype_preview_projection_invalid" },
   );
 });
 
@@ -230,7 +233,7 @@ test("Preview admits only Studio's paired metadata-only or browser-local boundar
     });
     assert.throws(() => assertPrototypePreviewProjection(projection, {
       prototypeSlug: "client-review-portal", sourceRevision: revision,
-    }));
+    }), { code: "prototype_preview_projection_invalid" });
   }
 });
 

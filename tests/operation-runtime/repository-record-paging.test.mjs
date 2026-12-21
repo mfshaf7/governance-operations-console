@@ -38,9 +38,9 @@ test('repository and Proposal filters are sent to the owner and foreign readback
  assert.equal(response.records.length,1);
  const params=new URL(url,'http://fixture.test').searchParams;
  assert.equal(params.get('view'),'register');assert.equal(params.get('provider_repository_id'),'1350916928');
- await assert.rejects(readRepositoryCustodyRegister(async()=>page([result(1)]),{view:'register',providerRepositoryId:'999'}));
- await assert.rejects(readRepositoryCustodyRegister(async()=>page([result(1)]),{proposalId:'idea-9'}));
- await assert.rejects(readRepositoryCustodyRegister(async()=>page([result(1),result(2)]),{view:'register'}));
+ await assert.rejects(readRepositoryCustodyRegister(async()=>page([result(1)]),{view:'register',providerRepositoryId:'999'}), /Repository records are unavailable or invalid/);
+ await assert.rejects(readRepositoryCustodyRegister(async()=>page([result(1)]),{proposalId:'idea-9'}), /Repository records are unavailable or invalid/);
+ await assert.rejects(readRepositoryCustodyRegister(async()=>page([result(1),result(2)]),{view:'register'}), /Repository records are unavailable or invalid/);
 });
 
 test('failed and nonadvancing continuation pages remain explicit errors',async()=>{

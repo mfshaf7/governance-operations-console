@@ -6,11 +6,11 @@ const metadata={schema_version:1,provider:"github",provider_host:"github.com",pr
 test("human repository URL resolves only exact supported GitHub coordinates",()=>{
  assert.deepEqual(repositoryCoordinatesFromUrl("https://github.com/example-org/manual-source.git"),{owner:"example-org",name:"manual-source"});
  for(const url of ["http://github.com/org/repo","https://evil.test/org/repo","https://github.com/org/repo/tree/main","https://user@github.com/org/repo","https://github.com/org/repo?q=1","https://github.com/org/repo#ref","https://github.com:8443/org/repo"])
-  assert.throws(()=>repositoryCoordinatesFromUrl(url));
+  assert.throws(()=>repositoryCoordinatesFromUrl(url), /GitHub repository root URL/);
 });
 test("lookup metadata cannot invent an identity or forward unknown fields",()=>{
  assert.deepEqual(assertRepositoryProviderLookup({...metadata,unexpected:"not forwarded"}),metadata);
- for(const row of [{...metadata,provider_repository_id:"R_graphql"},{...metadata,canonical_url:"https://bad.test/repo"},{...metadata,provider_lifecycle_state:"unknown"}])assert.throws(()=>assertRepositoryProviderLookup(row));
+ for(const row of [{...metadata,provider_repository_id:"R_graphql"},{...metadata,canonical_url:"https://bad.test/repo"},{...metadata,provider_lifecycle_state:"unknown"}])assert.throws(()=>assertRepositoryProviderLookup(row), /invalid provider identity/);
 });
 test("Console lookup uses its existing server caller and strips data to the provider metadata contract",async()=>{
  // Read-only lookup must not require unused mutation policy or binding refs.

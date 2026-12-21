@@ -82,7 +82,7 @@ test("unknown-outcome recovery, substantive cancellation and linked retry use on
       return Response.json(result);
     } });
   }
-  assert.throws(() => assertDeliverySourceRealizationInput({ action: "cancel", commandId: "console:cancel", requestedAt: at, expectedRevision: at, reason: "no" }));
+  assert.throws(() => assertDeliverySourceRealizationInput({ action: "cancel", commandId: "console:cancel", requestedAt: at, expectedRevision: at, reason: "no" }), /Source realization contains/);
 });
 
 test("explicit successor authorization reaches only the source-effect envelope, never the model/draft command", async () => {
@@ -92,21 +92,21 @@ test("explicit successor authorization reaches only the source-effect envelope, 
   let sent;
   await commandDeliverySourceRealization(71, input, { env, fetchImpl: async (_url, init) => { sent = JSON.parse(init.body); return Response.json(projection("source-created")); } });
   assert.equal(sent.source_intent_ref, sourceIntentRef); assert.equal(Object.hasOwn(sent.realization, "source_intent_ref"), false);
-  assert.throws(() => assertDeliverySourceRealizationInput({ ...input, sourceIntentRef: "arbitrary-credential" }));
+  assert.throws(() => assertDeliverySourceRealizationInput({ ...input, sourceIntentRef: "arbitrary-credential" }), /Source realization contains/);
 });
 
 test("legacy GET, wrong targets, malformed paths, source bytes, receipt mismatch and extra authority fail closed", async () => {
-  await assert.rejects(readDeliverySourceRealization(71, { env, fetchImpl: async () => Response.json(projection()) }));
+  await assert.rejects(readDeliverySourceRealization(71, { env, fetchImpl: async () => Response.json(projection()) }), { code: "source_authority_invalid" });
   const wrong = projection(); wrong.work_item_id = "work-item-72";
-  await assert.rejects(readDeliverySourceRealization(71, { env, fetchImpl: async () => canonicalSourceResponse(wrong, { recordRef: "openproject://work_packages/71/source-realization", sourceOwner: "workspace-delivery-art" }) }));
+  await assert.rejects(readDeliverySourceRealization(71, { env, fetchImpl: async () => canonicalSourceResponse(wrong, { recordRef: "openproject://work_packages/71/source-realization", sourceOwner: "workspace-delivery-art" }) }), { code: "delivery_source_realization_target_mismatch" });
   for (const badPath of ["../outside", "/absolute", "src/.git/config", "src//file"]) {
     const value = projection(); value.attempt.change_set.operations[0].path = badPath;
-    assert.throws(() => assertDeliverySourceRealizationProjection(value));
+    assert.throws(() => assertDeliverySourceRealizationProjection(value), /Source editor input or owner response/);
   }
   const source = projection(); source.attempt.change_set.operations[0].content = "private file bytes";
-  assert.throws(() => assertDeliverySourceRealizationProjection(source));
+  assert.throws(() => assertDeliverySourceRealizationProjection(source), /Source realization contains/);
   const command = { action: "recover", commandId: "console:recover", requestedAt: at, expectedRevision: at };
-  assert.throws(() => assertDeliverySourceRealizationInput({ ...command, operatorId: "browser-authority" }));
+  assert.throws(() => assertDeliverySourceRealizationInput({ ...command, operatorId: "browser-authority" }), /Source realization contains/);
   const result = projection("source-created");
   const receipt = { schema_version: 1, receipt_id: "source-realization-receipt:sample", head_commit: "b".repeat(40), change_set_digest: digest, outcome: "committed" };
   result.attempt.source_receipt = { ...receipt, receipt_digest: canonicalDigest(receipt) };

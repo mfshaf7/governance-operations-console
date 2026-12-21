@@ -41,11 +41,20 @@ test("direct candidate preserves explicit owners and contextual evidence without
   assert.deepEqual(candidate.requested_record.validation_behavior.catalog_refs, []);
   assert.deepEqual(await directWorkspaceIntakeCandidate(target, draft, owners, []), candidate);
   assert.notEqual((await directWorkspaceIntakeCandidate(target, { ...draft, notes: "Changed boundary" }, owners, [])).source.digest, candidate.source.digest);
-  for (const change of [{ platformOwner: "unknown" }, { sourceOwners: "" }, { sourceOwners: "unknown" }, { endpoint: "" }, { notes: "" }, { evidence: "" },
-    { validationPosture: "" }, { graphRole: "" }, { validationNotes: "" }]) {
-    await assert.rejects(directWorkspaceIntakeCandidate(target, { ...draft, ...change }, owners, []));
+  for (const [change, expectedFailure] of [
+    [{ platformOwner: "unknown" }, /active owner repository/],
+    [{ sourceOwners: "" }, /source owners and the intended endpoint/],
+    [{ sourceOwners: "unknown" }, /active owner repository/],
+    [{ endpoint: "" }, /source owners and the intended endpoint/],
+    [{ notes: "" }, /purpose and boundary/],
+    [{ evidence: "" }, /purpose and boundary/],
+    [{ validationPosture: "" }, /validation posture/],
+    [{ graphRole: "" }, /validation posture/],
+    [{ validationNotes: "" }, /validation posture/],
+  ]) {
+    await assert.rejects(directWorkspaceIntakeCandidate(target, { ...draft, ...change }, owners, []), expectedFailure);
   }
-  for (const [kind, name] of [["repo", "synthetic-app"], ["product", "../path"], ["component", ""]]) assert.throws(() => directIntakeTarget(kind, name));
+  for (const [kind, name] of [["repo", "synthetic-app"], ["product", "../path"], ["component", ""]]) assert.throws(() => directIntakeTarget(kind, name), /short name starting/);
 });
 
 for (const kind of ["product", "component"]) test(`direct ${kind} journal reads exact native source and original request without writes`, async () => {
@@ -59,17 +68,21 @@ for (const kind of ["product", "component"]) test(`direct ${kind} journal reads 
     return canonicalSourceResponse(value, { recordRef: `oos://workspace-intake/requests?${query}`, sourceOwner: "operator-orchestration-service" });
   } });
   assert.equal((await listDirectWorkspaceIntakeRequests(kind, "synthetic-app", null, options(wire))).records[0].request_id, "workspace-intake-request:original");
-  for (const mutate of [
-    value => { value.source_class = "delivery"; }, value => { value.custody_request_id = "custody:wrong"; },
-    value => { value.target.name = "other"; }, value => { value.records[0].candidate.source.class = "prototype"; },
-    value => { value.records[0].candidate.requested_record.notes = "Changed"; },
-    value => { value.records.push(structuredClone(value.records[0])); }, value => { value.pending_request_count = 0; },
-    value => { value.records[0].secret = "no"; }, value => { value.next_cursor = "../path"; },
+  for (const [mutate, expectedFailure] of [
+    [value => { value.source_class = "delivery"; }, { code: "workspace_intake_projection_invalid", message: /page does not bind/ }],
+    [value => { value.custody_request_id = "custody:wrong"; }, { code: "workspace_intake_projection_invalid", message: /page does not bind/ }],
+    [value => { value.target.name = "other"; }, { code: "workspace_intake_projection_invalid", message: /page does not bind/ }],
+    [value => { value.records[0].candidate.source.class = "prototype"; }, { code: "workspace_intake_projection_invalid", message: /candidate does not match/ }],
+    [value => { value.records[0].candidate.requested_record.notes = "Changed"; }, { code: "workspace_intake_projection_invalid", message: /candidate digest/ }],
+    [value => { value.records.push(structuredClone(value.records[0])); }, { code: "workspace_intake_projection_invalid", message: /request has invalid/ }],
+    [value => { value.pending_request_count = 0; }, { code: "workspace_intake_projection_invalid", message: /counters do not match/ }],
+    [value => { value.records[0].secret = "no"; }, { code: "workspace_intake_projection_invalid", message: /request has invalid/ }],
+    [value => { value.next_cursor = "../path"; }, { code: "workspace_intake_projection_invalid", message: /page does not bind/ }],
   ]) {
     const invalid = structuredClone(wire); mutate(invalid);
-    await assert.rejects(listDirectWorkspaceIntakeRequests(kind, "synthetic-app", null, options(invalid)));
+    await assert.rejects(listDirectWorkspaceIntakeRequests(kind, "synthetic-app", null, options(invalid)), expectedFailure);
   }
   await assert.rejects(listDirectWorkspaceIntakeRequests(kind, "synthetic-app", null, {
     config, fetchImpl: async () => Response.json(wire),
-  }));
+  }), { code: "source_authority_invalid" });
 });

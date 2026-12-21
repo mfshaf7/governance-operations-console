@@ -26,12 +26,19 @@ test("partial step updates retain other fields; duplicate, foreign, cyclic and m
   const before = draft(); before.executionPlan.nodes = [{ ...createDefinitionExecutionNode("node-1"), label: "Keep", adapter: "observed-adapter" }];
   const next = applyDefinitionDraftAdvisorEdits(before, "node-1", edit([{ id: "node-1", label: "Clearer label" }, { label: "Follow-up", dependencies: ["node-1"] }]));
   assert.equal(next.executionPlan.nodes[0].adapter, "observed-adapter"); assert.equal(next.executionPlan.nodes[1].id, "node-2");
-  for (const nodes of [["Proposed first step"], [{ id: "a" }, { id: "a" }], [{ id: "a", dependencies: ["missing"] }],
-    [{ id: "a", dependencies: ["b"] }, { id: "b", dependencies: ["a"] }], [{ optional: "true" }], [{ type: "invented" }], [{ approve: true }]]) {
-    assert.throws(() => applyDefinitionDraftAdvisorEdits(before, "node-1", edit(nodes)));
+  for (const [nodes, expectedFailure] of [
+    [["Proposed first step"], /execution step must be an object/],
+    [[{ id: "a" }, { id: "a" }], /step identifiers must be/],
+    [[{ id: "a", dependencies: ["missing"] }], /dependencies must refer/],
+    [[{ id: "a", dependencies: ["b"] }, { id: "b", dependencies: ["a"] }], /dependencies cannot form/],
+    [[{ optional: "true" }], /optional step setting/],
+    [[{ type: "invented" }], /available execution step type/],
+    [[{ approve: true }], /unsupported field/],
+  ]) {
+    assert.throws(() => applyDefinitionDraftAdvisorEdits(before, "node-1", edit(nodes)), expectedFailure);
     assert.equal(before.executionPlan.nodes[0].label, "Keep");
   }
-  assert.throws(() => applyDefinitionDraftAdvisorEdits(before, "", [{ field: "executionPlan.nodes", value: "Proposed first step" }]));
+  assert.throws(() => applyDefinitionDraftAdvisorEdits(before, "", [{ field: "executionPlan.nodes", value: "Proposed first step" }]), /outside the selected local draft/);
 });
 
 test("materialized field snapshots restore a step draft without changing final qualification decisions", () => {

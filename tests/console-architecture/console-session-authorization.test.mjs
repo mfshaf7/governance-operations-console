@@ -73,19 +73,20 @@ test("reads the exact private Platform session projection", async () => {
 
 test("rejects stale, conflicting, malformed, and non-private projections", async () => {
   const cases = [
-    projection({
+    [projection({
       session: { expiresAt: new Date(now.getTime() - 1_000).toISOString() },
-    }),
-    projection({ source: { authority: "browser-fixture" } }),
-    { ...projection(), extra: true },
+    }), "console_session_projection_stale"],
+    [projection({ source: { authority: "browser-fixture" } }), "console_session_projection_invalid"],
+    [{ ...projection(), extra: true }, "console_session_projection_invalid"],
   ];
-  for (const value of cases) {
+  for (const [value, code] of cases) {
     await withProjection(value, async (path) => {
       await assert.rejects(
         readVerifiedConsoleSession(
           { GOVERNANCE_CONSOLE_SESSION_PROJECTION_PATH: path },
           now,
         ),
+        { code },
       );
     });
   }
@@ -97,6 +98,7 @@ test("rejects stale, conflicting, malformed, and non-private projections", async
           { GOVERNANCE_CONSOLE_SESSION_PROJECTION_PATH: path },
           now,
         ),
+        { code: "console_session_projection_invalid" },
       );
     },
     0o644,

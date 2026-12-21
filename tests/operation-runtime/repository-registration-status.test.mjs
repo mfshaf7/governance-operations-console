@@ -30,12 +30,12 @@ test("selected registration uses one exact source read and validates its payload
   assert.throws(() => mergeRepositoryRegistrationLookups(parsed, parsed), /overlapped/);
   for (const mutate of [value => value.record_ids.pop(), value => { value.records[0].status = "proposed"; },
     value => { value.records[0].record_id = "repo:unselected"; }, value => { value.authority.instance_id = ""; }]) {
-    const wrong = body(); mutate(wrong); assert.throws(() => assertRepositoryRegistrationLookup(wrong, names));
+    const wrong = body(); mutate(wrong); assert.throws(() => assertRepositoryRegistrationLookup(wrong, names), /Current repository registration status/);
   }
 });
 test("only explicit unconfigured status permits a legacy-only view; an outage never means empty registration", async () => {
   assert.deepEqual(assertRepositoryRegistrationLookup({ schema_version: 1, mode: "not-configured", projected_at: new Date().toISOString() }, names), { mode: "not-configured" });
-  await assert.rejects(readRepositoryRegistrationStatus(names, { config, fetchImpl: async () => Response.json({}, { status: 503 }) }));
+  await assert.rejects(readRepositoryRegistrationStatus(names, { config, fetchImpl: async () => Response.json({}, { status: 503 }) }), { code: "workspace_registry_oos_rejected", status: 503 });
   const wrong = body(); wrong.records[0].version++;
   await assert.rejects(readRepositoryRegistrationStatus(names, { config, fetchImpl: async url => canonicalSourceResponse(wrong,
     { recordRef: `oos://workspace-inventory/repository-status?${new URL(url).searchParams}`, sourceOwner: "operator-orchestration-service" }) }), /content changed/);
@@ -56,6 +56,6 @@ test("selected status batching stays bounded and stops abandoned reads before an
   const controller = new AbortController(); calls.length = 0;
   await assert.rejects(readRepositoryRegistrationLookups(names, { signal: controller.signal, fetchImpl: async url => {
     const response = responseFor(url); controller.abort(); return response;
-  } }));
+  } }), { name: "AbortError" });
   assert.equal(calls.length, 1);
 });

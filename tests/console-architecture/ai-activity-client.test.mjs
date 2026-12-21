@@ -19,8 +19,19 @@ test("AI history reads use fixed owner/operator binding and a bounded request pr
   assert.equal(result.items[0].receiptRef, "oos://agent-console/receipts/request");
 });
 test("history rejects cross-operator data, unexpected raw content, duplicate identities and malformed times", () => {
-  for (const mutate of [p => { p.operator_id = "another-operator"; }, p => { p.items[0].result = "private output"; }, p => { p.items.push(p.items[0]); }, p => { p.items[0].completed_at = "2020-01-01T00:00:00Z"; }, p => { p.items[0].state = "approved"; }, p => { p.items[0].completed_at = null; }, p => { p.items[0].receipt_ref = null; }, p => { p.next_cursor = "http://external.example"; }]) {
-    const value = page(); mutate(value); assert.throws(() => decodeAiActivityPage(value, config));
+  for (const [mutate, reason] of [
+    [p => { p.operator_id = "another-operator"; }, /identity or page boundary/],
+    [p => { p.items[0].result = "private output"; }, /unexpected fields/],
+    [p => { p.items.push(p.items[0]); }, /repeated a request identity/],
+    [p => { p.items[0].completed_at = "2020-01-01T00:00:00Z"; }, /invalid request times/],
+    [p => { p.items[0].state = "approved"; }, /unknown request kind or state/],
+    [p => { p.items[0].completed_at = null; }, /unsettled terminal outcome/],
+    [p => { p.items[0].receipt_ref = null; }, /terminal invocation has no receipt/],
+    [p => { p.next_cursor = "http://external.example"; }, /cursor is invalid/],
+  ]) {
+    const value = page();
+    mutate(value);
+    assert.throws(() => decodeAiActivityPage(value, config), reason);
   }
 });
 test("older metadata is explicitly absent; request references cannot become executable links", () => {
@@ -38,6 +49,6 @@ test("older metadata is explicitly absent; request references cannot become exec
   assert.equal(decodeAiActivityPage(value, config).items[0].subject, "delivery-1400");
 });
 test("owner errors and oversized history are unavailable, never sample activity", async () => {
-  await assert.rejects(readAiActivity({ config, fetchImpl: async () => Response.json({ items: [] }, { status: 503 }) }));
+  await assert.rejects(readAiActivity({ config, fetchImpl: async () => Response.json({ items: [] }, { status: 503 }) }), /history is unavailable from its owner/);
   await assert.rejects(readAiActivity({ config, fetchImpl: async () => new Response(" ".repeat(131073)) }), /bounded/);
 });

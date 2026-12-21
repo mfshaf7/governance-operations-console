@@ -35,7 +35,7 @@ for (const kind of ["prototype", "delivery"]) {
       const second = sourceSaveCommand(ack.current, owner.objective, "Revise the retained app source", [{ path: owner.filePath, content: owner.original.replace("false", "true") + "// reviewed\r\n", expectedDigest: captured.capture.files[0].content_digest, changed: true, deleted: false }], "manual", `${kind}-second`, new Date().toISOString());
       const next = await save(id, second, options); assert.notEqual(next.savedDigest, ack.savedDigest); assert.equal(next.current.attempt.executionId, first.execution_id);
       const replay = await save(id, first, options); assert.equal(replay.replayed, true); assert.equal(replay.savedDigest, ack.savedDigest); assert.equal(replay.current.attempt.digest, next.savedDigest); assert.notEqual(replay.current.revision, replay.savedRevision);
-      await assert.rejects(save(id, { ...first, objective: first.objective + "changed" }, options));
+      await assert.rejects(save(id, { ...first, objective: first.objective + "changed" }, options), kind === "prototype" ? /canonical app\/design objective/ : { code: "delivery_oos_rejected", status: 409 });
       assert.ok(owner.writes.every(value => !Object.hasOwn(value, "operator_id") && !Object.hasOwn(value, "repository")));
       assert.equal((await fetch(`${owner.config.baseUrl}/v1/anything`)).status, 401);
     } finally { await owner.close(); }
@@ -46,15 +46,15 @@ for (const kind of ["prototype", "delivery"]) {
     const files = kind === "delivery" ? readDeliveryEditorFiles : readPrototypeEditorFiles, save = kind === "delivery" ? saveDeliveryEditorDraft : savePrototypeEditorDraft;
     try {
       const initial = await files(id, [], options), command = sourceSaveCommand(initial.current, owner.objective, "Update sample source safely", [{ path: `${kind === "prototype" ? "prototypes/sample/" : "src/"}new.ts`, content: "export const value = 1;\n", expectedDigest: null, changed: true, deleted: false }], "manual", "negative", new Date().toISOString());
-      for (const addition of [{ operator_id: "forged" }, { repository: "other/owner" }, { context: {} }, { source_intent_ref: "ambient" }]) await assert.rejects(save(id, { ...command, ...addition }, options));
+      for (const addition of [{ operator_id: "forged" }, { repository: "other/owner" }, { context: {} }, { source_intent_ref: "ambient" }]) await assert.rejects(save(id, { ...command, ...addition }, options), /Source editor input or owner response/);
       assert.equal(owner.writes.length, 0);
       owner.setTamper((value, suffix) => suffix === "files" ? { ...value, session_id: "source-session:other" } : value);
-      await assert.rejects(files(id, [], options));
+      await assert.rejects(files(id, [], options), /Source files do not bind/);
       owner.setTamper((value, suffix) => suffix === "files" ? { ...value, files: value.files.map(file => ({ ...file, content: "altered text" })) } : value);
-      await assert.rejects(files(id, [owner.filePath], options));
+      await assert.rejects(files(id, [owner.filePath], options), /Source editor input or owner response/);
       owner.setTamper(null);
       if (kind === "prototype") await assert.rejects(save(id, { ...command, operations: [{ ...command.operations[0], path: "prototypes/other/new.ts" }] }, options), /scope/);
-      else await assert.rejects(save(id, { ...command, operations: [{ ...command.operations[0], path: ".env" }] }, options));
+      else await assert.rejects(save(id, { ...command, operations: [{ ...command.operations[0], path: ".env" }] }, options), /outside the Delivery text-source contract/);
       assert.equal(owner.writes.length, 0);
     } finally { await owner.close(); }
   });

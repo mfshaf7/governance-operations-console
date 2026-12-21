@@ -78,8 +78,12 @@ test("changed source, wrong initiative, stale owner and pending admission never 
 
 test("unconfirmed approval, actor injection and expired review fail before owner access", async () => {
   const server = owner(508);
-  for (const intent of [draft(508, { approved: false }), { ...draft(508), operator_id: "operator:other" }, draft(508, { issuedAt: "2026-10-19T00:00:00Z" })]) {
-    await assert.rejects(startOrchestrationRun(intent, server.options));
+  for (const [intent, expectedFailure] of [
+    [draft(508, { approved: false }), { code: "orchestration_start_input_invalid", status: 400, message: /explicit approval/ }],
+    [{ ...draft(508), operator_id: "operator:other" }, { code: "orchestration_start_input_invalid", status: 400, message: /reviewed intent only/ }],
+    [draft(508, { issuedAt: "2026-10-19T00:00:00Z" }), { code: "orchestration_start_review_expired", status: 409 }],
+  ]) {
+    await assert.rejects(startOrchestrationRun(intent, server.options), expectedFailure);
   }
   assert.equal(server.calls.length, 0);
 });

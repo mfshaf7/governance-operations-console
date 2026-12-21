@@ -44,18 +44,20 @@ test("internal registration completion requires its exact digest-bound record an
   assert.equal(value.receipt.receipt_id, undefined);
   assert.equal(value.receipt.record_digest, digest(complete.readback.record));
   assert.deepEqual(assertWorkspaceIntakeResult(value), value);
-  for (const change of [
-    v => { v.receipt.instance_id = "different-installation"; },
-    v => { v.receipt.record_id = "repo:different-project"; },
-    v => { v.readback.record.notes = "Substituted private metadata"; },
-    v => { v.receipt.receipt_digest = digest("wrong"); },
-    v => { v.request.requested_record.notes = "Changed reviewed source"; },
-    v => { v.review = {}; }, v => { v.cancel_allowed = true; },
-    v => { v.readback = null; }, v => { v.receipt = null; },
-    v => { v.receipt = bind({ ...v.receipt, operator_ref: "different-operator", receipt_digest: undefined }, "receipt_digest"); },
+  for (const [change, expectedFailure] of [
+    [v => { v.receipt.instance_id = "different-installation"; }, { code: "workspace_intake_projection_invalid", message: /receipt is invalid/ }],
+    [v => { v.receipt.record_id = "repo:different-project"; }, { code: "workspace_intake_projection_invalid", message: /receipt is invalid/ }],
+    [v => { v.readback.record.notes = "Substituted private metadata"; }, { code: "workspace_intake_projection_invalid", message: /receipt does not prove/ }],
+    [v => { v.receipt.receipt_digest = digest("wrong"); }, { code: "workspace_intake_projection_invalid", message: /receipt does not prove/ }],
+    [v => { v.request.requested_record.notes = "Changed reviewed source"; }, { code: "workspace_intake_projection_invalid", message: /command differs/ }],
+    [v => { v.review = {}; }, { code: "workspace_intake_projection_invalid", message: /storage authority/ }],
+    [v => { v.cancel_allowed = true; }, { code: "workspace_intake_projection_invalid", message: /storage authority/ }],
+    [v => { v.readback = null; }, { code: "workspace_intake_projection_invalid", message: /original durable record/ }],
+    [v => { v.receipt = null; }, { code: "workspace_intake_projection_invalid", message: /original durable record/ }],
+    [v => { v.receipt = bind({ ...v.receipt, operator_ref: "different-operator", receipt_digest: undefined }, "receipt_digest"); }, { code: "workspace_intake_projection_invalid", message: /original durable record/ }],
   ]) {
     const wrong = structuredClone(complete); change(wrong);
-    await assert.rejects(continueWorkspaceIntake(command.request.request_id, { config, fetchImpl: async () => Response.json(wrong) }));
+    await assert.rejects(continueWorkspaceIntake(command.request.request_id, { config, fetchImpl: async () => Response.json(wrong) }), expectedFailure);
   }
 });
 
@@ -86,12 +88,17 @@ test("changed policy, version, installation or custody blocks stale review befor
 });
 
 test("malformed internal preparation fails closed instead of falling back to Git", async () => {
-  for (const change of [v => { v.authority_kind = "unknown-storage"; },
-    v => { v.canonical_authority.record_id = "repo:different"; }, v => { v.expected_state.register_digest = digest("extra"); },
-    v => { v.expected_state.record_digest = digest("missing-version"); }, v => { delete v.source_candidate; },
-    v => { v.policy_ref.revision = "2".repeat(40); }, v => { v.custody_request_id = ""; }]) {
+  for (const [change, expectedFailure] of [
+    [v => { v.authority_kind = "unknown-storage"; }, { code: "workspace_intake_contract_invalid", message: /optimistic state/ }],
+    [v => { v.canonical_authority.record_id = "repo:different"; }, { code: "workspace_intake_contract_invalid", message: /read-only authority/ }],
+    [v => { v.expected_state.register_digest = digest("extra"); }, { code: "workspace_intake_contract_invalid", message: /policy or current record/ }],
+    [v => { v.expected_state.record_digest = digest("missing-version"); }, { code: "workspace_intake_contract_invalid", message: /policy or current record/ }],
+    [v => { delete v.source_candidate; }, { code: "workspace_intake_contract_invalid", message: /read-only authority/ }],
+    [v => { v.policy_ref.revision = "2".repeat(40); }, { code: "workspace_intake_contract_invalid", message: /policy or current record/ }],
+    [v => { v.custody_request_id = ""; }, { code: "workspace_intake_contract_invalid", message: /policy or current record/ }],
+  ]) {
     const wrong = preparation(); change(wrong);
-    assert.throws(() => assertWorkspaceIntakePreparation(wrong));
+    assert.throws(() => assertWorkspaceIntakePreparation(wrong), expectedFailure);
   }
   const wrong = preparation(); wrong.source_candidate.requested_record.notes = "altered";
   await assert.rejects(prepareWorkspaceIntake(wrong.target, { config, fetchImpl: async () => Response.json(wrong) }), /digest/);
@@ -107,7 +114,7 @@ test("internal history retains the immutable origin under its separate current c
   assert.equal(selected.records[0].candidate.source.ref, prep.source_candidate.source.ref);
   assert.equal(selected.records[0].custody_request_id, "custody:current");
   const wrong = structuredClone(page); wrong.records[0].custody_request_id = "custody:other";
-  assert.throws(() => assertWorkspaceIntakeRequestPage(wrong, prep.target.name, prep.custody_request_id));
+  assert.throws(() => assertWorkspaceIntakeRequestPage(wrong, prep.target.name, prep.custody_request_id), { code: "workspace_intake_contract_invalid" });
 });
 
 
