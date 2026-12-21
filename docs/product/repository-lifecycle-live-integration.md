@@ -9,11 +9,11 @@ current-state enforcement, replay, recovery, provider readback, receipts, and
 audit history. Platform Engineering owns provider credentials and runtime
 composition.
 
-The workflow supports:
-
-- workspace custody transfer
-- provider archive and unarchive
-- workspace record retirement and restore
+**Archive** makes a repository read-only on GitHub. **Unarchive** restores
+write access for a repository archived through this workflow. Both keep the
+workspace registration unchanged. **Retire** and **Restore registration**
+open the selected record in Workspace Registry. A historical transfer
+receipt is evidence of an earlier action.
 
 It does not hard-delete a provider repository, classify Workspace Intake,
 promote active inventory, update Delivery Catalog, or mutate downstream work.
@@ -41,13 +41,41 @@ them as `NEXT_PUBLIC_*` variables or commit concrete values.
 | `GOVERNANCE_CONSOLE_OPERATOR_ID` | yes | Accountable operator identity used for approval and acceptance artifacts. |
 | `REPOSITORY_LIFECYCLE_POLICY_PROFILE_URI` | yes | Current Workspace Governance lifecycle-policy reference. |
 | `REPOSITORY_LIFECYCLE_POLICY_PROFILE_DIGEST` | yes | Digest binding for the lifecycle policy. |
-| `REPOSITORY_LIFECYCLE_PROVIDER_CREDENTIAL_BINDING_URI` | provider actions | Platform-owned provider credential-binding reference. |
-| `REPOSITORY_LIFECYCLE_PROVIDER_CREDENTIAL_BINDING_DIGEST` | provider actions | Digest binding for the provider credential receipt. |
 | `OOS_CALLER_ID` | no | Defaults to `governance-operations-console`. |
 
-The browser uses only `/api/repositories/lifecycle/...`. Caller credentials,
-policy references, provider bindings, operator identity, request digests, and
-reversal receipt selection remain on the server.
+For archive actions the browser uses same-origin Console endpoints. The server
+selects the connected account by name and checks the immutable repository ID
+and the public reference digest. The GitHub key and access token stay outside
+the Console. The server selects the operator and prior receipt.
+
+## What the review checks
+
+```mermaid
+sequenceDiagram
+    participant UI as Console
+    participant S as Workflow service
+    participant R as Workspace records
+    participant G as GitHub
+    UI->>S: Review one repository and action
+    S->>G: Verify access, identity, state and version
+    S->>R: Check registration and recorded links
+    S-->>UI: Report current facts and counts
+    UI->>S: Send confirmed action and approval note
+    S->>R: Verify the same facts and obtain the decision
+    alt Authorized and still current
+        S->>G: Recheck version, then change archive state
+        S->>G: Verify the result by repository ID
+        S-->>UI: Return result and receipt
+    else Deferred or stale
+        S-->>UI: Explain why no change was made
+    end
+```
+
+The counts cover recorded repository references and product and component
+ownership. A zero count cannot rule out an unregistered consumer. The review
+does not inspect source files. A changed registration or new link requires
+a fresh review. A blocker needs an explicit decision and explanation.
+**Defer action** records the decision without changing GitHub.
 
 ## Operator Flow
 
@@ -66,18 +94,33 @@ reversal receipt selection remain on the server.
 6. For an interrupted response, choose `Check action status` to read the exact
    original request. You can close and reopen Manage Lifecycle in Repository
    Control to retrieve it. Retry is available if the verified owner result
-   permits it.
+   permits it. A later recorded action blocks a retry of an older failure.
+   A refusal before submission leaves no action to recover. Keep the tab
+   open while resolving an interrupted response. The pending request is held
+   in the current session.
 7. Use Repository History to inspect original actions and receipts, including
    prior custody transfers. Scroll to the end for more creation and linking
    records. The timeline combines these with lifecycle events by time. When a
    page adds events before the end or leaves too few rows to scroll, use
    **Continue history**. Retry a failed read or use **Refresh history** if the
    source changed. Losing access hides the affected receipts.
+   Select an event to inspect its receipt in **Event details**. The
+   **Registration** panel groups the workspace name, registration status
+   and its technical references. Check **GitHub status** separately. If
+   a new check fails, an earlier result keeps its original timestamp and
+   the current status stays unconfirmed.
 
-Repository History also includes retained provisioning and existing-source
-linkage receipts bound to the repository's immutable provider identity. An
-unavailable owner read is shown as partial history, while previously loaded
-evidence remains visible. It must not be reported as no recorded history.
+The **Timeline** combines creation and linking records with archive, restore,
+reassignment and retirement events for this GitHub repository. When only some records load,
+a framed message above the timeline identifies what is missing. You can
+still inspect the events shown. **Retry** checks the unavailable records.
+**Retry older events** repeats the failed page. **Check access again** reads
+the records after a permissions change. If tracking is off, the amber notice
+explains which changes are missing. An empty result then applies only to
+creation and linking. If no events can be shown because a read failed, the
+message and any recovery action appear in the center of the timeline.
+The GitHub status check has its own result and retry.
+
 Lifecycle inspection stays available when execution is unavailable. Unverified
 provider/workspace state is labelled explicitly; final execution requires both
 the configured capability and current owner state, or the existing exact
@@ -102,8 +145,9 @@ successful-custody initialization path.
   run that validated that exact revision.
 - Merging the Console integration proves the product source is reviewable and
   buildable; it does not activate repository lifecycle mutation.
-- The Console remains in `disconnected-preview` until the composed OOS, WGCF,
-  Platform, and Security activation evidence is separately approved.
+- A live Console can show registration and history with GitHub changes
+  disabled. The disconnected preview uses controlled examples for review.
+  Activation requires the reviewed OOS, WGCF, Platform and Security evidence.
 - Runtime activation must not be inferred from a merged pull request, a local
   sandbox result, or the presence of server configuration alone.
 

@@ -37,6 +37,115 @@ previous receipts do not establish current readiness. An already suspended or
 retired Inventory record directs the user to its existing Registry lifecycle
 record; it does not offer duplicate onboarding or fresh activation.
 
+## Link an existing GitHub repository
+
+1. In **Repositories**, choose **Link existing repository**. Paste its GitHub
+   address and choose **Check repository**. This reads the repository and
+   checks for an existing link. If the Console finds one, open that record.
+   An archived repository must be unarchived on GitHub before you can link it.
+2. Check the account, name and visibility. Choose **Dedicated** for one project
+   or **Shared** for several. The Console generates the workspace identifier.
+3. Choose **Review link**. Check the details and enter an approval note of at
+   least 12 characters excluding surrounding spaces. **Edit details** keeps
+   your draft. Changing the GitHub address clears the check and the note.
+4. Choose **Verify and link repository** to save the link. GitHub settings
+   stay unchanged. If the result is uncertain, choose **Check link status**
+   to read the original request. Once linked, continue onboarding in Registry.
+
+## Find a repository and resume work
+
+In **Repositories**, search for a name, account, visibility or visible stage.
+Both repository and request searches stop at 128 characters. Changing the
+search cancels the previous search. The count cards show the matching account
+and search across statuses. Select a card to narrow the list.
+
+| Stage | What to do |
+| --- | --- |
+| Ready to register | Start onboarding in Workspace Registry. |
+| Review pending | Continue the existing review in Registry. Avoid creating a second request. |
+| Activation required | The decision is approved. Review activation in Registry before using the repository for managed work. |
+| Registered | Workspace registration is active. Check the target workflow for any additional requirements. |
+| Suspended, retired or outside the workspace | Inspect the existing Registry decision before choosing another action. |
+| Unknown | Recheck the repository and workspace records. The stored setup result cannot confirm current registration. |
+
+The **Onboarding** count combines the first three stages. **Needs attention**
+includes blocked records. If counts disagree with the page the Console hides
+the figures. Open **Data** and choose **Retry repository data**. If access
+changes, check your permissions and use **Check access again**. A missing
+original request requires a fresh read before a decision.
+
+In **Requests**, open the original Proposal to change an existing repository
+choice. Attach an already created repository only when it was created for that
+request. A name accepts 100 characters and the creation purpose accepts 350.
+The confirmation and request attachment notes accept 1,000 characters. Each
+of these saved fields shows its remaining space. The GitHub URL is a lookup.
+For a standalone link, see [Link an existing GitHub repository](#link-an-existing-github-repository).
+
+## How the register checks a page
+
+```mermaid
+flowchart TD
+  S[Search, account and status] --> W[Read original creation and link records]
+  W --> H{Same bytes and verified list fields available?}
+  H -->|Yes| C[Return up to 25 verified register rows]
+  H -->|No| K[Check record structure, identity, bindings and integrity]
+  K -->|Valid| C
+  K -->|Invalid| Q[Report a read failure]
+  C --> A[Limit to matching accounts]
+  A --> P[Check installation registrations by repository name]
+  A --> G[Check shared decisions by repository key]
+  G --> V[Check selection, revision and identity]
+  P --> V
+  V --> R[Build status and search the same records]
+  R --> L[Show matching rows]
+  R --> T[Count the inspected records across statuses]
+  T --> M{More records needed for totals?}
+  M -->|Yes| N[Continue from the last counted page]
+  M -->|No| X[Compare totals with visible rows]
+  N --> X
+  X -->|Conflict| U[Hide totals and offer a fresh read]
+  X -->|Consistent| Y[Show counts]
+  Y --> Z{All matches for the selected status shown?}
+  Z -->|Yes| E[Disable Next]
+  Z -->|No| F[Read the next rows on request]
+  L -->|Next while counting| F
+  F -->|No more matches| E
+  F -->|More matches| L
+  V -->|Missing or competing evidence| B[Keep unverified work blocked]
+  L -->|Onboarding| O[Registry rechecks the original by provider ID]
+  O --> D[Review and activation]
+```
+
+The repository service sends only the fields the list needs. It checks each
+selected file again on every read. Unchanged files can reuse verified list
+fields held in memory. A first read, an eviction or a change requires full
+validation. The service keeps up to 10,000 rows of up to 1,536 serialized
+bytes each. Larger rows still work and are checked in full each time.
+Registration status comes from the current registration checks. Opening the
+original or taking an action still uses the original record.
+
+The Console asks the existing authenticated workspace service for up to 25
+repository statuses. The service checks the current trusted revision on every
+request and can reuse an index for that revision. A changed revision requires a
+fresh snapshot. The response excludes unrelated inventory and publication
+details. The separate installation registration read still verifies the GitHub
+identity. A key identifies a record for lookup and grants no access by itself.
+
+Rows and totals start with the same records. Counting continues in the
+background while you browse the same results. Moving to the next page does
+not restart the count. A fresh search or refresh starts a new check. A rare
+or absent match can still require reading every record.
+
+Once the count confirms that all matches are visible or on previous pages,
+**Next** becomes unavailable. If you choose **Next** before counting finishes
+and the service finds no more matches, the last populated page stays open.
+
+A temporary failure can leave the previous rows visible for retry. If the
+revision changes or the position expires, refresh before using the results.
+Losing access clears the rows and totals. The two registration sources can
+change independently. Counts never grant permission to publish, link or
+activate a repository.
+
 ## Use gate
 
 Before completed onboarding, inspection, history, approved source-control setup,

@@ -1,3 +1,6 @@
+import { limitTextEdit as limitProposalEdit, textLimitHint as proposalTextHint } from "../../../teras/text-limits.ts";
+export { limitProposalEdit, proposalTextHint };
+
 // Matches the triage, disposition and handoff text limits in the OOS command contract.
 export const proposalWorkflowTextLimit = 2_000;
 export function proposalWorkflowTextLength(value: string) { return Array.from(value.trim()).length; }
@@ -18,43 +21,6 @@ export function proposalDescriptionValid(value: string) {
 
 // The register API and native search input both count UTF-16 units.
 export const proposalSearchLimit = 200;
-
-export function proposalTextHint(value: string, limit: number) {
-  const used = Array.from(value).length;
-  const count = (n: number) => n.toLocaleString("en-US");
-  const left = limit - used;
-  const hint = left < 0 ? "remove " + count(-left) : count(left) + " remaining";
-  return count(used) + " / " + count(limit) + " characters (" + hint + ")";
-}
-
-// Native maxlength counts UTF-16 units. Keep full Unicode characters and
-// preserve text after the selection when an insertion only partly fits.
-export function limitProposalEdit(previous: string, next: string, limit: number) {
-  if (next.length <= limit) return next;
-  const old = Array.from(previous);
-  // Let the author shorten a recovered draft without truncating the original.
-  if (old.length > limit) {
-    return Array.from(next).length < old.length ? next : previous;
-  }
-  let start = 0;
-  while (start < previous.length && previous[start] === next[start]) start++;
-  if (start && /[\uD800-\uDBFF]/.test(next[start - 1])) start--;
-  let end = previous.length;
-  let tail = next.length;
-  while (end > start && tail > start && previous[end - 1] === next[tail - 1]) {
-    end--; tail--;
-  }
-  if (tail < next.length && /[\uDC00-\uDFFF]/.test(next[tail])) tail++;
-  const prefix = next.slice(0, start);
-  const suffix = next.slice(tail);
-  let room = limit - Array.from(prefix).length - Array.from(suffix).length;
-  let added = "";
-  for (const char of next.slice(start, tail)) {
-    if (room-- <= 0) break;
-    added += char;
-  }
-  return prefix + added + suffix;
-}
 
 // Workflow commands strip surrounding whitespace. Keep those spaces in the
 // draft while applying the same code-point boundary to the submitted text.

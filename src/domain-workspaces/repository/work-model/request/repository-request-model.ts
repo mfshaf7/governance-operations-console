@@ -9,7 +9,6 @@ export type RepositoryRequestDraft = {
   ownerDomain: string;
   purpose: string;
   repoClass: string;
-  templateReviewed: boolean;
   visibility: "internal" | "private" | "public";
   workspaceOwnerRef: string;
 };
@@ -21,7 +20,6 @@ export const emptyRepositoryRequestDraft: RepositoryRequestDraft = {
   ownerDomain: "",
   purpose: "",
   repoClass: "owner-repository",
-  templateReviewed: false,
   visibility: "private",
   workspaceOwnerRef: "",
 };

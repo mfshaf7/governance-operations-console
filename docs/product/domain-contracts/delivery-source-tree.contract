@@ -636,8 +636,10 @@ work-model/work-design/work-design-session-model.ts
 work-model/work-design/work-design-types.ts
 
 live-runtime/delivery-item-completion-contract.ts
+live-runtime/manual-checks.ts
 server/delivery-item-completion-client.ts
 presentation/surfaces/execution-board/work-session/execution-item-completion-modal.tsx
+presentation/surfaces/execution-board/work-session/manual-checks-panel.tsx
 presentation/surfaces/execution-board/work-session/execution-pi-preparation-form.tsx
 
 work-model/execution/technical-plan-model.ts

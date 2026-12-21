@@ -1,3 +1,4 @@
+import { canonicalStringify } from "../domain/repository-canonical-json.ts";
 import { createHash } from "node:crypto";
 
 import {
@@ -16,6 +17,7 @@ import {
 } from "../../../console-integration/source-authority/console-source-authority.ts";
 
 import { assertRepositoryCustodyWorkflowResult } from "../live-runtime/repository-custody-live-contract.ts";
+import { verifyRepositoryLifecycleReview } from "../live-runtime/repository-lifecycle-review.ts";
 import { readRepositoryConnections } from "./repository-custody-oos-client.ts";
 import {
   assertRepositoryLifecycleAudit,
@@ -105,6 +107,16 @@ async function readRepositoryLifecycleAuditWithConfig(
   return audit;
 }
 
+export async function readRepositoryLifecycleReview(id: string, action: string, {
+  env = process.env, fetchImpl = fetch,
+}: {env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch} = {}) {
+  if (!/^[1-9][0-9]{0,31}$/.test(id) || !["archive-provider", "unarchive-provider"].includes(action)) throw invalidIntent();
+  const config = resolveRepositoryLifecycleConfig(env);
+  const report = await repositoryLifecycleOosRequest(config,
+    `/v1/repository-lifecycle/reviews/github/${id}/${action}`, {method: "GET"}, fetchImpl);
+  return verifyRepositoryLifecycleReview(report, id, action);
+}
+
 export async function executeRepositoryLifecycleAction(
   intent: RepositoryLifecycleCommandIntent,
   {
@@ -114,16 +126,32 @@ export async function executeRepositoryLifecycleAction(
 ): Promise<RepositoryLifecycleWorkflowResult> {
   assertRepositoryLifecycleIntent(intent);
   const config = resolveRepositoryLifecycleConfig(env);
-  const current = await resolveCurrentLifecycleState(intent, config, fetchImpl);
-  let binding;
-  if (["archive-provider", "unarchive-provider"].includes(intent.action)) {
-    const connected = await readRepositoryConnections({env, fetchImpl});
-    const selected = connected.connections.find(item => item.account.toLowerCase() === intent.repositoryOwner?.toLowerCase());
-    binding = selected?.credential_bindings.lifecycle;
-    if (!selected?.capabilities.lifecycle || !binding) throw new RepositoryLifecycleOosError(
-      "The selected GitHub account has no active lifecycle connection.", "repository_connection_not_ready", 409);
+  const previous = intent.retryOriginal
+    ? await readRepositoryLifecycleResult(intent.requestId, {env, fetchImpl}) : null;
+  const current = previous ? null : await resolveCurrentLifecycleState(intent, config, fetchImpl);
+  const connected = await readRepositoryConnections({env, fetchImpl});
+  const selected = connected.connections.find(item => item.account.toLowerCase() === intent.repositoryOwner?.toLowerCase());
+  const binding = selected?.credential_bindings.lifecycle;
+  if (!selected?.capabilities.lifecycle || selected.lifecycle_repository_id !== intent.providerRepositoryId ||
+      !binding || binding.digest !== intent.review.binding_digest ||
+      intent.review.full_name.split("/")[0].toLowerCase() !== selected.account.toLowerCase()) {
+    throw new RepositoryLifecycleOosError("Check archive access for this repository and review the action again.",
+      "repository_connection_not_ready", 409);
   }
-  const request = buildRepositoryLifecycleRequest(intent, current, config, env, binding);
+  const request = previous?.request ?? buildRepositoryLifecycleRequest(intent, current!, config, env, binding);
+  if (previous) {
+    if (request.repository_identity.provider_repository_id !== intent.providerRepositoryId ||
+        request.action !== intent.action || request.requested_at !== intent.requestedAt ||
+        request.operator_ref.digest !== canonicalDigest({operator_id:config.operatorId}) ||
+        request.authority.provider_credential_binding_ref?.digest !== binding.digest ||
+        request.impact.impact_assessment_ref.digest !== intent.review.impact_assessment_ref.digest ||
+        request.current_state.provider_version !== intent.review.provider_version ||
+        request.authority.approval_ref.digest !== approvalReference(intent, config, request.current_state).digest) {
+      throw new RepositoryLifecycleOosError("The original approval does not match this retry.",
+        "repository_lifecycle_original_mismatch", 409);
+    }
+    if (previous.status !== "applying" && !previous.retryable) return previous;
+  }
   const result = assertRepositoryLifecycleWorkflowResult(
     await repositoryLifecycleOosRequest(
       config,
@@ -182,32 +210,21 @@ export function buildRepositoryLifecycleRequest(
   },
   config: RepositoryLifecycleOosConfig,
   env: NodeJS.ProcessEnv,
-  connectedBinding?: RepositoryLifecycleArtifactRef,
+  connectedBinding: RepositoryLifecycleArtifactRef,
 ): RepositoryLifecycleRequest {
   assertRepositoryLifecycleIntent(intent);
+  if (!connectedBinding || connectedBinding.digest !== intent.review.binding_digest ||
+      current.state.workspace_record_state !== "active" ||
+      current.state.provider_lifecycle_state !== (intent.action === "archive-provider" ? "active" : "archived")) {
+    throw new RepositoryLifecycleOosError("The repository has changed. Review it again.", "repository_lifecycle_state_stale", 409);
+  }
+  const reviewedState = {...current.state, provider_version: intent.review.provider_version};
   const operatorRef = artifactReference(
     `console://operators/${encodeURIComponent(config.operatorId)}`,
     { operator_id: config.operatorId },
   );
-  const approvalRef = artifactReference(
-    `console://repository-lifecycle/approvals/${encodeURIComponent(intent.requestId)}`,
-    {
-      action: intent.action,
-      approval_note: intent.approvalNote.trim(),
-      operator_id: config.operatorId,
-      repository_identity: {
-        provider: intent.provider,
-        provider_repository_id: intent.providerRepositoryId,
-      },
-      request_id: intent.requestId,
-      requested_at: intent.requestedAt,
-    },
-  );
-  const impact = repositoryLifecycleImpact(intent, current.state, config);
-  const providerAction = ["archive-provider", "unarchive-provider"].includes(
-    intent.action,
-  );
-  const transfer = intent.action === "transfer-workspace-custody";
+  const approvalRef = approvalReference(intent, config, reviewedState);
+  const impact = repositoryLifecycleImpact(intent, reviewedState, config);
   const requestWithoutDigest = {
     schema_version: 1 as const,
     artifact_type: "repository_lifecycle_request" as const,
@@ -224,7 +241,7 @@ export function buildRepositoryLifecycleRequest(
       provider: intent.provider,
       provider_repository_id: intent.providerRepositoryId,
     },
-    current_state: current.state,
+    current_state: reviewedState,
     target: repositoryLifecycleTarget(intent),
     impact,
     authority: {
@@ -234,31 +251,9 @@ export function buildRepositoryLifecycleRequest(
         uriName: "REPOSITORY_LIFECYCLE_POLICY_PROFILE_URI",
       }),
       approval_ref: approvalRef,
-      source_owner_acceptance_ref: transfer
-        ? acceptanceReference(
-            intent,
-            config.operatorId,
-            "source",
-            intent.sourceOwnerAcceptanceNote,
-          )
-        : null,
-      target_owner_acceptance_ref: transfer
-        ? acceptanceReference(
-            intent,
-            config.operatorId,
-            "target",
-            intent.targetOwnerAcceptanceNote,
-          )
-        : null,
-      provider_credential_binding_ref: providerAction
-        ? connectedBinding ?? configuredArtifactRef(env, {
-            digestName:
-              "REPOSITORY_LIFECYCLE_PROVIDER_CREDENTIAL_BINDING_DIGEST",
-            label: "repository lifecycle provider credential binding",
-            uriName:
-              "REPOSITORY_LIFECYCLE_PROVIDER_CREDENTIAL_BINDING_URI",
-          })
-        : null,
+      source_owner_acceptance_ref: null,
+      target_owner_acceptance_ref: null,
+      provider_credential_binding_ref: connectedBinding,
     },
     reversal_of_receipt_ref: reversalReference(intent.action, current.audit),
     correlation: {
@@ -296,38 +291,21 @@ function assertRepositoryLifecycleIntent(
   });
   if (
     !intent.repositoryId.trim() ||
-    ![
-      "archive-provider",
-      "restore-workspace-record",
-      "retire-workspace-record",
-      "transfer-workspace-custody",
-      "unarchive-provider",
-    ].includes(intent.action) ||
-    intent.approvalNote.trim().length < 12 ||
+    !["archive-provider", "unarchive-provider"].includes(intent.action) ||
+    intent.approvalNote.trim().length < 12 || intent.approvalNote.length > 1000 ||
+    intent.impact.justification.length > 1000 ||
     Number.isNaN(Date.parse(intent.requestedAt)) ||
     (intent.sourceCustodyRequestId !== null &&
       !custodyRequestIdPattern.test(intent.sourceCustodyRequestId))
   ) {
     throw invalidIntent();
   }
+  try { verifyRepositoryLifecycleReview(intent.review, intent.providerRepositoryId, intent.action); }
+  catch { throw invalidIntent(); }
   const disposition = intent.impact.blockerDecision;
-  if (
-    (disposition !== null &&
-      !["accept-risk", "defer", "remove", "workaround"].includes(
-        disposition,
-      )) ||
-    (disposition !== null && intent.impact.justification.trim().length < 12)
-  ) {
-    throw invalidIntent();
-  }
-  if (
-    intent.action === "transfer-workspace-custody" &&
-    (!intent.targetWorkspaceOwnerRef.trim() ||
-      intent.sourceOwnerAcceptanceNote.trim().length < 12 ||
-      intent.targetOwnerAcceptanceNote.trim().length < 12)
-  ) {
-    throw invalidIntent();
-  }
+  if ((intent.review.blocking_finding_count > 0) !== (disposition !== null) ||
+      (disposition !== null && (!["accept-risk", "defer", "remove", "workaround"].includes(disposition) ||
+        intent.impact.justification.trim().length < 12))) throw invalidIntent();
 }
 
 function assertRepositoryLifecycleIdentity(identity: {
@@ -414,6 +392,28 @@ async function resolveCurrentLifecycleState(
   };
 }
 
+function approvalReference(
+  intent: RepositoryLifecycleCommandIntent, config: RepositoryLifecycleOosConfig, reviewedState: RepositoryLifecycleState,
+) {
+  return artifactReference(
+    `console://repository-lifecycle/approvals/${encodeURIComponent(intent.requestId)}`,
+    {
+      action: intent.action,
+      approval_note: intent.approvalNote.trim(),
+      reviewed_state: reviewedState,
+      review: intent.review,
+      response: intent.impact,
+      operator_id: config.operatorId,
+      repository_identity: {
+        provider: intent.provider,
+        provider_repository_id: intent.providerRepositoryId,
+      },
+      request_id: intent.requestId,
+      requested_at: intent.requestedAt,
+    },
+  );
+}
+
 function repositoryLifecycleImpact(
   intent: RepositoryLifecycleCommandIntent,
   state: RepositoryLifecycleState,
@@ -433,12 +433,9 @@ function repositoryLifecycleImpact(
     request_id: intent.requestId,
   };
   return {
-    impact_assessment_ref: artifactReference(
-      `console://repository-lifecycle/impact/${encodeURIComponent(intent.requestId)}`,
-      assessment,
-    ),
-    finding_count: disposition === null ? 0 : 1,
-    blocking_finding_count: disposition === null ? 0 : 1,
+    impact_assessment_ref: intent.review.impact_assessment_ref,
+    finding_count: intent.review.finding_count,
+    blocking_finding_count: intent.review.blocking_finding_count,
     blocker_disposition:
       disposition === null
         ? null
@@ -454,84 +451,31 @@ function repositoryLifecycleImpact(
 }
 
 function repositoryLifecycleTarget(intent: RepositoryLifecycleCommandIntent) {
-  switch (intent.action) {
-    case "transfer-workspace-custody":
-      return {
-        workspace_owner_ref: intent.targetWorkspaceOwnerRef.trim(),
-        provider_lifecycle_state: null,
-        workspace_record_state: null,
-      };
-    case "archive-provider":
-      return {
-        workspace_owner_ref: null,
-        provider_lifecycle_state: "archived" as const,
-        workspace_record_state: null,
-      };
-    case "unarchive-provider":
-      return {
-        workspace_owner_ref: null,
-        provider_lifecycle_state: "active" as const,
-        workspace_record_state: null,
-      };
-    case "retire-workspace-record":
-      return {
-        workspace_owner_ref: null,
-        provider_lifecycle_state: null,
-        workspace_record_state: "retired" as const,
-      };
-    case "restore-workspace-record":
-      return {
-        workspace_owner_ref: null,
-        provider_lifecycle_state: null,
-        workspace_record_state: "active" as const,
-      };
-  }
+  return {
+    workspace_owner_ref: null,
+    provider_lifecycle_state: intent.action === "archive-provider" ? "archived" as const : "active" as const,
+    workspace_record_state: null,
+  };
 }
 
 function reversalReference(
   action: RepositoryLifecycleAction,
   audit: RepositoryLifecycleAudit | null,
 ) {
-  const reversedAction =
-    action === "unarchive-provider"
-      ? "archive-provider"
-      : action === "restore-workspace-record"
-        ? "retire-workspace-record"
-        : null;
-  if (!reversedAction) return null;
+  if (action !== "unarchive-provider") return null;
   const reference = [...(audit?.history ?? [])]
     .reverse()
     .find(
-      (item) => item.action === reversedAction && item.outcome === "succeeded",
-    )?.receipt_ref;
-  if (!reference) {
+      (item) => ["archive-provider", "unarchive-provider"].includes(item.action) && item.outcome === "succeeded",
+    );
+  if (!reference || reference.action !== "archive-provider") {
     throw new RepositoryLifecycleOosError(
       "Repository lifecycle reversal requires the successful receipt being reversed.",
       "repository_lifecycle_reversal_receipt_missing",
       409,
     );
   }
-  return reference;
-}
-
-function acceptanceReference(
-  intent: RepositoryLifecycleCommandIntent,
-  operatorId: string,
-  owner: "source" | "target",
-  note: string,
-) {
-  return artifactReference(
-    `console://repository-lifecycle/acceptance/${owner}/${encodeURIComponent(intent.requestId)}`,
-    {
-      acceptance_note: note.trim(),
-      action: intent.action,
-      operator_id: operatorId,
-      owner,
-      request_id: intent.requestId,
-      workspace_owner_ref:
-        owner === "source" ? null : intent.targetWorkspaceOwnerRef.trim(),
-    },
-  );
+  return reference.receipt_ref;
 }
 
 function resolveRepositoryLifecycleConfig(
@@ -666,18 +610,6 @@ function artifactReference(uri: string, value: unknown) {
 
 function canonicalDigest(value: unknown) {
   return `sha256:${createHash("sha256").update(canonicalStringify(value)).digest("hex")}`;
-}
-
-function canonicalStringify(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalStringify).join(",")}]`;
-  if (value && typeof value === "object") {
-    const item = value as Record<string, unknown>;
-    return `{${Object.keys(item)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${canonicalStringify(item[key])}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value);
 }
 
 function invalidIntent() {

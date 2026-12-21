@@ -330,7 +330,17 @@ test('register replaces pages, selected records load independently, and sparse s
    expect(height).toBeLessThan(inspectHeight);
    await expect(button).toHaveAttribute('data-emphasis', 'primary');
  }
+ let releasePage;
+ const holdPage=new Promise(resolve=>{releasePage=resolve;});
+ await page.route(url=>url.pathname==='/api/proposals'&&url.searchParams.get('cursor')==='page:2',async route=>{
+   await holdPage;
+   await route.fallback();
+ });
  await page.getByRole('button',{name:'Next',exact:true}).click();
+ await expect(pagination.locator('[data-teras-loading-signal]')).toBeVisible();
+ await expect(pagination.getByRole('button',{name:'Next',exact:true})).toBeDisabled();
+ await expect(page.getByRole('row').filter({hasText:'Plan a useful tool'}).first()).toBeVisible();
+ releasePage();
  await expect(page.getByRole('row').filter({hasText:'Older backlog idea'})).toBeVisible();
  await expect(page.getByRole('row').filter({hasText:'Older backlog idea'}).getByRole('cell').first()).toHaveText('26');
  await expect(pagination).toContainText('Showing 26–26 · Page 2');

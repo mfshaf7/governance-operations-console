@@ -4,6 +4,7 @@ import { Plus } from "lucide-react";
 
 import {
   TerasActionButton,
+  TerasLoadingState,
   TerasRecordControlActionPanel,
   TerasRecordControlOverviewGrid,
   TerasRecordControlSummaryPanel,
@@ -21,6 +22,7 @@ export function ProposalControlOverviewPanel({
   onCaptureProposal,
   previewMode,
   summary,
+  opening,
   summaryLoading,
   statusFilter,
   onStatusChange,
@@ -30,6 +32,7 @@ export function ProposalControlOverviewPanel({
   onCaptureProposal: () => void;
   previewMode: boolean;
   summary: ProposalWorkspaceSummaryMetric[];
+  opening: boolean;
   summaryLoading: boolean;
   statusFilter: ProposalStatusFilter;
   onStatusChange: (value: ProposalStatusFilter) => void;
@@ -42,7 +45,7 @@ export function ProposalControlOverviewPanel({
   return (
     <TerasRecordControlOverviewGrid>
       <TerasRecordControlSummaryPanel
-        description={summaryLoading ? "Loading totals for this search…" : summary.some(item => item.value === "—")
+        description={summaryLoading ? (opening ? "Loading totals for this search…" : <TerasLoadingState compact label="Loading totals for this search…" />) : summary.some(item => item.value === "—")
           ? "Totals are unavailable. You can still use the register filters."
           : "Select a count to filter the register. Totals exclude retired Delivery work."}
         kicker="Proposal Summary"

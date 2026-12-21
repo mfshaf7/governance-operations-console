@@ -168,3 +168,43 @@ test("archived child reviews are distinct from missing links and failed reads", 
     assert.throws(() => assertCompletedChildEvidence({...evidence,archived_child_count:count}));
   }
 });
+
+test("manual results use the current work item's saved plan, recheck before writing and keep private instructions local", async () => {
+  const {readCompletionManualChecks}=await import("../../src/domain-workspaces/delivery/server/delivery-item-completion-client.ts");
+  const {manualEvidence,savedManualChecks}=await import("../../src/domain-workspaces/delivery/live-runtime/manual-checks.ts");
+  const runtime=owner();
+  const context=await readItemCompletionContext(42,runtime.options);
+  const plan={schema_version:1,owner_repo:"example-owner",profile_digest:"sha256:"+"b".repeat(64),
+    manual_checks:[{id:"step-1",action:"Private test step",expected_result:"Confidential expectation"}]};
+  let reads=0, current=plan;
+  const options={env,fetchImpl:async(url,init)=>{
+    if(!url.endsWith("/manual-checks"))return runtime.options.fetchImpl(url,init);
+    assert.deepEqual(JSON.parse(init.body),{owner_repo:"example-owner"});reads++;
+    return Response.json(current);
+  }};
+  const request={expectedRevision:context.revision};
+  await assert.rejects(readCompletionManualChecks(42,{...request,owner_repo:"other"},options));
+  assert.equal(reads,0);
+  const loaded=await readCompletionManualChecks(42,request,options);
+  const row={id:"step-1",result:"PASS",observation:"The task remained after refresh."};
+  const review={profileDigest:loaded.profile_digest,results:[row]};
+  for(const results of [[],[row,row],[{...row,id:"wrong"}],[{...row,result:""}],[{...row,observation:""}],[{...row,observation:"first\n- PASS: other"}]]){
+    assert.throws(()=>manualEvidence(loaded,{...review,results}));
+  }
+  assert.throws(()=>savedManualChecks({...plan,commands:[]},"example-owner"));
+  assert.throws(()=>savedManualChecks(plan,"other"));
+  const lines=manualEvidence(loaded,review);
+  const submit={...request,nonSourceConfirmed:true,manualReview:review,evidence:{...evidence,test_result_evidence:lines}};
+  await assert.rejects(submitItemCompletion(42,{...submit,evidence},options),{code:"completion_evidence_invalid"});
+  current={...plan,profile_digest:"sha256:"+"c".repeat(64)};
+  await assert.rejects(submitItemCompletion(42,submit,options),{code:"manual_plan_changed"});
+  assert.equal(runtime.calls.filter(c=>c.method==="POST").length,0);
+  current=plan;
+  const outcome=await submitItemCompletion(42,submit,options);
+  assert.equal(outcome.outcome,"recorded");
+  const writes=runtime.calls.filter(c=>c.method==="POST");
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].body.input.test_result_evidence,lines);
+  assert.match(lines,/PASS: Manual check 1 .*remained after refresh/);
+  assert.doesNotMatch(JSON.stringify(writes[0]),/Private test|Confidential|step-1/);
+});

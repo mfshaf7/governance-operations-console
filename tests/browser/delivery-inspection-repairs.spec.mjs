@@ -359,13 +359,36 @@ function completionContext(n) {
   return { work_item_id:n,record_ref:`openproject://work_packages/${n}`,subject:"Synthetic non-source completion inspection",status:"in-progress",owner_repo:"sample-owner",revision:"sha256:"+"a".repeat(64),open_descendant_count:0,open_child_count:0,completed_related_count:2,source_session_active:false,completion_evidence_valid:false,can_complete:true,blocking_reasons:[] };
 }
 async function openWorkItem(page, h, action) {
+  // The execution board loads the planning calendar, then its PI cards, then the selected package.
+  await page.route("**/api/delivery/catalog/projection", route => route.fulfill({ json: {
+    mode:"live",status:"current",observedAt:new Date().toISOString(),error:null,
+    projection:{...privateCatalogFixtures.projection,values:[]}
+  } }));
+  const row = h.model.packages.find(pkg=>pkg.legacy_epic_id===698);
+  const source_ref = "openproject://work_packages/698";
+  const id = "delivery-698";
+  const selected = JSON.parse(JSON.stringify(h.model).replaceAll(JSON.stringify(row.delivery_package_id),JSON.stringify(id)));
+  selected.packages = [{...row, delivery_package_id:id, source_ref, target_pi:null}];
+  selected.selected_packages = selected.selected_packages.filter(entry=>entry.delivery_package_id===id);
+  await page.route(url=>url.pathname==="/api/delivery/workspace", route=>{
+    const q = new URL(route.request().url()).searchParams;
+    if(q.get("view")==="execution-pi" && q.get("pi")==="unscheduled") return route.fulfill({json:{
+      mode:"live",status:"current",projection:{
+        workflow_id:"delivery-execution-pi",pi:"unscheduled",epic_id:q.has("epic_id")?698:null,after:0,total:1,next_after:null,
+        previous_review:null,related_pis:[],packages:[{id:698,source_ref,title:row.display_name,status:row.backend_status,
+          family:null,posture:row.package_posture,items:[],progress:{completed:0,retired:0,open:1,moved:0,total:1}}]
+      }}});
+    if(q.get("view")==="register" && q.get("surface")==="execution" && q.get("id")===id)
+      return route.fulfill({json:{mode:"live",status:"current",projection:selected}});
+    return route.fallback();
+  });
   await page.route("**/api/delivery/execution/**/change-control", route => {
     const path = new URL(route.request().url()).pathname;
     const id = /execution\/(?:delivery-)?([0-9]+)\/change-control/.exec(path)?.[1];
     return id ? route.fulfill({ json: retainedTreeSnapshot(`delivery-${id}`) }) : route.fallback();
   });
   await h.section("execution-board");
-  await h.workspace.getByRole("button", { name: /^Epic 698 Governed AI Control Plane/ }).click();
+  await h.workspace.getByRole("button", { name: /^Epic #698 Governed AI Control Plane/ }).click();
   await h.workspace.getByRole("button", { name: "Open Work Board", exact: true }).click();
   await h.workspace.locator('[data-execution-work-item="node-698-feature-1"]').click();
   await h.workspace.locator('[data-execution-work-item="node-698-story-1"]').click();
@@ -1288,4 +1311,35 @@ test("Intake centers a blocked register, keeps recovery beside retained rows and
   await expect(table).toContainText("Saved handoff 0");
   expect(new URLSearchParams(seen.at(-1)).has("cursor")).toBe(false);
   expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);
+});
+
+test("saved manual checks recover after a read failure and protect unrecorded results", async ({page}) => {
+  const h = await deliveryHarness(page, {live:true});
+  let attempts = 0;
+  await page.route(url => url.pathname === "/api/delivery/execution/714/completion", async route => {
+    if (new URL(route.request().url()).searchParams.get("view") !== "manual-checks")
+      return route.fulfill({json:{mode:"live",context:completionContext(714)}});
+    attempts++;
+    if (attempts===1) return route.fulfill({status:503,json:{error:"Plan temporarily unavailable"}});
+    return route.fulfill({json:{mode:"live",plan:{
+      schema_version:1, owner_repo:"sample-owner", profile_digest:"sha256:"+"a".repeat(64),
+      manual_checks:[{id:"save",action:"Save an item",expected_result:"The new item appears in the list."}]
+    }}});
+  });
+  await openWorkItem(page,h,"Review Completion");
+  const modal=page.getByRole("dialog",{name:"Complete Work",exact:true});
+  await modal.getByRole("button",{name:"Load manual checks",exact:true}).click();
+  await modal.getByRole("button",{name:"Retry manual checks"}).click();
+  await expect(modal.getByText("Save an item",{exact:true})).toBeVisible();
+  const result=modal.getByRole("button",{name:"Check 1 result",exact:true});
+  await expect(result).toContainText("Choose the observed result");
+  await result.click();
+  await page.getByRole("option",{name:"Passed",exact:true}).click();
+  await modal.getByRole("textbox",{name:"What happened?",exact:true}).fill("The saved item appeared and stayed visible after refresh.");
+  await expect(modal.getByRole("button",{name:"Record completion"})).toBeDisabled();
+  await modal.getByRole("button",{name:"Remove from draft",exact:true}).click();
+  await expect(page.getByRole("alertdialog",{name:"Discard manual results?"})).toBeVisible();
+  expect(attempts).toBe(2);
+  expect(h.writes).toEqual([]);
+  expect(h.errors).toEqual([]);
 });

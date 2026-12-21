@@ -73,12 +73,21 @@ product-app APIs and adapters instead of promoting those shapes into Teras.
 
 ## Waiting feedback
 
-The operator-requested unpublished loading treatment uses `TerasLoadingState`
+Shared waiting feedback uses `TerasLoadingState`
 and `TerasLoadingIndicator` across product surfaces. See
 [Loading feedback](loading-feedback.md) for first-read, refresh, error,
 accessibility and coverage rules. Dialogs, modal shells, wizards and panel headers
 accept an explicit `busy` flag and task-specific `busyLabel`; action and utility
-buttons accept `busy`. The consuming workflow owns the real request state and
+buttons accept `busy`. For a local check started by one action, use
+`TerasActionButton` with a short `busyLabel`. The button reserves the larger
+label size and displays the signal in place. Keep the full announcement
+available to assistive technology without adding a second visible message.
+Give each pending task one visible signal. Use the active button for a
+single save, a header for a locked sequence, the footer for paging, the
+list end for more history and the affected panel for independent totals.
+Keep dependent placeholders silent. Verify actual movement, a static
+reduced-motion alternative and a settled outcome. Keep background refresh
+quiet when it needs no attention. The consuming workflow owns the real request state and
 existing command/close guards. Teras supplies presentation only.
 
 ## Collection And Event Rules
@@ -217,8 +226,9 @@ repeat only the failed read and respect the current access and selection.
 
 For a failed read outside a register, center the explanation and its safe
 recovery action in the affected region using `TerasReadFailure`. Keep working
-regions available. When authorized data can be retained, show its freshness
-and a red explanation above the data, with retry on the right. On denied
+regions available. When authorized data can be retained, show its freshness.
+Use a framed `TerasReadNotice` above the data with a red explanation and
+the available recovery on the right. On denied
 access discard affected data, including late responses. Offer **Check access
 again** when a new read is possible. Never retry a submitted command from a
 read error. Keep validation beside the field and check the original request
@@ -811,6 +821,9 @@ The same disclosure may include domain-owned technical editors or receipt JSON
 after its metadata. Those children retain their original fields and authority;
 expanding the disclosure does not validate, approve or submit them. Empty
 metadata is omitted when the disclosure only contains those editors.
+Render an editable identifier as a labeled field with its own help and
+validation. Pass the field as a child of the disclosure. Reserve metadata
+rows for recorded values. Check each state with the disclosure open.
 
 ## Operation Hub Rules
 
@@ -924,6 +937,24 @@ already owns the title, description, and actions. Domains provide rows,
 full-view facts, and optional export actions through `fullLog` only.
 
 History/archive timelines use `TerasTimeline` plus `TerasTimelineItem`.
+In a history panel, keep the event count in the header and give the event
+list the space below it. Keep event facts in the inspector. Do not put a
+permanent table of source availability above the list.
+
+- With a complete read, use the header description for selection or scrolling
+  guidance. Show zero only after confirming that the history is empty.
+- When only part of the history loads, keep readable events, scroll position
+  and selection. Use the same framed `TerasReadNotice` as Governance Activity
+  above the events. Name what is missing. Keep the heading free of errors
+  and controls. Offer recovery inside the frame only when the failed read
+  can be repeated. The same rule applies if older events fail to load.
+- When tracking is off, use an amber notice without a retry. If the sources
+  that are enabled returned no events, name what was checked and omit the
+  overall count. Keep independent checks in their own panels.
+- If a read fails and no events can be shown, center `TerasReadFailure` in
+  the timeline body. Explain the missing coverage and offer the applicable
+  recovery. Omit the count. Clear affected data on access loss.
+
 Receipt and archive metric collections use `TerasStatGroup` plus
 `TerasStatItem`. Domain CSS may place the surrounding panel but must not
 recreate row, list, stat-card, scroll, or responsive grid chrome.
@@ -958,10 +989,16 @@ Non-summary card collections use `TerasCardGrid`. Do not create surface-named
 card grid wrappers such as dashboard, proposal, repository, or prototype card
 grids when the grid only arranges neutral Teras cards.
 
-Framed content sections use `TerasContentTray`. Use `actionsLayout="inline"`
-for brief guidance with a related action or filter. Read the purpose or
-failure reason on the left and operate the control on the right. Long
-forms continue to use full-width fields with their own labels and help.
+Framed content sections use `TerasContentTray`. When a description and an
+action or filter appear together, the tray groups the label, title and
+description by default. Keep 0.34rem between title and description regardless
+of control height. The control sits to the right and wraps below the text
+when space runs out. Long names must wrap within the text column. Reserve
+`actionsLayout="header"` for headings without a description. Use
+`actionsLayout="inline"` to retain the same grouping when a description
+is optional. Long forms use full-width fields with their own labels and help.
+Check the rendered gap, wrapping and control position with each available
+action state, including any retry or follow-up step.
 Use the compact kicker for a short label in an inline tray. Tray kickers and
 metadata card labels use 0.56rem text and 0.14em letter spacing. Metadata card
 values use 0.8rem text. Metadata card descriptions and tray descriptions use
@@ -1040,9 +1077,18 @@ standalone fact with the other visible metadata.
 
 Use a disclosure for secondary details only when their length or density
 would obscure the main content. Neither the number of fields nor technical
-wording alone justifies hiding them. Check the collapsed view still shows
-the information needed for the task. Check the expanded view keeps the
-panel action row last.
+wording alone justifies hiding them. Place the disclosure directly after
+the visible information it explains. For example, show a verified repository
+first, then its optional receipt references, then the readiness check. Use
+the space just before the final actions for details about the whole decision.
+Check that the collapsed view still shows the information needed for the
+task and that the expanded view keeps the panel action row last.
+
+A spaced panel or stack supplies the gap between its rows. A direct child
+disclosure must not add a second top margin. Check the distance from the
+previous row to the summary and from the disclosure to the following row
+both closed and expanded. A standalone disclosure in ordinary text flow
+retains its own separation.
 
 Choose `presentation="cards"` for a small group of facts that each benefit
 from emphasis or carry supporting text or an adjacent action. Cards use the

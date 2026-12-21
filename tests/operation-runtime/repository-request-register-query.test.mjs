@@ -21,3 +21,24 @@ test("request continuation rejects changed query and propagates source denial",a
  await assert.rejects(readRepositoryRequestRegister(new URLSearchParams({status:"resolved",cursor:first.page.next_cursor}),undefined,{readSource}),/different search|invalid/);
  for(const status of [401,403])await assert.rejects(readRepositoryRequestRegister(new URLSearchParams(),undefined,{readSource:async()=>{throw Object.assign(Error("Denied"),{status});}}),error=>error.status===status);
 });
+
+test("search cannot convert an unverified original into zero requests", async () => {
+  for (const state of ["stale","unavailable"]) {
+    const row = record(7);
+    row.projection.projection_state = state;
+    const readSource = async () => ({records:[record(1),row],page:{next_cursor:null}});
+    await assert.rejects(readRepositoryRequestRegister(new URLSearchParams({q:"request"}),undefined,{readSource}),
+      error => error.status === 503 && error.code === "proposal_requests_incomplete");
+  }
+});
+
+test("the request search limits input before case conversion",async()=>{
+  const input = "İ".repeat(128);
+  const readSource = async (_,query) => {
+    assert.equal(query,input);
+    return {records:[],page:{next_cursor:null}};
+  };
+  const read = q => readRepositoryRequestRegister(new URLSearchParams({q}),undefined,{readSource});
+  assert.equal((await read(input)).page.selection.query,input.toLowerCase());
+  await assert.rejects(read(input+"x"), error => error.status===400);
+});

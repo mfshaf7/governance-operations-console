@@ -387,7 +387,7 @@ capabilities:
     label: Repository
     plane: domain-operations
     kind: operation-domain
-    role: Request, inspect, admit, onboard, resolve gates for, and retire durable source repositories.
+    role: Create, link and inspect repositories, confirm Proposal requirements and open the exact record in Workspace Registry for onboarding.
     authority_refs:
       - workspace-governance
       - owner-repositories
@@ -405,7 +405,7 @@ capabilities:
       delivery_phase: dev-integration
     post_baseline_work:
       - Complete normal runtime activation only after composed operating evidence and Security acceptance.
-      - Add the separate Workspace Intake and active-inventory handoff without moving inventory authority out of Workspace Governance.
+      - Verify the Registry handoff on each installation, including private registration and recovery after interrupted activation.
 
   model-operations:
     label: Model Operations
@@ -580,7 +580,7 @@ capabilities:
     label: Workspace Registry
     plane: cross-domain-control
     kind: authority-workspace
-    role: Inspect canonical active Workspace Inventory and promote approved intake entrants through OOS.
+    role: Coordinate repository onboarding, inspect current Workspace Inventory and promote approved entrants through OOS.
     authority_refs:
       - workspace-governance
       - workspace-governance-control-fabric
@@ -890,20 +890,20 @@ transitions:
     label: Repository To Workspace Intake
     source: repository
     target: workspace-intake
-    business_trigger: A provisioned repository is ready for explicit workspace classification.
-    source_output: Generic repository entrant packet containing identity, class, ownership, security, validation, and physical-repository evidence.
+    business_trigger: An operator opens onboarding for a created or linked repository in Workspace Registry.
+    source_output: The selected GitHub repository ID identifies the original creation or link. Registry verifies the original and collects the registration decision.
     validation_owner: workspace-governance-control-fabric
     admission_owner: workspace-governance
     execution_owner: operator-orchestration-service
     mutation_owner: workspace-governance
     receipt_owner: workspace-governance
-    target_completion: The repository has one explicit out-of-scope, proposed, or admitted intake-register decision; active repo inventory is not implied.
+    target_completion: The original request records a decision in its registration source. Managed work requires separate activation.
     design_status: approved-target
     implementation:
-      console: not-started
-      backend_support: partial
-      live_adapter: missing
-      delivery_phase: post-baseline
+      console: implemented
+      backend_support: implemented-dev-integration
+      live_adapter: connected
+      delivery_phase: dev-integration
 
   prototype-to-workspace-intake:
     label: Prototype To Workspace Intake

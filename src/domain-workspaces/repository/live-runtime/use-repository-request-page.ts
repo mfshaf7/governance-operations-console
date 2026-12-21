@@ -16,7 +16,7 @@ async function readRequests(query: URLSearchParams, selectionKey: string, signal
   if (body?.mode !== "live" || body.status !== "current" || !Array.isArray(body.records) ||
       body.records.length > 25 || !body.page || JSON.stringify(body.page.selection) !== selectionKey ||
       body.page.next_cursor !== null && (typeof body.page.next_cursor !== "string" || body.page.next_cursor.length > 8192) ||
-      body.records.some((row: ProposalRepositoryGateRequest) => !row.proposalId || !row.recordVersion) ||
+      body.records.some((row: ProposalRepositoryGateRequest) => !row.proposalId || !row.recordVersion || row.sourceCurrent !== true) ||
       new Set(body.records.map(requestIdentity)).size !== body.records.length) {
     throw new Error("The request source returned a different or invalid page.");
   }

@@ -1,5 +1,6 @@
 "use client";
 
+import {onboardingAction} from "../../../read-model/repository-register-selection.ts";
 import { TerasActionButton, TerasContentTray, TerasModalShell } from "@/teras";
 
 import type { RepositoryWorkspaceRecord } from "../../../read-model/repository-workspace-read-model.ts";
@@ -76,9 +77,9 @@ export function RepositoryAdmissionDialog({
             </>
           ) : registration.required ? (
             <TerasContentTray kicker="Workspace registration" actionsLayout="inline"
-              description={registration.unavailableReason ?? "Finish registration before using this repository in managed projects."}
+              description={registration.unavailableReason ?? (repository.registrationReview ? repository.nextAction : "Finish registration before using this repository in managed projects.")}
               actions={<TerasActionButton disabled={!registration.available} data-repository-intake-open="true"
-                onClick={() => onOpenRegistration(repository)}>Continue onboarding in Registry</TerasActionButton>} />
+                onClick={() => onOpenRegistration(repository)}>{onboardingAction(repository)}</TerasActionButton>} />
           ) : <TerasContentTray kicker="Read-only inspection" description={repository.nextAction} />}
           </>} />
       </div>

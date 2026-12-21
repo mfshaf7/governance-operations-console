@@ -25,6 +25,7 @@ export type ProposalControlController = {
     pagePending:boolean;pageError:string|null;pageRecovery:"next"|"previous"|"refresh";hasPrevious:boolean;pageOffset:number;pageNumber:number;onNext:()=>Promise<void>;onPrevious:()=>Promise<void>;onRefresh:(resetPage?:boolean)=>void };
   capture: {
     pending: boolean;
+    checking: boolean;
     outcomeUnknown: boolean;
     canRetry:boolean;
     error: string | null;

@@ -28,7 +28,8 @@ async function setup(page,{active=false,registered=false,failSelection=false,inv
    const selection={query:url.searchParams.get('q')??'',status:url.searchParams.get('status')??'all',account:url.searchParams.get('account')??'all'};
    const provisioned=projectRepositoryProvisioningResults([],{[f.result.request.request_id]:f.result});
    const rows=projectRepositoryCustodyResults(provisioned,{[repositoryProvisionedRecordId(f.result)]:f.result});
-   const records=projectRepositoryCurrentInventory(rows,f.continuity).filter(row=>repositoryMatchesSelection(row,selection));
+   const registration=registered?{mode:'current',recordIds:['repo:synthetic-source'],records:[{record_id:'repo:synthetic-source',phase:'intake',status:'admitted',provider_repository:{provider_repository_id:f.result.provider_readback.repository_identity.provider_repository_id,full_name:'synthetic-workspace/synthetic-source'}}]}:undefined;
+   const records=projectRepositoryCurrentInventory(rows,f.continuity,registration).filter(row=>repositoryMatchesSelection(row,selection));
    return route.fulfill({json:{mode:'live',status:'current',error:null,records,page:{selection,next_cursor:null,total:null}}});
   }
   if(path==='/api/repositories/custody/requests')return failSelection&&url.searchParams.has('provider_repository_id')?route.fulfill({status:503,json:{error:'Synthetic source unavailable'}}):route.fulfill({json:{schema_version:1,mode:'live',status:'current',error:null,records:[f.result],next_cursor:null}});
@@ -44,13 +45,35 @@ async function setup(page,{active=false,registered=false,failSelection=false,inv
  await page.waitForFunction(()=>{const b=document.querySelector('button[title="Open REPOSITORY"]'),k=b&&Object.keys(b).find(k=>k.startsWith('__reactProps$'));return Boolean(k&&b[k].onClick)},null,{timeout:90000});
  return {writes,f};
 }
-async function openFromRepository(page){
+async function openFromRepository(page,action='Start onboarding in Registry'){
  await page.locator('button[title="Open REPOSITORY"]').click();
  const repo=page.getByRole('dialog',{name:'Repositories',exact:true});
  await expect(repo.getByRole('row').filter({hasText:'synthetic-source'})).toBeVisible({timeout:60000});
- await repo.getByRole('button',{name:'Continue onboarding in Registry',exact:true}).click();
+ await repo.getByRole('button',{name:action,exact:true}).click();
  const onboarding=page.getByRole('dialog',{name:'Repository onboarding',exact:true});
  await expect(onboarding).toBeVisible({timeout:30000});return onboarding;
+}
+async function expectOnboardingSpacing(dialog, actionTitle) {
+ for (const name of ['synthetic-workspace/synthetic-source', actionTitle]) {
+  const heading = dialog.getByRole('heading', {name, exact:true});
+  await expect(heading).toBeVisible();
+  const layout = await heading.evaluate(node => {
+   const tray = node.closest('section');
+   const description = [...tray.querySelectorAll('p')].find(p =>
+    node.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING);
+   const title = node.getBoundingClientRect();
+   const text = description.getBoundingClientRect();
+   const button = tray.querySelector('button').getBoundingClientRect();
+   return {
+    gap: text.top - title.bottom,
+    expected: 0.34 * parseFloat(getComputedStyle(document.documentElement).fontSize),
+    clear: button.top >= text.bottom || button.left >= Math.max(text.right, title.right),
+    contained: button.right <= tray.getBoundingClientRect().right && tray.scrollWidth <= tray.clientWidth + 1,
+   };
+  });
+  expect(Math.abs(layout.gap - layout.expected), name).toBeLessThanOrEqual(1);
+  expect(layout.clear && layout.contained, name).toBe(true);
+ }
 }
 test('Repository Control opens Registry onboarding for the exact repository without a Product/Component choice',async({page},info)=>{
  const {writes}=await setup(page);const onboarding=await openFromRepository(page);
@@ -58,6 +81,7 @@ test('Repository Control opens Registry onboarding for the exact repository with
  await expect(onboarding.getByRole('heading',{name:'synthetic-workspace/synthetic-source',exact:true})).toBeVisible();
  await expect(onboarding.getByRole('button',{name:'Open on GitHub',exact:true})).toBeVisible();
  await expect(onboarding.getByRole('button',{name:'Registration type',exact:true})).toHaveCount(0);
+ await expectOnboardingSpacing(onboarding, 'Complete workspace setup');
  await onboarding.getByRole('button',{name:'Continue onboarding',exact:true}).click();
  const details=page.getByRole('dialog',{name:'Repository onboarding details',exact:true});
  await expect(details.getByText('synthetic-source',{exact:true})).toBeVisible();
@@ -96,10 +120,11 @@ test('a verified creation receipt never becomes onboarding-ready when its curren
 });
 
 test('an approved repository remains blocked from project use until activation and routes to the existing activation view',async({page})=>{
- await setup(page,{registered:true});const onboarding=await openFromRepository(page);
- await expect(onboarding.getByText('Approved',{exact:true})).toBeVisible();
+ await setup(page,{registered:true});const onboarding=await openFromRepository(page,'Review activation in Registry');
+ await expect(onboarding.getByText('Approved · Activation required',{exact:true})).toBeVisible();
  await expect(onboarding.getByText('Not active',{exact:true})).toBeVisible();
  await expect(onboarding.getByText('Onboarding complete',{exact:true})).toHaveCount(0);
+ await expectOnboardingSpacing(onboarding, 'Activate repository');
  await onboarding.getByRole('button',{name:'Review activation',exact:true}).click();
  await expect(onboarding).toHaveCount(0);
  const registry=page.getByRole('dialog',{name:'Workspace Registry',exact:true});
@@ -130,6 +155,7 @@ for(const posture of ['suspended','retired'])test(`existing ${posture} Registry 
  await expect(onboarding.getByText(`Repository ${posture}`,{exact:true})).toBeVisible();
  await expect(onboarding.getByRole('button',{name:'Continue onboarding',exact:true})).toHaveCount(0);
  await expect(onboarding.getByRole('button',{name:'Review activation',exact:true})).toHaveCount(0);
+ await expectOnboardingSpacing(onboarding, `Repository ${posture}`);
  await onboarding.getByRole('button',{name:'View existing Registry record',exact:true}).click();
  await expect(page.getByRole('dialog',{name:'Workspace Registry',exact:true}).getByRole('button',{name:/^01 Registry/})).toHaveAttribute('aria-current','page');
 });

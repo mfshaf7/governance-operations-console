@@ -4,7 +4,7 @@ import type { RepositoryRuntimeReceipt } from "../../../local-runtime/repository
 import type { RepositoryLifecycleAudit } from "../../../live-runtime/repository-lifecycle-live-types.ts";
 import type { RepositoryCustodyWorkflowResult } from "../../../live-runtime/repository-custody-live-types.ts";
 import type { RepositoryWorkspaceRecord } from "../../../read-model/repository-workspace-read-model.ts";
-import { repositoryRecordStatusLabel } from "../../shared/repository-display-model.ts";
+import { repositoryWorkspaceName } from "../../../domain/repository-workspace-reference.ts";
 
 export type RepositoryHistoryTimelineRow = {
   id: string;
@@ -61,7 +61,7 @@ export function repositoryHistoryRecordFacts(
   repository: RepositoryWorkspaceRecord,
 ): TerasDialogMetadataFact[] {
   return [
-    { label: "Registration", value: repositoryRecordStatusLabel(repository) },
+    { label: "Workspace name", value: repositoryWorkspaceName(repository.owner) ?? repository.owner },
   ];
 }
 

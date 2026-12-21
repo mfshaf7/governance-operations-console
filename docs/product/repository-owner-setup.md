@@ -17,8 +17,8 @@ repositories on `main`, not private/client projects or arbitrary toolchains.
    absence from active/retired Inventory and exact canonical custody;
    page-local labels do not grant eligibility.
 2. The dialog checks for an existing request before it opens a new plan. Use
-   **Open repository setup request** or **Open application verification request**
-   to resume that exact request, including one outside the visible history page.
+   **Open repository setup request** or **Open verification plan request**
+   to resume that exact request, even when it is outside the loaded history.
 3. For genuinely new setup, review the source controls and the explicit optional-CI
    choice. The service derives the bounded source-validation profile; application
    verification starts as `unconfigured`. No application test description,
@@ -92,22 +92,49 @@ it does not create a replacement. If source-access approval or closure is
 interrupted, use **Check original access request** before continuing. A failed
 read offers a local retry instead of implying there are no requests.
 
-For an active repository, open **Application verification** from Repository
-Control. The title names the task; the repository name appears underneath.
+For an eligible active repository, open **Verification plan** from Repository
+Control. The repository name appears beneath the title.
 The service checks current source-only eligibility and reads the reviewed plan
 before showing editable checks. Ineligible or unavailable source keeps the editor
 closed, with failure guidance and a retry for temporary read failures. Existing
 pending requests resume without a replacement preparation. Opening this read-only
-check creates no source request, credential or application result. The form
-shows the saved verification method and its check counts. Use the manual check
-and test command lists to edit one entry at a time. Switching methods keeps the
-draft entries, and an existing entry keeps its recorded ID.
+check creates no change request or application result. The service verifies
+that temporary read access was revoked. The form
+shows the saved method and counts alongside the method you choose.
 
-**Previous requests** opens a separate list of setup and verification requests.
-Inspect an entry to see its recorded type, status and details. **Back to draft**
-preserves the draft, and **Resume request** opens the exact pending workflow.
-Retry appears when a read fails. The request ID and recorded source revision
-remain under **Technical details**. Completion describes the source workflow.
+- For a manual check, enter an action and the result you expect. Each field
+  accepts up to 2,048 characters. You can keep up to 48 steps within the plan
+  size limit. To describe testing without a suite, choose **Manual checks**.
+- For an automated test, choose a program that already works in this project.
+  Enter one argument per field. A line break stays in the same argument.
+- Switching methods keeps the other entries in the draft. Only the selected
+  methods go into the proposed plan. A warning shows how many saved checks
+  would be removed by a switch. Return to both methods to include both lists.
+- Choose **Review verification change** to see added, changed and removed
+  checks and the affected files. You can show the unchanged files too. Use
+  **Back to editing** to keep working. If the saved plan changed, copy any
+  edits you want to keep before choosing **Reload saved plan**. Discarding the
+  draft requires confirmation.
+
+The saved plan stays in effect until review and merge. Saving runs no checks.
+Use [Delivery completion](delivery-execution-work-sessions.md#evidence-only-completion-and-completed-parents)
+to record your actual observations when that work is eligible.
+See [how manual checks reach Delivery](#how-manual-checks-reach-delivery).
+
+**Previous requests** shows the setup and verification requests for this
+repository. Each row shows the last update, the type of request and its
+status. Select a row to inspect the original request. Scroll to the end for
+earlier requests. If the list cannot scroll, use **Continue history** when
+offered. A recent-only notice means older records cannot be checked here.
+
+**Back to requests** returns to the selected row. **Back to draft** keeps
+your edits. **Resume request** opens only the matching pending request.
+Retry an interrupted read or reload history if the records changed. Loss
+of access hides the requests until the service confirms access again.
+A single request ID appears with the status. When completion evidence is
+available, **Technical details** groups the ID, source revision and receipt.
+Completion describes the source workflow. It does not certify that the
+application passed its checks.
 
 If the pull request has merged and temporary access is closing, the selected
 request shows **Merged · closing access**. **Check completion** reads the saved
@@ -257,3 +284,33 @@ page is not the whole register. Loading or failed reads cannot authorize a
 selection. Repo Control passes its canonical repository key to Delivery, and
 linking resolves current registration independently of the visible search page.
 WGCF still checks actual current eligibility before any Catalog mutation/link.
+
+## How manual checks reach Delivery
+
+Repository Control defines what to check. Delivery records what you observed.
+Saving a plan runs no checks. Only the reviewed and merged plan is available
+to Delivery.
+
+```mermaid
+flowchart TD
+  A[Open the verification plan] --> B[Check eligibility and read the current repository plan]
+  B --> C[Edit and review changes]
+  C --> D{Source still matches the review?}
+  D -->|No| E[Keep the draft and review the current version]
+  E --> C
+  D -->|Yes| F[Confirm the request for source review]
+  F -->|Approved and merged| G[Saved plan]
+  H[Eligible Delivery completion without an active source session] -->|Load manual checks| I[Check current work, repository and completed setup]
+  G --> I
+  I --> J{Can the current manual steps be read?}
+  J -->|No| K[Retry or use ordinary evidence]
+  J -->|Yes| L[Record a result and observation for each step]
+  L --> M{Work and plan still current at submission?}
+  M -->|No| N[Review the changes before resubmitting]
+  N --> H
+  M -->|Yes| O[Save step numbers, results, observations and plan reference]
+```
+
+The service releases temporary read access after checking the source.
+The work item keeps the plan reference so the results can be traced to the
+reviewed version. It does not copy instructions or commands into the evidence.

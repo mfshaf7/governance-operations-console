@@ -212,7 +212,10 @@ test("local-runtime inspection stays in Ollama backend details and preserves una
   await expect(inspector.getByText("Provider", { exact: true })).toBeVisible();
   await expect(inspector.getByText("No local models were reported.", { exact: true })).toBeVisible();
   await inspector.getByRole("button", { name: "Close dialog", exact: true }).click();
-  await page.route("**/api/model-operations", route => route.fulfill({ status: 503, json: { error: "Synthetic inventory unavailable" } }));
+  await page.route("**/api/model-operations", route => route.fulfill({
+    status: 503,
+    json: { mode: "live", status: "offline", code: "inventory_offline", error: "Synthetic inventory unavailable" },
+  }));
   await registrations.getByRole("button", { name: "Inspect runtime", exact: true }).click();
   await expect(inspector.getByText(/could not reconcile|inventory.*unavailable/i)).toBeVisible();
   await expect(inspector.getByText("Provider", { exact: true })).toHaveCount(0);

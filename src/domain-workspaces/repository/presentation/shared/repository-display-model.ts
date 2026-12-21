@@ -1,3 +1,4 @@
+import {registrationGroups, repositoryStage} from "../../read-model/repository-register-selection.ts";
 import type { TerasMetadataItem } from "@/teras";
 
 import {
@@ -31,16 +32,7 @@ export function repositoryStatusFilterOptions(
 function repositoryAdmissionStateFilterLabel(
   admissionState: RepositoryWorkspaceRecord["admissionState"],
 ) {
-  switch (admissionState) {
-    case "admitted":
-      return "Registered";
-    case "blocked":
-      return "Needs attention";
-    case "ready":
-      return "Ready to register";
-    case "retired":
-      return "Retired";
-  }
+  return registrationGroups[admissionState];
 }
 
 export function repositoryRecordDescription(record: RepositoryWorkspaceRecord) {
@@ -48,23 +40,7 @@ export function repositoryRecordDescription(record: RepositoryWorkspaceRecord) {
 }
 
 export function repositoryRecordStatusLabel(record: RepositoryWorkspaceRecord) {
-  if (record.admissionState === "ready") {
-    return "Ready to register";
-  }
-
-  if (record.admissionState === "admitted") {
-    return "Registered";
-  }
-
-  if (record.admissionState === "blocked") {
-    return "Needs attention";
-  }
-
-  if (record.admissionState === "retired") {
-    return "Retired";
-  }
-
-  return record.lifecycle;
+  return repositoryStage(record);
 }
 
 export function repositoryRecordTone(record: RepositoryWorkspaceRecord) {
@@ -102,9 +78,9 @@ export function repositoryContextMetadata(
   repository: RepositoryWorkspaceRecord,
 ): TerasMetadataItem[] {
   return [
-    { label: "Workspace repository", value: repository.owner },
-    { label: "Class", value: repository.repoClass },
-    { label: "Lifecycle", value: repository.lifecycle },
+    { label: "Workspace name", value: repository.owner.replace(/^repo:/, "") },
+    { label: "Repository use", value: repository.custody?.kind === "dedicated-owner-repo" ? "Dedicated" : repository.custody?.kind === "shared-owner-repo" ? "Shared" : repository.repoClass.replaceAll("-", " ") },
+    { label: "Workspace status", value: repositoryStage(repository) },
     {
       label: "Runtime",
       value: repositoryRuntimeLaneStatusLabel(repository.runtimeLane.status),
@@ -124,7 +100,7 @@ export function repositorySelectedPanelMetadata(
   return [
     ...repositoryContextMetadata(repository),
     ...(repository.custody
-      ? [{ label: "Custody", value: repository.custody.state }]
+      ? [{ label: "Source", value: repository.custody.state === "provisioned" ? "Created on GitHub" : repository.custody.state === "linked" ? "Linked from GitHub" : repository.custody.state }]
       : []),
   ];
 }

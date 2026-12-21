@@ -214,32 +214,64 @@ test("Profile history waits before claiming unavailable or empty", async ({ page
   await expect(refresh).toBeEnabled();
 });
 
-test("Capture shows one pending submission and retains input on failure", async ({ page }) => {
-  let release, posts = 0;
+test("Capture shows one wait for saving, then checks the result without submitting twice", { tag: "@smoke" }, async ({ page }) => {
+  let release, finishLookup, posts = 0, checks = 0;
+  const lookup = new Promise(resolve => { finishLookup = resolve; });
   const gate = new Promise(resolve => { release = resolve; });
   await page.route("**/api/**", async route => {
     const request = route.request(), path = new URL(request.url()).pathname;
+    if (path === '/api/console/operator-identity')return route.fulfill({json:{mode:'live',identity:{
+    principal:{reference:'operator:proposal-browser-test',displayName:'Proposal tester'},
+    session:{authenticationState:'authenticated',expiresAt:new Date(Date.now() + 3600000).toISOString()},
+    source:{mode:'live',freshness:'current'},access:{roles:[],authorities:[]}
+  }}});
     if (path === "/api/console/capabilities") return route.fulfill({ json: { artifactType: "console-runtime-capability-projection", schemaVersion: 1, mode: "live", capabilities: [] } });
     if (path === "/api/proposals" && request.method() === "GET") return route.fulfill({ json: { mode: "live", status: "current", error: null, observedAt: new Date().toISOString(), records: [] } });
     if (path === "/api/proposals" && request.method() === "POST") { posts++; await gate; return route.fulfill({ status: 503, json: { error: "Synthetic capture unavailable" } }); }
+    if (path === "/api/proposals/capture-result") {
+      checks++;
+      await lookup;
+      return route.fulfill({ json: { status: "not-found", proposalId: null } });
+    }
     return route.fulfill({ status: 503, json: { error: "Unrelated owner excluded" } });
   });
   await page.goto(base, { waitUntil: "domcontentloaded" });
   await hydrated(page);
   await page.locator('button[title="Open PROPOSAL"]').click();
-  const control = page.getByRole("dialog", { name: "Proposal Control", exact: true });
+  const control = page.getByRole("dialog", { name: "Proposals", exact: true });
   await control.getByRole("button", { name: "Capture Proposal", exact: true }).click();
   const form = page.getByRole("dialog", { name: "Capture Proposal", exact: true });
   await form.getByLabel("Proposal title", { exact: true }).fill("Synthetic waiting example");
   await form.getByLabel("Proposal context", { exact: true }).fill("A browser-only example. No owner write is made.");
-  const submit = form.getByRole("button", { name: "Submit Capture", exact: true });
+  const submit = form.getByRole("button", { name: "Create proposal", exact: true });
   await submit.click();
-  await expect(submit).toHaveAttribute("aria-busy", "true");
-  await expect(submit).toBeDisabled();
-  await expect(form.getByRole("status").filter({ hasText: "Recording proposal" })).toBeVisible();
+  const signal = form.locator("[data-teras-loading-signal]");
+  const bar = signal.locator("i").first();
+  async function expectBusy(name, message) {
+    const action = form.getByRole("button", { name, exact: true });
+    await expect(action).toBeDisabled();
+    await expect(action).toHaveAttribute("aria-busy", "true");
+    await expect(form.getByRole("status").filter({ hasText: message })).toHaveCount(1);
+    await expect(signal).toHaveCount(1);
+    await expect(bar).toBeVisible();
+    // A play state alone cannot prove that the glyph is changing on screen.
+    const observed = [];
+    await expect.poll(async () => {
+      observed.push(await bar.evaluate(el => el.getBoundingClientRect().height));
+      return Math.max(...observed) - Math.min(...observed);
+    }, { intervals: [100, 150, 200, 250] }).toBeGreaterThan(1);
+  }
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expectBusy("Saving…", "Saving proposal…");
   release();
-  await expect(submit).toBeEnabled();
+  await expectBusy("Checking save…", "Checking whether the proposal was saved…");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(bar).toHaveCSS("animation-name", "none");
+  await expect(bar).toBeVisible();
+  await expect(form.getByRole("button", { name: "Checking save…" })).toBeDisabled();
+  finishLookup();
   await expect(form.getByRole("alert")).toBeVisible();
+  await expect(signal).toHaveCount(0);
   await expect(form.getByLabel("Proposal title", { exact: true })).toHaveValue("Synthetic waiting example");
-  expect(posts).toBe(1);
+  expect({ posts, checks }).toEqual({ posts: 1, checks: 1 });
 });

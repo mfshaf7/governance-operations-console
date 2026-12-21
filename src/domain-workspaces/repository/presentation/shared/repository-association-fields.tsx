@@ -8,22 +8,27 @@ const descriptions: Record<RepositoryUse, string> = {
   "dedicated-owner-repo": "For one app, tool or documentation project with its own repository. Choose this for a typical new project.",
   "shared-owner-repo": "For several projects or components maintained together in one repository, usually in separate folders. This records intended use; it does not create folders or configure builds.",
 };
-export function RepositoryAssociationFields({kind, reference, onKindChange, onReferenceChange, disabled = false, referenceLabel = "Workspace repository"}: {
+export function RepositoryAssociationFields({kind, reference, onKindChange, onReferenceChange, disabled = false, useLabel = "Repository use"}: {
   kind: RepositoryCustodyKind; reference: string; onKindChange: (kind: RepositoryUse) => void;
-  onReferenceChange: (value: string) => void; disabled?: boolean; referenceLabel?: string;
+  onReferenceChange: (value: string) => void; disabled?: boolean; useLabel?: string;
 }) {
   const invalid = Boolean(reference.trim()) && !repositoryWorkspaceName(reference);
   return <TerasFieldStack spacing="normal">
-    <TerasSelectField label="Repository use" ariaLabel={referenceLabel.startsWith("Attachment") ? "Attachment repository use" : "Repository use"}
+    <TerasSelectField label="Repository use" ariaLabel={useLabel}
       value={isRepositoryUse(kind) ? kind : ""} disabled={disabled} onValueChange={value => { if (isRepositoryUse(value)) onKindChange(value); }}
       helper={isRepositoryUse(kind) ? descriptions[kind] : "Choose Dedicated or Shared for this new request. Earlier recorded classifications remain unchanged in history."}
       options={repositoryUseOptions} />
-    <TerasTechnicalDetails summary="Workspace technical details" items={[{
-      label: "Internal workspace identifier",
-      value: <TerasTextField label={referenceLabel} labelVisibility="hidden" aria-label={referenceLabel}
-        required aria-invalid={invalid} value={reference} disabled={disabled}
-        placeholder="Generated from the account and repository name" onValueChange={onReferenceChange} />,
-      detail: invalid ? repositoryWorkspaceReferenceHelp : "Generated automatically. The repo: prefix identifies a repository record inside the system; it is not part of the GitHub name or URL. Edit only to use a specific workspace identifier.",
-    }]} />
+    <TerasTechnicalDetails summary="Workspace technical details">
+      <TerasTextField
+        label="Workspace identifier"
+        value={reference}
+        required
+        disabled={disabled}
+        aria-invalid={invalid}
+        placeholder="Generated from the account and repository name"
+        helper={invalid ? repositoryWorkspaceReferenceHelp : "Generated from the GitHub account and repository name. Keep this value unless you need a custom identifier. The repo: prefix is used only in this workspace."}
+        onValueChange={onReferenceChange}
+      />
+    </TerasTechnicalDetails>
   </TerasFieldStack>;
 }

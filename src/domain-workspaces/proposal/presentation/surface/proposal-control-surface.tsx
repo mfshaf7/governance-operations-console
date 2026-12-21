@@ -85,7 +85,8 @@ export function ProposalControlSurface({
             onCaptureProposal={controller.capture.openModal}
             previewMode={controller.capture.previewMode}
             summary={controller.summary}
-            summaryLoading={controller.summaryLoading}
+            opening={controller.source.loading}
+      summaryLoading={controller.summaryLoading}
             statusFilter={controller.filters.status}
             onStatusChange={controller.filters.onStatusChange}
             workspaceStatus={controller.workspaceStatus}
@@ -103,7 +104,7 @@ export function ProposalControlSurface({
                   density="compact" label="Proposal" nextLabel="Next"
                   offset={offset} count={rows.length}
                   page={preview ? localPage.page : controller.source.pageNumber}
-                  pending={controller.source.pagePending} unavailable={Boolean(failure.footer)} recovery={failure.footer}
+                  pending={controller.source.pagePending} showProgress={rows.length > 0} unavailable={Boolean(failure.footer)} recovery={failure.footer}
                   hasPrevious={preview ? localPage.hasPrevious : controller.source.hasPrevious}
                   hasNext={preview ? localPage.hasNext : Boolean(controller.source.page?.next_cursor)}
                   onPrevious={preview ? localPage.previous : controller.source.onPrevious}
@@ -192,7 +193,7 @@ export function ProposalControlSurface({
             tone={selectedProposalHubProjection.status.tone}
             variant="compact"
           />
-        ) : controller.source.loading && !controller.source.hasRead ? <TerasLoadingState fill label="Preparing proposal details…" skeleton="details" /> : (
+        ) : controller.source.loading && !controller.source.hasRead ? <TerasLoadingState fill placeholderOnly label="Preparing proposal details…" skeleton="details" /> : (
           <TerasEmptyState fill>
             No proposal is available to select. Load the register or adjust your search.
           </TerasEmptyState>
@@ -264,7 +265,7 @@ export function ProposalControlSurface({
         ) : null}
       </TerasDialog>
       <ProposalCaptureModal
-        pending={controller.capture.pending}
+        pending={controller.capture.pending} checking={controller.capture.checking}
         outcomeUnknown={controller.capture.outcomeUnknown} canRetry={controller.capture.canRetry}
         error={controller.capture.error}
         previewMode={controller.capture.previewMode}

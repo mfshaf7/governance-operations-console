@@ -1,3 +1,4 @@
+import { formatTimelineTimestamp } from "../../../../../teras/timeline-timestamp.ts";
 import { TerasDialogMetadata, TerasPanel, TerasPanelHeader, TerasTechnicalDetails, TerasTrayStack } from "@/teras";
 import { RepositoryReference } from "../../../../operation-integrations/repository-reference.tsx";
 import type { RepositoryCustodyClientError } from "../../../live-runtime/use-repository-custody-live-runtime.ts";
@@ -21,7 +22,7 @@ export function RepositoryRequestResult({ result, error }: {
           label: repositoryUrl ? "GitHub repository" : "Repository",
           value: repositoryUrl ? <RepositoryReference reference={repositoryUrl} /> : `${result.request.target.owner}/${result.request.target.name}`,
         },
-        ...(result.receipt ? [{ label: "Recorded", value: new Date(result.receipt.completed_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) }] : []),
+        ...(result.receipt ? [{ label: "Recorded", value: formatTimelineTimestamp(result.receipt.completed_at) }] : []),
       ]} />
       <TerasTechnicalDetails summary="Request and receipt references" items={repositoryProvisioningResultMetadata(result)} />
     </TerasTrayStack> : null}

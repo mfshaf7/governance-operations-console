@@ -1,12 +1,11 @@
 "use client";
 
+import { useId } from "react";
 import { Plus } from "lucide-react";
 
 import {
   TerasActionButton,
-  TerasActionRow,
-  TerasFieldStack,
-  TerasRecordMetaText,
+  TerasLoadingState,
   TerasRecordControlActionPanel,
   TerasRecordControlOverviewGrid,
   TerasRecordControlSummaryPanel,
@@ -28,10 +27,13 @@ export function RepositoryControlOverviewPanel({
   retryData,
   linkUnavailableReason,
   onOpenExistingRepositoryLink,
+  onOpenCreationHistory,
   onOpenRepositoryRequestDraft,
   requestSubmittedAt,
   summary,
+  opening,
   summaryLoading,
+  summaryConflict,
   statusFilter,
   onStatusChange,
   workspaceStatus,
@@ -45,14 +47,19 @@ export function RepositoryControlOverviewPanel({
   retryData: () => Promise<void>;
   linkUnavailableReason: string | null;
   onOpenExistingRepositoryLink: () => void;
+  onOpenCreationHistory: () => void;
   onOpenRepositoryRequestDraft: () => void;
   requestSubmittedAt: string | null;
   summary: RepositoryWorkspaceSummaryMetric[];
+  opening: boolean;
   summaryLoading: boolean;
+  summaryConflict: boolean;
   statusFilter: string;
   onStatusChange: (value: string) => void;
   workspaceStatus: OperationSurfaceStatusModel;
 }) {
+  const creationHint = useId();
+  const linkHint = useId();
   const status = projectOperationSurfaceStatusModel(workspaceStatus);
   const items = status.items.filter(item => item.id !== "boundary").map(item => {
     if (item.id === "source") {
@@ -82,14 +89,14 @@ export function RepositoryControlOverviewPanel({
   return (
     <TerasRecordControlOverviewGrid>
       <TerasRecordControlSummaryPanel
-        description={summaryLoading ? "Loading totals for this search…" : summary.some(item => item.value === "—")
-          ? "Totals are unavailable. You can still use the register filters."
-          : "Select a count to filter the register by workspace registration status."}
+        description={summaryLoading ? (opening ? "Loading totals for this search…" : <TerasLoadingState compact label="Loading totals for this search…" />) : summary.some(item => item.value === "—")
+          ? summaryConflict && dataDiagnostic ? dataDiagnostic : "Totals are unavailable. You can still use the register filters."
+          : "Select a count to filter. Onboarding includes repositories awaiting registration, review or activation."}
         kicker="Summary"
         metrics={summary.map(item => {
           const target = item.id === "total" ? "all" : item.id;
           return {
-            ...item, label: item.id === "ready" ? "Ready to register" : item.id === "admitted" ? "Registered" : item.id === "blocked" ? "Needs attention" : item.label,
+            ...item, label: item.id === "ready" ? "Onboarding" : item.id === "admitted" ? "Registered" : item.id === "blocked" ? "Needs attention" : item.label,
             action: item.value !== "—" ? {
               pressed: statusFilter === target,
               onClick: () => onStatusChange(statusFilter === target ? "all" : target),
@@ -103,23 +110,25 @@ export function RepositoryControlOverviewPanel({
 
       <TerasRecordControlActionPanel
         action={
-          <TerasFieldStack>
-            <TerasActionRow>
+          <>
             <TerasActionButton
               data-repository-request-action="true"
               disabled={!canOpenRepositoryRequest}
+              aria-describedby={creationUnavailableReason ? creationHint : undefined}
               onClick={onOpenRepositoryRequestDraft}
             >
               <Plus aria-hidden="true" size={14} />
               Create repository
             </TerasActionButton>
-            <TerasActionButton emphasis="secondary" disabled={!canLinkRepository} onClick={onOpenExistingRepositoryLink}>
+            <TerasActionButton
+              emphasis="secondary"
+              disabled={!canLinkRepository}
+              aria-describedby={linkUnavailableReason ? linkHint : undefined}
+              onClick={onOpenExistingRepositoryLink}
+            >
               Link existing repository
             </TerasActionButton>
-            </TerasActionRow>
-            {creationUnavailableReason ? <TerasRecordMetaText>Create repository. {creationUnavailableReason}</TerasRecordMetaText> : null}
-            {linkUnavailableReason ? <TerasRecordMetaText>Link existing repository. {linkUnavailableReason}</TerasRecordMetaText> : null}
-          </TerasFieldStack>
+          </>
         }
         boundary={
           <>
@@ -128,8 +137,15 @@ export function RepositoryControlOverviewPanel({
           </>
         }
         boundaryKicker="Workspace registration"
-        description="Create a GitHub repository, or connect one you already have."
+        description={creationUnavailableReason || linkUnavailableReason ? <>
+          {creationUnavailableReason ? <span id={creationHint}>{creationUnavailableReason}</span> : null}
+          {creationUnavailableReason && linkUnavailableReason ? " " : null}
+          {linkUnavailableReason ? <span id={linkHint}>{linkUnavailableReason}</span> : null}
+        </> : "Create a GitHub repository, or connect one you already have."}
         kicker="Repository actions"
+        headerActions={<TerasActionButton emphasis="secondary" size="table-compact" onClick={onOpenCreationHistory}>
+          Creation history
+        </TerasActionButton>}
         receipt={
           requestSubmittedAt
             ? {

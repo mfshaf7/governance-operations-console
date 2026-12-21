@@ -34,6 +34,13 @@ export async function scanRegisterPage<T>({selection,cursor,readPage,identity,ma
   }
   return {records,next_cursor:encode({scope,upstream,index,anchor})};
 }
+// Companion counts may continue after a fully counted source page.
+export function registerPageStart(selection:unknown, upstream:string){
+  return encode({scope:digest(selection),upstream,index:0,anchor:null});
+}
+export function registerPageIsSplit(cursor:string){
+  return JSON.parse(Buffer.from(cursor,"base64url").toString()).index !== 0;
+}
 function digest(value:unknown){return createHash("sha256").update(JSON.stringify(value)).digest("hex");}
 type Position={scope:string;upstream:string|null;index:number;anchor:string|null};
 function encode(value:Position){return Buffer.from(JSON.stringify(value)).toString("base64url");}

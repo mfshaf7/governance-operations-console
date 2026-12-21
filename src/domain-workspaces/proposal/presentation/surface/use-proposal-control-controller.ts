@@ -183,7 +183,8 @@ export function useProposalControlController({
   );
   const [captureContext, setCaptureContext] = useState("");
   const [captureOpen, setCaptureOpen] = useState(false);
-  const [capturePending, setCapturePending] = useState(false);
+  const [captureStep, setCaptureStep] = useState<"save" | "check" | null>(null);
+  const capturePending = captureStep !== null;
   const [captureCanRetry, setCaptureCanRetry] = useState(false);
   const [captureOutcomeUnknown, setCaptureOutcomeUnknown] = useState(false);
   const [captureResult, setCaptureResult] = useState<{ id: string; title: string } | null>(null);
@@ -466,7 +467,7 @@ export function useProposalControlController({
 
     const request = { body: captureContext.trim(), requestId: captureRequestId, title: captureTitle.trim() };
     captureRunning.current = true;
-    setCapturePending(true);
+    setCaptureStep(captureOutcomeUnknown && !captureCanRetry ? "check" : "save");
     setCaptureError(null);
     try {
       let recoveredCaptureId: string | null = null;
@@ -496,7 +497,7 @@ export function useProposalControlController({
           ? (await submitProposalCaptureCommand({
               bodyPreview: request.body, captureRequestId: request.requestId, title: request.title,
             })).record.id
-          : await proposalLiveRuntime.capture(request);
+          : await proposalLiveRuntime.capture(request, () => setCaptureStep("check"));
       }
       if (!previewMode) clear(request.requestId);
       setCaptureOutcomeUnknown(false);
@@ -516,7 +517,7 @@ export function useProposalControlController({
       setCaptureError(error instanceof Error ? error.message : "Proposal capture was not confirmed. Your draft is retained.");
     } finally {
       captureRunning.current = false;
-      setCapturePending(false);
+      setCaptureStep(null);
     }
   }
 
@@ -544,6 +545,7 @@ export function useProposalControlController({
     capture: {
       previewMode,
       pending: capturePending,
+      checking: captureStep === "check",
       outcomeUnknown: captureOutcomeUnknown,
       canRetry: captureCanRetry,
       error: captureError ?? captureRecoveryFailure,

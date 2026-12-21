@@ -49,7 +49,7 @@ export function useProposalLiveRuntime(selection: ProposalRegisterSelection = {q
   },[checkCapture]);
 
   const capture = useCallback(
-    async (request: ProposalLiveCaptureRequest) => {
+    async (request: ProposalLiveCaptureRequest, onCheck: () => void) => {
       let response: Response;
       try { response = await fetch("/api/proposals", {
         body: JSON.stringify(request),
@@ -57,12 +57,14 @@ export function useProposalLiveRuntime(selection: ProposalRegisterSelection = {q
         method: "POST",
       });
       } catch(error) {
+        onCheck();
         const recovered = await recoverCapture(request);
         if(recovered)return recovered;
         throw Object.assign(new Error("Capture was not confirmed. Check its result before sending again."),{outcomeUnknown:true});
       }
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) {
+        onCheck();
         const recovered = await recoverCapture(request);
         if(recovered)return recovered;
         const error = proposalClientError(body) as Error & {outcomeUnknown?:boolean};
@@ -71,6 +73,7 @@ export function useProposalLiveRuntime(selection: ProposalRegisterSelection = {q
       }
       const result = body as { proposalId?: unknown };
       if (typeof result.proposalId !== "string") {
+        onCheck();
         const recovered=await recoverCapture(request);
         if(recovered)return recovered;
         throw Object.assign(new Error("Capture was not confirmed. Check its original result before sending again."),{outcomeUnknown:true});

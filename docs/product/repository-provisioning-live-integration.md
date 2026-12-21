@@ -18,19 +18,24 @@ workspace review, source setup and activation.
 
 ## Operator Flow
 
-1. Choose `Create repository` from **Repositories**. `Proposal requests` in
-   the workspace header is the separate existing Proposal dependency workflow.
+1. In **Repositories**, choose **Create repository** under **Repository actions**.
+   For a request from Proposal, start in **Requests** so the Console can keep
+   the new repository associated with the right Proposal.
 2. Choose **Create under** when several GitHub accounts are connected; one
    eligible destination is automatic. Complete Repository details and Workspace
    association. New workspace references include account and name until
    deliberately overridden; existing aliases are preserved. Follow the
    [account routing procedure](repository-account-routing.md) for connection,
    visibility, default-selection and recovery semantics.
-3. Review the defaults in Approval and record the approval note. The creation
-   form has one scrolling body; an idle result checklist does not occupy half
-   the available input space.
-4. Submit once. A retryable failure reuses the same request identity; changing
-   reviewed intent creates a new request identity.
+3. Choose **Review creation**. Check the GitHub account and name, visibility,
+   purpose, repository use, workspace identifier and GitHub settings. For a
+   Proposal, also check the requesting item. **Edit details** returns to the
+   form and preserves your draft. Neither action submits a request.
+4. Enter an **Approval note** explaining the decision. The server requires at
+   least 12 characters after trimming spaces. **Create repository** confirms
+   the displayed settings and submits this request once. If you go back and
+   edit anything, review the revised details before confirming. A note kept
+   in the draft does not authorize a change.
 5. Inspect the OOS result, provider operation, readback, and terminal receipt.
 6. On success, inspect current workspace registration. An already active
    registered repository needs no new Intake. Otherwise, use the separate
@@ -86,17 +91,22 @@ readback does not imply Workspace Intake, active inventory, or product
 admission. The Source signal distinguishes loading, current canonical records,
 and owner failure.
 
-Open the creation dialog and choose the original entry in `Repository request`
-to inspect its status and receipt after reload. Entries show the repository,
-outcome and request date; exact references remain available in the result's
-technical disclosure. A completed request is read-only and never asks for new
+In **Repository actions**, open **Creation history** to inspect an earlier
+creation request. Select its repository name, outcome and date to open the
+original request and receipt. Choose **Back to creation history** to return
+to the list. Scroll for older requests or choose **Continue history** when
+a page contains only links. A repository’s own **Repository History** still
+shows activities for that repository. For a declined Proposal request with
+no repository or pending creation, use **Requests** to review the earlier
+attempt and start a new one after checking the full Proposal history.
+Exact references remain in the result’s technical details. A completed request is read-only and never asks for new
 baseline or approval input. A failed creation may
 have a real repository even though custody is still incomplete; the Console
 shows that failure and never projects it as a successful Repository record.
 
 For an acknowledged partial creation, the target and baseline remain locked.
-Review the baseline again, enter a fresh approval note, then choose `Apply
-reviewed correction`. The server binds a new request to the retained failed
+Choose **Review correction**, check the settings, enter a fresh approval note
+and choose **Apply reviewed correction**. The server binds a new request to the retained failed
 creation through its causation identity. OOS verifies provenance and unchanged
 intent, obtains fresh readiness, completes only the approved mutable settings
 on the same immutable repository, and separately rereads provider truth. The
@@ -113,8 +123,33 @@ request does not create an unsaved draft. Returning to `Create repository` start
 a fresh request after an unchanged historical inspection; unsaved input and
 in-flight original-request recovery are preserved.
 
-These form changes are staged in UI batch four for operator review. Live
-publication remains a separate accepted-source activation step.
+## Approval scope
+
+The current operator confirms their own creation request. The server checks
+that the operator may submit it, validates the note and review, and derives
+the repository defaults. The request carries an approval reference and digest.
+The note contributes to that digest. Creation history cannot recover the text
+of the reason from the reference alone.
+
+### Future multi-user approval
+
+Before enabling delegated creation, enforce these rules on the server,
+including direct requests outside the Console. These are release requirements
+for a future installation with multiple users.
+
+- Separate read-only, request, approve or reject, and direct creation rights.
+  Scope rights to the connected GitHub account. A request-only user must wait
+  for all required approvals before the system can contact GitHub to create it.
+- Enforce the configured approval levels and any separation of duties. Check
+  current permissions again before execution. Denial or a missing decision
+  must prevent creation.
+- Bind each decision to the exact request version, destination, visibility,
+  workspace association, settings and source Proposal where applicable.
+  Changes invalidate earlier approvals and require a new review.
+- Keep the requester, each approver or reviewer, decision, reason, timestamp
+  and request version in private operational storage. Authorized history
+  readers must be able to retrieve the written reason and the final outcome.
+  Exclude those records from public Git and shared example data.
 
 The operator cannot provide provider credentials, policy references, caller
 secrets, arbitrary GitHub hosts, or repository feature and merge-policy values.
@@ -179,6 +214,11 @@ node scripts/guards/run-guards.mjs --domain repository
 npm run check
 ```
 
+
+For the isolated correction and resume check, set
+`CONSOLE_REPOSITORY_GATE_TEST_URL` to the disconnected loopback test instance
+and run `node --experimental-strip-types scripts/verify-repository-provisioning-browser.mjs`.
+The check uses synthetic responses for both submissions.
 
 ### Request fulfilment
 

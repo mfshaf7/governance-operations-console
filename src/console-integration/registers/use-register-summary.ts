@@ -7,9 +7,16 @@ import { isRegisterSummaryCounts } from "./register-summary-counts.ts";
 class SummaryAccessDenied extends Error {}
 
 type Counts = Record<string, number>;
-type OpeningWindow = {counts: Counts; next_cursor: string | null; total: number};
+type OpeningWindow =
+  | {counts: Counts; next_cursor: string | null; total: number}
+  | {kind: "filtered"; counts: Counts; next_cursor: string};
 
-function validWindow(window: OpeningWindow, statuses: readonly string[]) {
+function validWindow(window: OpeningWindow, statuses: readonly string[], url: string | null) {
+  if (typeof window !== "object") return false;
+  // Filtered counts cover complete source pages, with no known match total.
+  if ("kind" in window) return url?.startsWith("/api/repositories/register?") && window.kind === "filtered" &&
+    isRegisterSummaryCounts(window.counts, statuses) &&
+    typeof window.next_cursor === "string" && /^[A-Za-z0-9_-]{1,1400}$/.test(window.next_cursor);
   const {counts, next_cursor, total} = window;
   return Number.isSafeInteger(total) && total >= 0 && isRegisterSummaryCounts(counts, statuses) &&
     Object.values(counts).reduce((sum, n) => sum + n, 0) === Math.min(100, total) &&
@@ -38,7 +45,7 @@ async function readSummary(url: string, statuses: readonly string[], signal: Abo
       totals[status] += counts[status];
       if (!Number.isSafeInteger(totals[status])) throw new Error("Register count is invalid.");
     }
-    if (opening) {
+    if (opening && "total" in opening) {
       const seenCount = Object.values(totals).reduce((sum, n) => sum + n, 0);
       if (seenCount !== Math.min(opening.total, (seen.size + 1) * 100) ||
           (cursor === null) !== (seenCount === opening.total)) throw new Error("Register totals are incomplete.");
@@ -57,7 +64,7 @@ export function useRegisterSummary(
 ) {
   // Undefined means a separate summary is required. Null means the owner
   // already checked the opening window and could not establish totals.
-  const opening = first && !validWindow(first, statuses) ? null : first;
+  const opening = first && !validWindow(first, statuses, url) ? null : first;
   const immediate = opening === null ? null : opening?.next_cursor === null ? opening.counts : undefined;
   const [snapshot, setSnapshot] = useState<{ url: string; revision: number; opening?: OpeningWindow | null; counts: Counts | null } | null>(null);
   useEffect(() => {

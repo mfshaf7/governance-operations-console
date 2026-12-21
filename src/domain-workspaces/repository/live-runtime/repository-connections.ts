@@ -2,6 +2,7 @@ import type { RepositoryCustodyArtifactRef } from "./repository-custody-live-typ
 
 export type RepositoryConnection = Readonly<{
   id: string; account: string; account_id: string; account_type: "personal" | "organization";
+  lifecycle_repository_id?: string;
   capabilities: Readonly<Record<"metadata" | "provisioning" | "lifecycle", boolean>>;
   credential_bindings: Readonly<Partial<Record<"metadata" | "provisioning" | "lifecycle", RepositoryCustodyArtifactRef>>>;
 }>;
@@ -17,6 +18,8 @@ export function assertRepositoryConnections(input: unknown): RepositoryConnectio
   for (const item of value.connections) {
     if (!item || !/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(item.account) || item.id !== `github:${item.account.toLowerCase()}` ||
         !/^[1-9][0-9]*$/.test(item.account_id) || !["personal", "organization"].includes(item.account_type) || accounts.has(item.id) ||
+        (item.lifecycle_repository_id !== undefined && (typeof item.lifecycle_repository_id !== "string" ||
+          !/^[1-9][0-9]{0,31}$/.test(item.lifecycle_repository_id) || !item.capabilities?.lifecycle)) ||
         !item.capabilities || !item.credential_bindings) throw new Error("GitHub connection identity could not be verified.");
     accounts.add(item.id);
     for (const role of ["metadata", "provisioning", "lifecycle"] as const) {

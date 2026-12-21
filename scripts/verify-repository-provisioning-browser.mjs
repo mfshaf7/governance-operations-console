@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 import { buildRepositoryProvisionRequest } from "../src/domain-workspaces/repository/server/repository-custody-oos-client.ts";
+import { repositoryUiFixture } from "../tests/support/repository-ui-fixture.mjs";
+import { mockRepositoryRegister } from "../tests/support/repository-register-fixture.mjs";
 import { provisioningResult } from "../tests/support/repository-provisioning-result.mjs";
 
 const base = process.env.CONSOLE_REPOSITORY_GATE_TEST_URL ?? "http://127.0.0.1:3318";
@@ -38,9 +40,15 @@ const applying = provisioningResult(applyingRequest, { status: "applying" });
 let records = [failed, applying];
 const originalFailure = JSON.stringify(failed);
 const submissions = [];
+const fixture = await repositoryUiFixture({proposalId:null});
 const browser = await chromium.launch({ headless: true });
 try {
-  const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+  const desktop = {width: 2560, height: 1440};
+  const page = await browser.newPage({ viewport: desktop, screen: desktop, deviceScaleFactor: 1, serviceWorkers: "block" });
+  await page.route("**/*", route => {
+    const req = route.request();
+    return new URL(req.url()).origin === parsed.origin && req.method() === "GET" ? route.continue() : route.abort();
+  });
   const pageErrors = [];
   page.on("pageerror", error => pageErrors.push(error.message));
   await page.route("**/api/**", async route => {
@@ -66,49 +74,55 @@ try {
       return route.fulfill({ status: 201, json: result });
     }
     assert.equal(request.method(), "GET", "No unrelated mutation is permitted by this isolated case.");
-    if (path === "/api/console/capabilities") return route.fulfill({ json: {
-      artifactType: "console-runtime-capability-projection", schemaVersion: 1, mode: "live",
-      capabilities: [{ id: "repository-provisioning", mutation: { state: "available" }, source: { state: "available" } }],
-    } });
+    if (path === "/api/console/capabilities") return route.fulfill({json:fixture.capabilities});
+    if (path === "/api/proposals") return route.fulfill({json:{mode:"live",status:"current",records:[],observedAt:new Date().toISOString()}});
+    if (path === "/api/workspace-continuity") return route.fulfill({json:fixture.continuity});
+    if (path === "/api/repositories/custody/connections") {
+      const id = `github:${intent.repositoryOwner}`;
+      const ref = config.credentialBindingRef;
+      return route.fulfill({json:{schema_version:1,default_connection_id:id,connections:[{
+        id,account:intent.repositoryOwner,account_id:"1234",account_type:"organization",
+        capabilities:{metadata:true,provisioning:true,lifecycle:false},credential_bindings:{metadata:ref,provisioning:ref},
+      }]}});
+    }
     if (path === "/api/repositories/custody/requests") return route.fulfill({ json: {
       schema_version: 1, mode: "live", status: "current", error: null, records, next_cursor: null,
     } });
     return route.fulfill({ status: 503, json: { error: "Unrelated owner isolated.", mode: "live", status: "offline" } });
   });
-  async function openDialog() {
-    await page.goto(base, { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(2000);
-    await page.getByRole("button", { name: /REPOSITORY/i }).first().click();
-    await page.getByRole("button", { name: "Provision Repository", exact: true }).click();
-    return page.getByRole("dialog").last();
+  await mockRepositoryRegister(page, fixture, {empty:true});
+  async function openRetained(name) {
+    await page.goto(base, {waitUntil:"domcontentloaded"});
+    await page.waitForFunction(() => {
+      const button=document.querySelector('button[title="Open REPOSITORY"]');
+      const props=button && Object.keys(button).find(key=>key.startsWith("__reactProps$"));
+      return Boolean(props && button[props]?.onClick);
+    });
+    await page.locator('button[title="Open REPOSITORY"]').click();
+    await page.getByRole("button", {name:"Creation history",exact:true}).click();
+    await page.getByRole("dialog",{name:"Creation history",exact:true}).getByRole("button",{name}).click();
+    return page.getByRole("dialog", {name:"Repository request",exact:true});
   }
-  async function chooseRetained(dialog, id) {
-    await dialog.getByRole("button", { name: "Retained provisioning request", exact: true }).click();
-    const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    await page.getByRole("option", { name: new RegExp(`${escaped}$`) }).click();
-  }
-  let dialog = await openDialog();
-  await chooseRetained(dialog, intent.requestId);
-  await dialog.getByRole("heading", { name: "Repository exists; custody incomplete", exact: true }).waitFor();
-  assert.equal(await dialog.getByLabel("Repository name", { exact: true }).isDisabled(), true);
-  const complete = dialog.getByRole("button", { name: "Complete Approved Baseline", exact: true });
-  assert.equal(await complete.isEnabled(), false);
-  await dialog.getByLabel("Provisioning approval note", { exact: true }).fill("Approve completing the exact retained baseline without another create.");
-  assert.equal(await complete.isEnabled(), false);
-  await dialog.getByRole("button", { name: "Confirm provider baseline review", exact: true }).click();
+  let dialog = await openRetained(/isolated-provisioning.*Failed/);
+  await dialog.getByRole("heading", {name:/custody incomplete/}).waitFor();
+  assert.equal(await dialog.getByLabel("Repository name", {exact:true}).count(),0);
+  await dialog.getByRole("button",{name:"Review correction",exact:true}).click();
+  const review=page.getByRole("dialog",{name:"Review correction",exact:true});
+  const complete=review.getByRole("button",{name:"Apply reviewed correction",exact:true});
+  const reason=review.getByRole("textbox",{name:"Approval note",exact:true});
+  assert.equal(await reason.inputValue(),"");
+  assert.equal(await complete.isEnabled(),false);
+  await reason.fill("Approve completing the exact retained settings without another creation.");
+  assert.equal(submissions.length,0);
   await complete.click();
-  await dialog.getByRole("heading", { name: "Repository provisioned", exact: true }).waitFor();
-  assert.equal(submissions.length, 1);
-  assert.equal(JSON.stringify(failed), originalFailure);
-  await page.screenshot({ path: "/tmp/1275-provisioning-baseline-ui-correction.png", fullPage: true });
-  dialog = await openDialog();
-  await chooseRetained(dialog, applyingRequest.request_id);
-  const resume = dialog.getByRole("button", { name: "Resume Approved Request", exact: true });
-  assert.equal(await resume.isEnabled(), true);
-  assert.equal(await dialog.getByLabel("Provisioning approval note", { exact: true }).count(), 0);
-  await resume.click();
-  await dialog.getByRole("heading", { name: "Repository provisioned", exact: true }).waitFor();
-  assert.equal(submissions.length, 2);
-  assert.deepEqual(pageErrors, []);
-  console.log("Isolated provisioning UI passed: retained failed readback, locked target, fresh correction review, immutable failure, reload and exact-request resume; zero live mutations.");
+  await dialog.getByRole("heading", {name:"Repository created",exact:true}).waitFor();
+  assert.equal(submissions.length,1);
+  assert.equal(JSON.stringify(failed),originalFailure);
+  dialog=await openRetained(/isolated-resume.*In progress/);
+  assert.equal(await dialog.getByRole("textbox",{name:"Approval note"}).count(),0);
+  await dialog.getByRole("button",{name:"Resume original request",exact:true}).click();
+  await dialog.getByRole("heading",{name:"Repository created",exact:true}).waitFor();
+  assert.equal(submissions.length,2);
+  assert.deepEqual(pageErrors,[]);
+  console.log("Isolated repository correction, reload and exact-request resume passed.");
 } finally { await browser.close(); }

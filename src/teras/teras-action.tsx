@@ -14,6 +14,7 @@ export type TerasActionTone = "accent" | TerasTone;
 
 type TerasActionButtonBaseProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   busy?: boolean;
+  busyLabel?: string;
   accentRgb?: string;
   size?: "default" | "table-compact" | "icon-compact";
 };
@@ -36,6 +37,7 @@ export type TerasActionButtonProps = TerasActionButtonBaseProps &
 export function TerasActionButton({
   accentRgb,
   busy = false,
+  busyLabel,
   children,
   className,
   emphasis,
@@ -60,6 +62,7 @@ export function TerasActionButton({
     <button
       className={cx(
         styles.actionButton,
+        busyLabel && styles.actionWithBusyLabel,
         treatment === "tonal" && styles.actionButtonTonal,
         resolvedEmphasis === "secondary" && styles.actionButtonSecondary,
         resolvedTone === "danger" && styles.actionButtonDanger,
@@ -85,11 +88,16 @@ export function TerasActionButton({
       style={resolvedStyle}
       type="button"
       {...props}
-      aria-busy={busy || undefined}
+      aria-busy={busy || props["aria-busy"]}
       disabled={busy || props.disabled}
     >
-      {busy ? <TerasLoadingIndicator /> : null}
-      {children}
+      {busyLabel ? <>
+        <span aria-hidden={busy}>{children}</span>
+        <span aria-hidden={!busy}>
+          {busy ? <TerasLoadingIndicator /> : <span className={styles.terasLoadingSignal} />}
+          {busyLabel}
+        </span>
+      </> : <>{busy ? <TerasLoadingIndicator /> : null}{children}</>}
     </button>
   );
 }

@@ -1,3 +1,4 @@
+import {repositoryRegisterFacts} from "../../src/domain-workspaces/repository/live-runtime/repository-custody-live-projection.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -29,13 +30,13 @@ test("current exact inventory overrides an old successful provisioning handoff t
   assert.equal(repositorySelectedActionLabel(current[0]), "Review Repository");
   assert.equal(repositorySummaryFromRecords(current).find(item => item.id === "admitted").value, "1");
   assert.equal(repositorySummaryFromRecords(current).find(item => item.id === "ready").value, "0");
-  assert.match(current[0].nextAction, /intake is already complete/i);
+  assert.match(current[0].nextAction, /registration is active/i);
   assert.equal(current[0].admissionPosture.find(group => group.id === "admission").items[0].value, "active");
   assert.equal(current[0].runtimeLane.status, "platform-authority");
   assert.equal(current[0].securityBinding.status, "not-evaluated");
   assert.deepEqual(current[0].custody, history[0].custody);
   assert.deepEqual(current[0].providerIdentity, history[0].providerIdentity);
-  assert.deepEqual(current[0].admissionPosture[0], history[0].admissionPosture[0]);
+  assert.deepEqual(current[0].setupRecord, history[0].setupRecord);
   assert.deepEqual(result, retained);
   assert.equal(history[0].admissionState, "ready");
 });
@@ -45,7 +46,7 @@ test("suspended and retired canonical repositories never return to ready or dupl
   for (const [posture, expected] of [["suspended", "blocked"], ["retired", "retired"]]) {
     const current = projectRepositoryCurrentInventory(history, inventory(posture));
     assert.equal(current[0].admissionState, expected);
-    assert.match(current[0].nextAction, /existing Workspace Registry lifecycle/);
+    assert.match(current[0].nextAction, /existing record in Workspace Registry/);
     assert.equal(repositorySelectedActionLabel(current[0]), "Inspect Repository");
   }
 });
@@ -126,9 +127,9 @@ test("internal registration status drives Repo Control truth without claiming a 
     assert.equal(projectRepositoryCurrentInventory(history, inventory("active", []), { ...lookup, records: [{ ...row, status }] })[0].admissionState, expected);
   }
   const proposed = projectRepositoryCurrentInventory(history, inventory("active", []), { ...lookup, records: [{ ...row, phase: "intake", status: "proposed" }] })[0];
-  assert.match(proposed.nextAction, /existing repository setup/);
+  assert.match(proposed.nextAction, /existing review/);
   const admitted = projectRepositoryCurrentInventory(history, inventory("active", []), { ...lookup, records: [{ ...row, phase: "intake", status: "admitted" }] })[0];
-  assert.match(admitted.nextAction, /promotion in Workspace Registry/);
+  assert.match(admitted.nextAction, /activation in Workspace Registry/);
   assert.equal(projectRepositoryCurrentInventory(history, inventory("active", []), null)[0].admissionState, "blocked");
   assert.equal(projectRepositoryCurrentInventory(history, inventory("active", []), { ...lookup, records: [] })[0].admissionState, "ready");
   assert.equal(projectRepositoryCurrentInventory(history, inventory("active"), lookup)[0].admissionState, "blocked", "Overlapping authorities must not pick a winner");
@@ -177,7 +178,7 @@ test("repository account scope precedes registration while search and counts sti
   let denied = false;
   const read = selection => readRepositoryRegister(new URLSearchParams(selection), undefined, {
     readInventory: async () => continuity,
-    readCustody: async () => ({ records: [result], next_cursor: null }),
+    readCustody: async () => ({ records: [repositoryRegisterFacts(result)], next_cursor: null }),
     readRegistrations: async names => {
       calls.push(names);
       if (denied) throw new Error("Access denied");

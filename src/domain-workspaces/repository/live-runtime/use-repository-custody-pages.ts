@@ -58,12 +58,15 @@ export function useRepositoryCustodyPages(initial: RepositoryCustodySelection, a
         setDenied(true); setRecords([]); setCursor(null); nextCursor.current = null;
         firstSignature.current = null; cursors.current.clear();
         setStatus("offline"); setRetryable(true); setError("Check your access before reading repository records again.");
-      } else if (more && scope.current.providerRepositoryId && (code === 400 || code === 409)) {
+      } else if (more && (scope.current.providerRepositoryId || (scope.current.view === "requests" && !scope.current.proposalId)) && (code === 400 || code === 409)) {
         firstSignature.current = null; cursors.current.clear(); nextCursor.current = null;
         setCursor(null); restartRequired.current = true;
         setContinuationError("The repository history changed. Refresh to read it from the beginning.");
-      } else if (more) setContinuationError(message);
-      else { setStatus("offline"); setError(message); setRetryable(failure instanceof RepositoryCustodyReadError && failure.retryable); }
+      } else {
+        setRetryable(failure instanceof RepositoryCustodyReadError && failure.retryable);
+        if (more) setContinuationError(message);
+        else { setStatus("offline"); setError(message); }
+      }
     } finally {
       if (active.current === controller) active.current = null;
       if (mounted.current && !controller.signal.aborted) setLoadingMore(false);

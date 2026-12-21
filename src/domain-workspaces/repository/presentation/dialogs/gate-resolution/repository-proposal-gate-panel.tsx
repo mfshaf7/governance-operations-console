@@ -1,11 +1,12 @@
 "use client";
 
+import {repositoryTextHint} from "../../shared/repository-text-hint.tsx";
 import { RepositoryRequestAttachment } from "./repository-request-attachment.tsx";
 import {RepositoryPageControls, type RepositoryPageControl} from "../../shared/repository-page-controls.tsx";
 import { repositoryCreationForProposal, repositoryFulfilmentForProposal, repositoryAttachmentProposalId } from "../../../../operation-integrations/proposal-repository-custody.ts";
 import { useEffect, useState } from "react";
 import { RepositoryReference } from "../../../../operation-integrations/repository-reference.tsx";
-import { TerasActionButton, TerasActionRow, TerasContentTray, TerasDialogMetadata, TerasFieldStack, TerasLoadingState, TerasNoteField, TerasReadoutField, TerasPanel, TerasPanelHeader, TerasSelectField, TerasSegmentedControl, TerasTechnicalDetails, TerasTrayStack } from "@/teras";
+import { TerasActionButton, TerasActionRow, TerasContentTray, TerasDialogMetadata, TerasFieldStack, TerasLoadingState, TerasNoteField, TerasReadoutField, TerasRecordMetaText, TerasPanel, TerasPanelHeader, TerasSelectField, TerasSegmentedControl, TerasTechnicalDetails, TerasTrayStack } from "@/teras";
 import type { useProposalRepositoryGateRuntime } from "../../../../operation-integrations/use-proposal-repository-gate-runtime.ts";
 import { repositoryRequestState, repositoryRequestStateLabel } from "../../../../operation-integrations/proposal-repository-live-projection.ts";
 import type { RepositoryCustodyWorkflowResult, RepositoryCustodyLinkIntent } from "../../../live-runtime/repository-custody-live-types.ts";
@@ -118,7 +119,7 @@ export function RepositoryProposalGatePanel({ subjectRef, custodyResults, custod
   async function checkReadiness() {
     if (!request || !selectedReceipt || !readinessKey || !current || !custodyCurrent || checkingReadiness) return;
     setCheckingReadiness(true);
-    setReadiness(undefined);
+    // Keep the last blocked result and its layout while checking again.
     try {
       const response = await fetch(`/api/proposals/${encodeURIComponent(request.proposalId)}/repository-readiness`, {
         method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(30000),
@@ -142,6 +143,13 @@ export function RepositoryProposalGatePanel({ subjectRef, custodyResults, custod
   function update(patch: Partial<typeof draft>) {
     if (request) setDrafts(current => ({ ...current, [request.proposalId]: { ...draft, ...patch } }));
   }
+  const requestDetails = request ? <TerasTechnicalDetails items={[
+    { label: "Proposal source", value: `${request.proposalId} / ${request.recordVersion}` },
+    { label: "Request", value: `repo-request://proposal/${request.proposalId}` },
+    ...(request.resolution ? [{ label: "Source receipt", value: request.resolution.receipt_ref }] : []),
+    ...(custody?.receipt_ref ? [{ label: "Reviewed custody receipt", value: custody.receipt_ref.uri },
+      {label: "Provider repository", value: custody.provider_readback!.repository_identity.provider_repository_id}] : []),
+  ]} /> : null;
   return <TerasPanel frame="padded" treatment="rail" fit="content" tone={resolved ? "ok" : "warn"}>
     <TerasPanelHeader kicker="From Proposal" title={request?.title ?? (loadingOriginal ? "Repository request" : "Request unavailable")}
       description={resolved ? request?.resolution ? "The repository requirement has been confirmed." : !inspected ? "The current Proposal records this repository requirement as resolved. Reading its original confirmation evidence." : "The current Proposal records this repository requirement as resolved. Its original confirmation receipt is not available in this view." : recovery ?
@@ -152,19 +160,20 @@ export function RepositoryProposalGatePanel({ subjectRef, custodyResults, custod
       statusTone={resolved ? "ok" : "warn"} />
     <TerasTrayStack spacing="loose" topOffset="section">
       <RepositoryPageControls page={historyPage} label="requests" />
-      {loadingOriginal ? <TerasLoadingState inline label="Loading request details…" /> : null}
-      {!loadingOriginal && !current ? <TerasContentTray
+      {loadingOriginal && !runtime.checking ? <TerasLoadingState inline label="Loading request details…" /> : null}
+      {!loadingOriginal && !current ? <TerasContentTray actionsLayout="inline"
         title={inspection?.error ? "Request details could not be loaded" : "Request unavailable"}
         description={inspection?.error ?? "The current Proposal requirement could not be confirmed."}
         actions={inspection?.error && inspectId && !unconfirmed
           ? <TerasActionButton emphasis="secondary" onClick={() => void runtime.inspect(inspectId, true)}>Retry</TerasActionButton>
           : undefined} /> : null}
       {runtime.error && !unconfirmed && !recovery ? <p role="alert">{runtime.error}</p> : null}
-      {unconfirmed && inspectId ? <TerasContentTray kicker="Confirmation status"
+      {unconfirmed && inspectId ? <TerasContentTray kicker="Confirmation status" actionsLayout="inline"
         title="Check the original confirmation"
         description="We couldn’t tell whether confirmation was saved. Check the original confirmation before trying again."
-        actions={<TerasActionButton emphasis="secondary" busy={runtime.checking} disabled={runtime.checking}
+        actions={<TerasActionButton emphasis="secondary" busy={runtime.checking} busyLabel="Checking…" disabled={runtime.checking}
           onClick={() => void runtime.checkConfirmation(inspectId)}>Check confirmation</TerasActionButton>}>
+        {runtime.checking ? <TerasLoadingState announceOnly label="Checking the original confirmation…" /> : null}
         {runtime.error ? <p role="alert">{runtime.error}</p> : null}
       </TerasContentTray> : null}
       {request ? <>
@@ -178,15 +187,19 @@ export function RepositoryProposalGatePanel({ subjectRef, custodyResults, custod
           ]} />
           {request.resolution?.notes ? <TerasReadoutField label="Confirmation notes" value={request.resolution.notes} /> : null}
         </TerasContentTray> : null}
-        {!resolved ? !custodyCurrent ? <TerasContentTray kicker="Repository result" title="Results unavailable"
-          description="Couldn’t verify repository creation or links. Refresh Repositories before creating, linking or confirming one." /> :
+        {resolved ? requestDetails : !custodyCurrent ? <>
+          <TerasContentTray kicker="Repository result" title="Results unavailable"
+            description="Couldn’t verify repository creation or links. Refresh Repositories before creating, linking or confirming one." />
+          {requestDetails}
+        </> :
           !hasRepositoryResult ? <TerasFieldStack spacing="loose">
             <TerasActionRow><TerasSegmentedControl ariaLabel="Repository method" value={method} onValueChange={setMethod} disabled={runtime.pending || attachmentBusy}
               options={[{value:"create",label:"Create new"},{value:"attach",label:"Already created"}]} /></TerasActionRow>
             {method === "attach" ? <TerasContentTray kicker="Already created"
               description="Attach a repository already created for this request. To reuse another project’s repository, change the repository choice in the Proposal." /> : null}
+            {requestDetails}
             {method === "attach" && binding && (bindings?.key!==binding||bindings.failed) ?
-              <p role="status">{bindings?.key!==binding?"Checking previous repository confirmations…":
+              <p>{bindings?.key!==binding?<TerasLoadingState compact label="Checking previous repository confirmations…" />:
                 <TerasActionButton emphasis="secondary" onClick={()=>{setBindings(undefined);retry(n=>n+1);}}>Retry repository check</TerasActionButton>}</p>:null}
             {method === "create" ? <TerasContentTray kicker="Create new"
             title={creation ? creationStatus : "Create the requested repository"}
@@ -224,7 +237,8 @@ export function RepositoryProposalGatePanel({ subjectRef, custodyResults, custod
                 ]} />
               ) : null}
             </TerasContentTray>}
-          {!recovery && !unconfirmed && custody && current ? <TerasContentTray kicker="Repository readiness"
+          {requestDetails}
+          {!recovery && !unconfirmed && custody && current ? <TerasContentTray kicker="Repository readiness" actionsLayout="inline"
             title={ready ? "Repository ready for this Proposal" : currentReadiness?.requiresOnboarding ? "Onboarding required" : "Check before confirming"}
             description={ready ? "Confirm this repository to continue to Handoff."
               : currentReadiness?.error ?? "Check whether this repository is registered and meets the Proposal’s destination requirements."}
@@ -232,36 +246,31 @@ export function RepositoryProposalGatePanel({ subjectRef, custodyResults, custod
               {currentReadiness?.requiresOnboarding && providerId && onOpenOnboarding ? <TerasActionButton
                 disabled={checkingReadiness} onClick={() => onOpenOnboarding(providerId)}>Continue onboarding in Registry</TerasActionButton> : null}
               <TerasActionButton emphasis={currentReadiness?.requiresOnboarding ? "secondary" : "primary"}
-                busy={checkingReadiness} disabled={runtime.pending} onClick={() => void checkReadiness()}>
-                {checkingReadiness ? "Checking repository readiness…" : currentReadiness ? "Check readiness again" : "Check repository readiness"}
+                busy={checkingReadiness} busyLabel="Checking…" disabled={runtime.pending} onClick={() => void checkReadiness()}>
+                {currentReadiness ? "Check readiness again" : "Check repository readiness"}
               </TerasActionButton>
+              {checkingReadiness ? <TerasLoadingState announceOnly label="Checking repository readiness…" /> : null}
             </TerasActionRow>} /> : null}
-          <TerasNoteField label="Confirmation notes" aria-label="Repository resolution notes" value={notes} maxLength={1000}
-            helper={loadedNote?.note ? "You can edit the original attachment note before confirming."
-              : loadedNote?.unavailable ? "Couldn’t read the original attachment note. Enter your confirmation notes here." : undefined}
+          <TerasNoteField label="Confirmation notes" minimumHeight="medium" aria-label="Repository resolution notes" value={notes} maxLength={1000}
+            helper={repositoryTextHint(notes, 1000, loadedNote?.note ? "You can edit the original attachment note before confirming."
+              : loadedNote?.unavailable ? "Couldn’t read the original attachment note. Enter your confirmation notes here." : undefined)}
             placeholder="Explain why this repository meets the Proposal’s requirement."
             disabled={!current || Boolean(recovery) || runtime.pending || unconfirmed} onValueChange={value => update({ notes: value })} />
-          {!recovery && !unconfirmed ? <p>Confirming the repository satisfies this requirement for Proposal Handoff.</p> : null}
-          <TerasActionButton disabled={!canSubmit} onClick={() => {
+          <TerasActionRow layout="split" end={<TerasActionButton disabled={!canSubmit} onClick={() => {
             if (!canSubmit || !request) return;
             void runtime.resolve({ proposalId: request.proposalId, recordRef: request.recordRef,
               recordVersion: recovery?.source_version ?? request.recordVersion,
               custodyRequestId: recovery?.custody_request_id ?? custody!.request.request_id,
               custodyReceiptRef: recovery?.custody_receipt_ref ?? custody!.receipt_ref!, notes });
-          }}>{recovery ? "Finish confirmation" : "Confirm repository"}</TerasActionButton>
-        </TerasFieldStack> : null}
+          }}>{recovery ? "Finish confirmation" : "Confirm repository"}</TerasActionButton>}>
+            {!recovery && !unconfirmed ? <TerasRecordMetaText>Confirmation records this repository for Proposal handoff.</TerasRecordMetaText> : null}
+          </TerasActionRow>
+        </TerasFieldStack>}
         {resolved && current && request.resolution && !recovery && !runtime.pending && !dirty && onReturnToHandoff ? (
           <TerasActionRow><TerasActionButton onClick={() => onReturnToHandoff(request.proposalId)}>
             Return to Handoff
           </TerasActionButton></TerasActionRow>
         ) : null}
-        <TerasTechnicalDetails items={[
-          { label: "Proposal source", value: `${request.proposalId} / ${request.recordVersion}` },
-          { label: "Request", value: `repo-request://proposal/${request.proposalId}` },
-          ...(request.resolution ? [{ label: "Source receipt", value: request.resolution.receipt_ref }] : []),
-          ...(custody?.receipt_ref ? [{ label: "Reviewed custody receipt", value: custody.receipt_ref.uri },
-            {label: "Provider repository", value: custody.provider_readback!.repository_identity.provider_repository_id}] : []),
-        ]} />
       </> : null}
     </TerasTrayStack>
   </TerasPanel>;

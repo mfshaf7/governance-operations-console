@@ -1,6 +1,5 @@
 import type {
   TerasTone,
-  TerasWizardStep,
 } from "@/teras";
 
 import type {
@@ -44,40 +43,6 @@ export const repositoryLifecycleActionDescriptions: Record<GitHubAction, string>
   "archive-provider": "Make the GitHub repository read-only. Its files and workspace registration are kept.",
   "unarchive-provider": "Make an archived GitHub repository writable again. Workspace registration is unchanged.",
 };
-
-export function repositoryLifecycleSteps(
-  activeStep: RepositoryLifecycleStep,
-  actionComplete: boolean,
-  result?: RepositoryLifecycleWorkflowResult,
-): TerasWizardStep[] {
-  return [
-    {
-      available: activeStep !== "result",
-      connectsToNext: true,
-      id: "action",
-      label: "Action",
-      stateLabel: activeStep === "action" ? "current" : "done",
-      tone: activeStep === "action" ? "warn" : "ok",
-    },
-    {
-      available: activeStep !== "result" && actionComplete,
-      connectsToNext: false,
-      id: "review",
-      label: "Review",
-      stateLabel:
-        activeStep === "review" ? "current" : result ? "done" : "next",
-      tone: activeStep === "review" ? "warn" : result ? "ok" : "muted",
-    },
-    {
-      available: activeStep === "result",
-      connectsToNext: false,
-      id: "result",
-      label: "Result",
-      stateLabel: result ? result.status : activeStep === "result" ? "current" : "next",
-      tone: result ? repositoryLifecycleResultTone(result) : activeStep === "result" ? "info" : "muted",
-    },
-  ];
-}
 
 export function repositoryLifecycleResultTone(
   result: RepositoryLifecycleWorkflowResult,

@@ -37,6 +37,12 @@ confirmation. This reads the original Proposal before enabling another
 confirmation. Recorded confirmations keep their repository link and notes
 read-only. Return to Handoff opens the original Proposal.
 
+Show the verified repository before the optional Proposal and receipt
+references. Keep the readiness title and explanation together in an inline
+tray with its check and onboarding controls. Follow with confirmation notes
+and the final decision. For interrupted or completed confirmations, show
+the saved repository and outcome before the related references.
+
 In Repository History, select an event on the timeline to read its exact
 evidence. Current registration and GitHub status have separate sections.
 Retry affects the failed source and leaves other readable events in place.
@@ -68,13 +74,28 @@ the Intake policy. Missing input is explained, drafts are guarded, and preparati
 preserves the separate classification/Inventory decisions. Owner-plan metadata
 is contextual evidence, not a successful test result or source-owner readiness.
 
-Repository creation uses grouped, full-width Repository, Workspace ownership
-and Approval sections. Supporting defaults and exact request/receipt references
-use technical disclosure. An idle result checklist must not compete with inputs.
-Retained completed requests use read-only original request and receipt facts,
-not new draft validation. Switching retained requests protects unsaved input,
-as do close and back actions. The existing correction, replay and original-request
-recovery semantics remain independent of this form layout.
+The creation form collects repository details and workspace association.
+**Review creation** opens a separate confirmation dialog with the destination,
+visibility, use, purpose, workspace identifier, applicable Proposal and GitHub
+settings. **Edit details** preserves the draft. Show validation at its field
+and reserve the footer for actions. The final **Create repository** action
+confirms the reviewed settings and requires a written justification. Every
+edit requires another review before submission. The server constructs the
+settings from the same defaults displayed by the Console.
+
+Standalone linking uses the same approval dialog as creation. The read-only
+GitHub check shows **Checking…** inside **Check repository**. **Review link** shows the verified
+repository, visibility, intended use and workspace identifier. Only **Verify
+and link repository** submits the reviewed link and its note. A changed URL
+clears prior verification and the note. Preserve the original request for a
+status check if the result is uncertain. Proposal attachment keeps its own
+confirmation that the repository was created for that request.
+See [Link an existing GitHub repository](../repository-onboarding.md#link-an-existing-github-repository).
+
+**Creation history** opens from Repository actions. Completed requests are
+read-only. A correction needs a new review and reason. Resume keeps the
+original approval and request identity. Guard unsaved edits and preserve
+unconfirmed requests. See [approval scope and future permissions](../repository-provisioning-live-integration.md#approval-scope).
 
 ## Ingress
 
@@ -96,7 +117,7 @@ but it must not pretend page-local state created or admitted a repository.
 
 Repository has three bounded live OOS workflows. Existing-source linkage submits a
 reviewed `link-existing` intent with immutable provider identity. New-source
-provisioning submits a reviewed `provision-new` intent with organization,
+provisioning submits a reviewed `provision-new` intent with a connected personal account or organization,
 repository name, visibility, custody target, and the fixed baseline repository
 settings. Both use same-origin server routes. The server constructs the
 canonical request with current policy and provider credential-binding
@@ -193,7 +214,7 @@ Repository Control uses:
 - admitted-repository handoff to exact Delivery Catalog reconciliation
 - details/onboarding modal
 - blocked admission inspection
-- guarded lifecycle wizard with Action, Review, and Result
+- content-sized lifecycle dialog with action selection, confirmation and a verified result
 - posture section details
 
 The selected panel follows the compact control selected-panel pattern used by
@@ -220,19 +241,19 @@ reconciliation route; Manage Lifecycle opens the existing guarded lifecycle
 workflow. Registration, local demonstration and blocked-request actions retain
 their separate boundaries. History and return navigation remain in the footer.
 
-The Repository records card in Manage repository opens one read-only dialog for
-the selected repository. Creation or linking evidence explains setup identity,
-checks and confirmation. Workspace registration distinguishes registered,
-retired, suspended and unverified source. GitHub status separates the latest
-check from retained observations. Each available record has a status, a compact
-metadata table and a Technical details disclosure for exact receipt IDs,
-revisions, timestamps and source values. Repository-level runtime, Security and
-source facts stay in the parent Technical details table.
+**View setup record** in Manage repository opens a single read-only table
+for the selected repository. Use the successful creation or link receipt's
+completion time and the original GitHub name, visibility and identity. Show
+only the checks for that action. Technical details contains the GitHub
+repository ID, request ID and receipt ID. Do not offer the record without
+matching evidence or derive setup from current registration or GitHub status.
+Reopening starts with Technical details collapsed.
 
-Viewing the records uses the existing owner projections. When a GitHub check is
-needed and the record has a provider identity, Check GitHub status opens the
-existing Repository History read for that identity. The records dialog uses
-shared Teras panels, trays, tables and navigation.
+Repository details keeps registration, blockers and the latest GitHub
+observation together. Keep registration versions and revisions with the
+other repository references. When a GitHub check is needed, **Check GitHub
+status** opens the GitHub section in Repository History for the same
+identity. Opening the setup record makes no additional request.
 
 ## Source Structure
 
@@ -303,13 +324,19 @@ The second step uses a back action, not a close-only path.
 
 ## Repository Lifecycle
 
-The Action step separates On GitHub from In this workspace. Choose an
+The dialog fits its contents and uses the standard width. **On GitHub**
+and **In this workspace** are separate groups. Choose an
 available action to review its effect. Archive and unarchive preserve
 registration. Retire and restore open the exact Registry record and preserve
 the repository on GitHub. Workspace Registry supplies workspace status. The
 identity-checked GitHub lookup supplies current provider status.
 
-Review identifies the repository, impact findings and reviewed effect. Review
+The review checks the current GitHub version and scans registration links.
+The connected account must have archive access to this exact repository.
+An account-wide grant or a different repository cannot authorize a change.
+An unarchive must reverse the latest successful archive in the same history.
+A failed check offers a read-only retry. Deferring a blocker records a
+decision and leaves GitHub unchanged. Review
 requires an approval note and explicit confirmation of the current facts.
 Changes in the draft or source state invalidate that confirmation. Back
 preserves input and the shared discard guard protects unsent edits. Pending

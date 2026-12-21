@@ -18,21 +18,27 @@ export type RepositorySetupFile = {
 
 const fileActions = { create: "Added", replace: "Updated", unchanged: "Kept" } as const;
 
-export function RepositorySetupFileReview({ files, workflowApproval }: {
+export function RepositorySetupFileReview({ files, workflowApproval, verification = false }: {
+  verification?: boolean;
   files: readonly RepositorySetupFile[];
   workflowApproval?: ReactNode;
 }) {
+  const [all, setAll] = useState(false);
+  const changes = files.filter(file => file.action !== "unchanged");
+  const visible = !verification || all ? files : changes;
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const selected = files.find(file => file.path === selectedPath);
   const close = () => setSelectedPath(null);
 
-  if (!files.length) return null;
+  if (!files.length || verification && !changes.length) return null;
 
   return (
     <TerasContentTray kicker="Source review" title="Files to review"
-      description="Open a file to read its exact contents and see whether the request adds, updates, or keeps it.">
+      description={verification ? "Inspect the exact files that will change before confirming." : "Open a file to read its exact contents and see whether the request adds, updates, or keeps it."}
+      actions={verification && changes.length < files.length ? <TerasActionButton emphasis="secondary" onClick={() => setAll(!all)}>
+        {all ? "Show changed files only" : "Show all " + files.length + " files"}</TerasActionButton> : undefined}>
       <TerasList frame="contained">
-        {files.map(file => (
+        {visible.map(file => (
           <TerasSignalItem key={file.path} label={fileActions[file.action]} title={file.path}
             ariaLabel={`View file ${file.path}`} actionLabel="View file" onSelect={() => setSelectedPath(file.path)} />
         ))}

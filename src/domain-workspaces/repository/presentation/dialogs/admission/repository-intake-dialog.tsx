@@ -1,5 +1,6 @@
 "use client";
 
+import { formatTimelineTimestamp } from "../../../../../teras/timeline-timestamp.ts";
 import { useEffect, useRef, useState } from "react";
 import { TerasRegisterPagination, TerasActionButton, TerasActionRow, TerasContentTray, TerasDraftCloseGuardDialog,
   TerasDialogMetadata, TerasFieldStack, TerasLoadingState, TerasList, TerasModalShell, TerasNoteField,
@@ -145,13 +146,13 @@ export function RepositoryIntakeDialog({ repository, custodyResult, ownerReposit
     onRequestRecorded={() => setRecordedFormState(formState)}
     onReviewRepositorySetup={ownerSetupAvailable && targetName && custodyRequestId ? () => { setReview(null); setOwnerSetup(true); } : undefined}
     initialRequestId={review.requestId} initialDecision={review.decision} onRepositoryNextAction={decision => { if (decision === "proposed") { setReview(null); setOwnerSetup(true); } else if (decision === "admitted") onActivate?.(); }} onNewCandidate={returnToForm} returnLabel="Back to onboarding details" onClose={returnToForm} />;
-  return <><TerasModalShell busy={busy} busyLabel={preparing ? "Preparing onboarding review…" : "Loading recorded onboarding…"} bodyLayout="scroll" height="content" width="standard"
+  return <><TerasModalShell busy={preparing} busyLabel="Preparing onboarding review…" bodyLayout="scroll" height="content" width="standard"
     kicker="Workspace Registry" title="Repository onboarding details" surfaceId="repository-intake-preparation"
     description="Review its purpose, how source changes are checked and whether a separate security repository is required. Known details are collected automatically."
     onClose={() => requestLeave(onClose)} footer={<>
       <TerasActionButton emphasis="secondary" disabled={busy} onClick={() => requestLeave(onClose)}>Back to onboarding</TerasActionButton>
-      <TerasActionButton busy={busy} disabled={busy || Boolean(internalBlocker) || (!preview && (!custody || !runtime.requestPage || Boolean(runtime.requestPage.pending_request_count)))} onClick={() => void prepare()}>
-        {busy ? "Preparing review…" : preview ? "Preview onboarding review" : "Review onboarding"}
+      <TerasActionButton aria-busy={preparing || undefined} disabled={busy || Boolean(internalBlocker) || (!preview && (!custody || !runtime.requestPage || Boolean(runtime.requestPage.pending_request_count)))} onClick={() => void prepare()}>
+        {preview ? "Preview onboarding review" : "Review onboarding"}
       </TerasActionButton>
     </>}>
     <TerasFieldStack spacing="loose">
@@ -196,8 +197,8 @@ export function RepositoryIntakeDialog({ repository, custodyResult, ownerReposit
               options={[{ label: "Choose a repository with shared checks", value: "" }, ...ownerRepositories.map(value => ({ label: value, value }))]}
               onValueChange={value => { setPreparationError(null); setCheckOwner(value); }} />
             {checks.current && checks.setup ? <TerasContentTray kicker="Recorded check plan" description={checks.setup.notes} /> : null}
-            {checkOwner ? <TerasContentTray actionsLayout="inline" kicker={checks.status === "loading" ? "Reading check plan" : checks.error ? "Check plan unavailable" : "Shared checks"}
-              description={checks.error ?? (checks.status === "loading" ? "Reading the selected repository’s current plan…" : checks.setup?.catalogRefs.length ? `${checks.setup.catalogRefs.length} registered checks found.` : "This repository has no registered checks for this approach. Choose another repository or use repository-run tests.")}
+            {checkOwner ? <TerasContentTray actionsLayout="inline" kicker={checks.error ? "Check plan unavailable" : "Shared checks"}
+              description={checks.error ?? (checks.status === "loading" ? <TerasLoadingState compact label="Reading the selected repository’s current plan…" /> : checks.setup?.catalogRefs.length ? `${checks.setup.catalogRefs.length} registered checks found.` : "This repository has no registered checks for this approach. Choose another repository or use repository-run tests.")}
               actions={<TerasActionButton emphasis="secondary" disabled={busy || checks.status === "loading"} onClick={() => { setPreparationError(null); void checks.load(); }}>Refresh check plan</TerasActionButton>} /> : null}
           </> : null}
           <TerasNoteField label={needsCatalog && !manualChecks ? "Additional check notes (optional)" : "Source-check notes (optional)"}
@@ -250,12 +251,12 @@ export function RepositoryIntakeDialog({ repository, custodyResult, ownerReposit
           : runtime.error ? "Registration history could not be read. Refresh it before starting a review." : "Reading registration history…"}
         actions={runtime.error ? <TerasActionButton emphasis="secondary" disabled={!targetName || !custodyRequestId || busy} onClick={refreshJournal}>Retry onboarding history</TerasActionButton> : undefined}>
         {!runtime.error && runtime.requestPage && (runtime.requestPage.records.length > 0 || runtime.hasPreviousRequestPage || runtime.requestPage.next_cursor) ? <TerasRegisterPagination label="Repository onboarding requests" offset={runtime.requestPageOffset} count={runtime.requestPage?.records.length ?? 0} page={runtime.requestPageNumber}
-          pending={runtime.pending} unavailable={Boolean(runtime.error)} hasPrevious={!busy && runtime.hasPreviousRequestPage} hasNext={!busy && Boolean(runtime.requestPage?.next_cursor)}
+          pending={runtime.pending} showProgress unavailable={Boolean(runtime.error)} hasPrevious={!busy && runtime.hasPreviousRequestPage} hasNext={!busy && Boolean(runtime.requestPage?.next_cursor)}
           onPrevious={()=>void runtime.previousRequestPage().catch(()=>undefined)} onNext={()=>void runtime.nextRequestPage().catch(()=>undefined)} /> : null}
         {runtime.requestPage?.records.length ? <TerasList frame="contained"
           scrollHeight={runtime.requestPage.records.length > 2 ? "medium" : undefined}>
           {runtime.requestPage.records.map(entry => <TerasSignalItem key={entry.request_id}
-            label={repository.name} title={`${entry.classification === "admitted" ? "Approval for activation" : entry.classification === "proposed" ? "Setup and review" : "Outside managed workspace"} · ${entry.status.replaceAll("-", " ")}`} detail={new Date(entry.updated_at).toLocaleString()}
+            label={repository.name} title={`${entry.classification === "admitted" ? "Approval for activation" : entry.classification === "proposed" ? "Setup and review" : "Outside managed workspace"} · ${entry.status.replaceAll("-", " ")}`} detail={formatTimelineTimestamp(entry.updated_at)}
             {...(busy ? { statusLabel: "Reading" } : { ariaLabel: `Open registration request ${entry.request_id}`, actionLabel: "Open request", onSelect: () => requestLeave(() => setReview({ requestId: entry.request_id, decision: entry.classification,
               candidate: { label: repository.name, target: { kind: entry.candidate.target.kind, name: entry.candidate.target.name },
                 requested_record: entry.candidate.requested_record, source: entry.candidate.source, evidence_refs: entry.candidate.evidence_refs } })) })} tone="info" />)}

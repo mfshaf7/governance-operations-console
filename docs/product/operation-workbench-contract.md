@@ -323,8 +323,10 @@ Duplicating an existing primitive with local styling is not acceptable.
 ## Source Of Truth Rule
 
 For each surface walkthrough, apply the [read checklist](register-read-model.md#walkthrough-checklist)
-to the main view, related dialogs, counts, searches and history. Record first
-use and repeat costs separately and identify the evidence that proves coverage.
+to the main view, related dialogs, counts, searches and history. Before choosing
+a read design, compare it with the closest completed walkthrough. Record what
+can be reused and justify differences under **Data loading**. Record first use
+and repeat costs separately under **Performance**.
 Follow the [walkthrough review steps](walkthrough-inventory.md#during-every-walkthrough)
 on every visited view. Check for issues outside the main task, retain earlier
 approvals and reopen only the checks affected by new evidence.
@@ -1984,6 +1986,7 @@ should not be filler, marketing prose, or a restatement of the button text.
 Keep the panel's main facts visible on entry. Apply the
 [Teras metadata rules](teras-contract.md) before introducing a disclosure.
 Use one only for secondary details that would crowd the main content.
+Place it after the information it supports, before the next part of the task.
 In a reference panel, the reference data itself must remain visible.
 
 ## Action Placement Rule

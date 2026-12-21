@@ -1,5 +1,6 @@
 "use client";
 
+import {onboardingAction, repositoryStage} from "../../read-model/repository-register-selection.ts";
 import {
   TerasActionButton,
   TerasActionRow,
@@ -51,6 +52,8 @@ export function RepositoryControlSurface({
   const overview =
     <RepositoryControlOverviewPanel
       canOpenRepositoryRequest={controller.overview.canOpenRepositoryRequest}
+      summaryConflict={controller.overview.summaryConflict}
+      opening={loading && !page.rows.length}
       summaryLoading={controller.overview.summaryLoading}
       statusFilter={controller.filters.status}
       onStatusChange={controller.filters.onStatusChange}
@@ -62,6 +65,7 @@ export function RepositoryControlSurface({
       creationUnavailableReason={controller.overview.creationUnavailableReason}
       linkUnavailableReason={controller.overview.linkUnavailableReason}
       onOpenExistingRepositoryLink={controller.standaloneLink.show}
+      onOpenCreationHistory={controller.overview.onOpenCreationHistory}
       onOpenRepositoryRequestDraft={controller.overview.onOpenRepositoryRequestDraft}
       requestSubmittedAt={controller.overview.requestSubmittedAt}
       summary={controller.overview.summary} workspaceStatus={controller.overview.workspaceStatus} />;
@@ -83,16 +87,16 @@ export function RepositoryControlSurface({
             description="Search repositories and review their workspace setup."
             footer={recovery.body ? null : <TerasRegisterPagination density="compact" label="Repository"
               offset={page.offset} count={page.rows.length} page={page.page}
-              pending={loading} unavailable={Boolean(error)} recovery={recovery.footer}
+              pending={loading} showProgress={page.rows.length > 0} unavailable={Boolean(error)} recovery={recovery.footer}
               hasPrevious={page.hasPrevious} hasNext={page.hasNext}
               onPrevious={page.previous} onNext={page.next} nextLabel="Next" />}
             filterBar={<RepositoryFilters controller={controller} />}
-            kicker="Repository Register"
+            kicker="Sources"
             statusLabel={loading ? "Loading" : error ? retained ? "Read-only" : "Unavailable" : `${page.rows.length} shown`}
             statusTone="info"
             title="Repository register"
           >
-            {loading ? <TerasLoadingState fill label="Loading matching repositories…" /> : recovery.body ? recovery.body : page.rows.length ? (
+            {loading && !page.rows.length ? <TerasLoadingState fill label="Loading matching repositories…" /> : recovery.body ? recovery.body : page.rows.length ? (
               <RepositoryWorkspaceRegisterTable
                 onInspectRepository={controller.register.inspect}
                 onSelectRepository={controller.register.select}
@@ -114,7 +118,7 @@ export function RepositoryControlSurface({
           <TerasSelectedPanel
             action={retained ? null : {
               description: controller.intake.required
-                ? controller.intake.unavailableReason ?? "Continue onboarding in Workspace Registry to make this repository available for project work."
+                ? controller.intake.unavailableReason ?? (selectedRepository.registrationReview ? selectedRepository.nextAction : "Register and activate this repository in Workspace Registry to use it in managed work.")
                 : selectedRepository.nextAction,
               kicker: selectedRepository.blockers.length ? "Needs attention" : "Available actions",
               node: (<TerasActionRow>
@@ -122,7 +126,7 @@ export function RepositoryControlSurface({
                   <TerasActionButton emphasis="primary"
                     data-repository-selected-action="true" data-repository-intake-open="true"
                     disabled={!controller.intake.canPrepare} onClick={controller.intake.open}>
-                    Continue onboarding in Registry
+                    {onboardingAction(selectedRepository)}
                   </TerasActionButton>
                   <TerasActionButton emphasis="secondary" onClick={controller.selectedRepositoryAction.open}>
                     Inspect Repository
@@ -134,9 +138,9 @@ export function RepositoryControlSurface({
                 >
                   {repositorySelectedActionLabel(selectedRepository)}
                 </TerasActionButton>}
-                {controller.verification.available ? <TerasActionButton emphasis="secondary" onClick={controller.verification.show}>Application verification</TerasActionButton> : null}
+                {controller.verification.available ? <TerasActionButton emphasis="secondary" onClick={controller.verification.show}>Verification plan</TerasActionButton> : null}
               </TerasActionRow>),
-              title: controller.intake.required ? "Onboarding required" : selectedRepository.admissionState === "admitted" ? "Workspace registration complete" : repositorySelectedActionTitle(selectedRepository),
+              title: controller.intake.required ? repositoryStage(selectedRepository) : selectedRepository.admissionState === "admitted" ? "Workspace registration complete" : repositorySelectedActionTitle(selectedRepository),
             }}
             description={selectedRepository.purpose}
             kicker="Repository Context"
@@ -154,7 +158,7 @@ export function RepositoryControlSurface({
           >
             <TerasTechnicalDetails items={repositorySelectedPanelMetadata(selectedRepository)} />
           </TerasSelectedPanel>
-        ) : controller.sourceAvailability.loading ? <TerasLoadingState fill label="Preparing repository details…" skeleton="details" /> : <TerasEmptyState fill>Select a repository to inspect its details.</TerasEmptyState>}
+        ) : controller.sourceAvailability.loading ? <TerasLoadingState fill placeholderOnly label="Preparing repository details…" skeleton="details" /> : <TerasEmptyState fill>Select a repository to inspect its details.</TerasEmptyState>}
         selectedProps={{
           "data-repository-selected-launcher": "true",
         }}
@@ -168,7 +172,7 @@ function RepositoryFilters({controller}: {controller: RepositoryControlControlle
     options: controller.filters.statusOptions, value: controller.filters.status};
   const account = {label: "Filter GitHub account", onValueChange: controller.filters.onAccountChange,
     options: controller.filters.accountOptions, value: controller.filters.account};
-  const search = {ariaLabel: "Search repositories", onValueChange: controller.filters.onSearchChange,
+  const search = {ariaLabel: "Search repositories", maxLength: 128, onValueChange: controller.filters.onSearchChange,
     placeholder: "Search repositories", value: controller.filters.search};
   return controller.filters.accountOptions.length > 2 || controller.filters.account !== "all"
     ? <TerasFilterBar data-repository-filter-bar="true" filters={[account, status]} search={search} />

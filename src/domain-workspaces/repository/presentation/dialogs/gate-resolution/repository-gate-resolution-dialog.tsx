@@ -25,7 +25,7 @@ export function RepositoryGateResolutionDialog({ onClose, canonical }: {
   }
 
   return <>
-    <TerasModalShell busy={busy} busyLabel="Verifying the repository…" bodyLayout="scroll" height="content" width="standard"
+    <TerasModalShell busy={canonical.runtime.pending} busyLabel="Confirming the repository…" bodyLayout="scroll" height="content" width="standard"
       description="Review the Proposal requirement and confirm its verified repository."
       kicker="Repository request" onClose={requestClose} surfaceId="repository-gate-resolution"
       footer={<TerasActionButton emphasis="secondary" disabled={busy} onClick={requestClose}>Back to Requests</TerasActionButton>}

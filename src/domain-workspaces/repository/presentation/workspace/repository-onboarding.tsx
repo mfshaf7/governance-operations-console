@@ -31,7 +31,7 @@ function LiveRepositoryOnboarding({providerId = null, fixtureMode = false, onAct
   providerId?: string | null; fixtureMode?: boolean; onActivate: (name: string, route?: "activation" | "lifecycle") => void; onClose: () => void;
   onReviewActivation: (recordId: string) => void;
 }) {
-  const custody = useRepositoryCustodyLiveRuntime(), continuity = useWorkspaceContinuityRuntime();
+  const custody = useRepositoryCustodyLiveRuntime(!providerId), continuity = useWorkspaceContinuityRuntime();
   const [selection, setSelection] = useState(providerId ?? "");
   const [selected, setSelected] = useState<RepositoryCustodyWorkflowResult | null>(null);
   const [error, setError] = useState<string | null>(null), [reading, setReading] = useState(false), [editing, setEditing] = useState(false);
@@ -74,7 +74,7 @@ function LiveRepositoryOnboarding({providerId = null, fixtureMode = false, onAct
     ownerRepositories={continuity.projection?.inventory.filter(row => row.kind === "repo" && row.posture === "active").map(row => row.name) ?? []}
     classification={classification} onActivate={() => { if (recordId && name) onReviewActivation(recordId); }} onClose={() => { setEditing(false); setReload(value => value + 1); void continuity.load(); }} />;
   return <TerasModalShell title="Repository onboarding" kicker="Workspace Registry" width="standard" height="content" bodyLayout="scroll"
-    busy={reading} busyLabel="Verifying the selected repository…" surfaceId="repository-onboarding"
+    surfaceId="repository-onboarding"
     description="Review the repository, complete setup if needed, then approve and activate it for project work."
     onClose={onClose} footer={<TerasActionButton emphasis="secondary" onClick={onClose}>Back to Registry</TerasActionButton>}>
     <TerasFieldStack spacing="loose">

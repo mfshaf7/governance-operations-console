@@ -1,3 +1,4 @@
+import { savedManualChecks, manualEvidence } from "../live-runtime/manual-checks.ts";
 import { createHash } from "node:crypto";
 import { assertCompletedChildEvidence, assertPiPreparation, completionObject, completionEvidence, completionTargetId, itemPiReview, piPreparationDraft, type ItemCompletionContext } from "../live-runtime/delivery-item-completion-contract.ts";
 import { deliveryOosRequest, resolveDeliveryOosConfig, DeliveryOosError } from "./delivery-oos-client.ts";
@@ -190,9 +191,36 @@ export async function submitItemPiReview(target: number, value: unknown, options
   return { outcome: "recorded", context: observed };
 }
 
+async function currentManualChecks(context:ItemCompletionContext, options:Options) {
+  const owner=context.owner_repo;
+  if (!context.can_complete || context.source_session_active || context.pi_review || !owner || !/^[a-z0-9][a-z0-9._-]*$/.test(owner)) {
+    throw new DeliveryOosError("This work item has no eligible repository plan.", "manual_plan_unavailable",409);
+  }
+  try {
+    const raw=await deliveryOosRequest(resolveDeliveryOosConfig(options.env),"/v1/repository-owner-bootstrap/manual-checks",
+      {method:"POST",body:JSON.stringify({owner_repo:owner})},options.fetchImpl,120_000);
+    return savedManualChecks(raw,owner);
+  } catch (error) {
+    if(error instanceof DeliveryOosError && error.code==="repository_owner_bootstrap_owner_controls_required") {
+      throw new DeliveryOosError("No completed setup was found for this repository. Check Repository Control.", "manual_plan_unavailable",404);
+    }
+    throw new DeliveryOosError("Couldn’t read the current checks. Check the repository connection and try again.", "manual_plan_unavailable",503);
+  }
+}
+
+export async function readCompletionManualChecks(target:number, value:unknown, options:Options={}) {
+  const body=completionObject(value);
+  if(Object.keys(body).join()!=="expectedRevision" || typeof body.expectedRevision!=="string") {
+    throw new DeliveryOosError("Open the current work item first.","manual_plan_unavailable",400);
+  }
+  const current=await readItemCompletionContext(target,options);
+  if (current.revision!==body.expectedRevision) throw new DeliveryOosError("Read the current work item before loading checks.","delivery_completion_context_changed",409);
+  return currentManualChecks(current,options);
+}
+
 export async function submitItemCompletion(target: number, value: unknown, options: Options = {}) {
   const body = completionObject(value);
-  if (Object.keys(body).some(key => !["expectedRevision", "nonSourceConfirmed", "evidence", "route", "staleOpenJustification"].includes(key)) ||
+  if (Object.keys(body).some(key => !["expectedRevision", "nonSourceConfirmed", "evidence", "route", "staleOpenJustification", "manualReview"].includes(key)) ||
     body.nonSourceConfirmed !== true || typeof body.expectedRevision !== "string" || !/^sha256:[a-f0-9]{64}$/.test(body.expectedRevision)) {
     throw new DeliveryOosError("Confirm this exact non-source completion review.", "delivery_completion_review_required", 400);
   }
@@ -207,6 +235,18 @@ export async function submitItemCompletion(target: number, value: unknown, optio
   if (route === "stale-open-close" && (current.open_child_count !== 0 || current.completed_related_count === 0 ||
     typeof body.staleOpenJustification !== "string" || !body.staleOpenJustification.trim())) {
     throw new DeliveryOosError("Parent closeout requires terminal children, completed related scope and an explicit operator justification.", "delivery_completion_parent_review_required", 400);
+  }
+  if (body.manualReview !== undefined) {
+    const plan = await currentManualChecks(current,options);
+    if (completionObject(body.manualReview).profileDigest !== plan.profile_digest) {
+      throw new DeliveryOosError("The plan changed before submission. Reload the checks and review your observations.", "manual_plan_changed",409);
+    }
+    try {
+      const expected = manualEvidence(plan,body.manualReview);
+      if (!("\n"+evidence.test_result_evidence).endsWith("\n"+expected)) throw new Error();
+    } catch {
+      throw new DeliveryOosError("Check each observation against the saved plan.", "completion_evidence_invalid",422);
+    }
   }
   const input = { ...evidence, ...(route === "stale-open-close" ? { stale_open_justification: String(body.staleOpenJustification).trim() } : {}) };
   if (!input.completion_note) delete (input as Partial<typeof input>).completion_note;

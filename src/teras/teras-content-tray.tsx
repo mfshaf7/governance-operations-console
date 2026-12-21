@@ -5,7 +5,7 @@ import { cx } from "./teras-utils";
 
 export function TerasContentTray({
   actions,
-  actionsLayout = "header",
+  actionsLayout,
   children,
   className,
   description,
@@ -27,7 +27,9 @@ export function TerasContentTray({
   title?: ReactNode;
   tone?: "default" | "muted";
 } & Omit<HTMLAttributes<HTMLElement>, "children" | "title">) {
-  const inlineActions = actions && actionsLayout === "inline";
+  // Keep the description with its heading, independent of the control height.
+  const layout = actionsLayout ?? (description ? "inline" : "header");
+  const inlineActions = actions && layout === "inline";
   const heading = kicker ? <p className={styles.terasContentTrayKicker}>{kicker}</p> : null;
   const titleText = title ? <h4 className={styles.terasContentTrayTitle}>{title}</h4> : null;
   const descriptionText = description ? (

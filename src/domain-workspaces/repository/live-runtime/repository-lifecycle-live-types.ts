@@ -25,25 +25,36 @@ export type RepositoryLifecycleState = Readonly<{
   workspace_record_state: "active" | "retired";
 }>;
 
+export type RepositoryLifecycleReview = Readonly<{
+  action: "archive-provider" | "unarchive-provider";
+  repository_id: string;
+  full_name: string;
+  provider_version: string;
+  binding_digest: string;
+  impact_assessment_ref: RepositoryLifecycleArtifactRef;
+  finding_count: number;
+  blocking_finding_count: number;
+  consumers: Readonly<Record<"repos" | "products" | "components", number>>;
+}>;
+
 export type RepositoryLifecycleImpactIntent = Readonly<{
   blockerDecision: RepositoryLifecycleBlockerDecision | null;
   justification: string;
 }>;
 
 export type RepositoryLifecycleCommandIntent = Readonly<{
-  action: RepositoryLifecycleAction;
+  action: RepositoryLifecycleReview["action"];
   approvalNote: string;
+  retryOriginal?: boolean;
   impact: RepositoryLifecycleImpactIntent;
+  review: RepositoryLifecycleReview;
   provider: "github";
   providerRepositoryId: string;
-  repositoryOwner?: string;
+  repositoryOwner: string;
   repositoryId: string;
   requestedAt: string;
   requestId: string;
   sourceCustodyRequestId: string | null;
-  sourceOwnerAcceptanceNote: string;
-  targetOwnerAcceptanceNote: string;
-  targetWorkspaceOwnerRef: string;
 }>;
 
 export type RepositoryLifecycleRequest = Readonly<{

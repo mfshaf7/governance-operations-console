@@ -1,7 +1,9 @@
+import {repositoryStage} from "../../../read-model/repository-register-selection.ts";
 import { useState, type ReactNode } from "react";
 
 import {
   TerasActionButton,
+  TerasActionRow,
   TerasContentTray,
   TerasDetailGrid,
   TerasDialogMetadata,
@@ -19,7 +21,7 @@ import {
   repositoryRuntimeLaneStatusLabel,
   repositorySecurityBindingStatusLabel,
 } from "../../shared/repository-display-model.ts";
-import { RepositoryRecordsDialog } from "./repository-records-dialog.tsx";
+import { RepositorySetupRecordDialog } from "./repository-setup-record-dialog.tsx";
 
 // Both Review and Inspect retain their own action eligibility and owner routes.
 // This composition displays the same record without adding a status authority.
@@ -28,16 +30,19 @@ export function RepositoryReviewContent({ repository, actions, onCheckGitHub }: 
   actions: ReactNode;
   onCheckGitHub?: () => void;
 }) {
-  const [recordsOpen, setRecordsOpen] = useState(false);
-  const hasRecords = repository.admissionPosture.length > 0;
+  const [setupOpen, setSetupOpen] = useState(false);
+  const setup = repository.setupRecord?.repositoryId === repository.providerIdentity?.repositoryId
+    ? repository.setupRecord : undefined;
+  const registrationRef = repository.admissionPosture.find(group => group.id === "admission")
+    ?.items.find(item => item.label === "Internal registration" || item.label === "Authority revision");
   const sourceUrl = repositoryReviewSourceUrl(repository.githubUrl);
   const provider = repository.admissionPosture.find(group => group.id === "provider-state");
+  const checkNeeded = onCheckGitHub && provider?.statusLabel !== "Refreshing" &&
+    provider?.statusLabel !== "Active" && provider?.statusLabel !== "Archived";
   const registrationUnknown = repository.blockers.some(blocker => blocker.id === "current-inventory-unavailable");
-  const registration = registrationUnknown ? "Unknown"
-    : repository.admissionState === "admitted" ? "Registered"
-    : repository.admissionState === "retired" ? "Retired"
-    : repository.admissionState === "blocked" ? "Needs attention" : "Not registered";
+  const registration = repositoryStage(repository);
   const registrationDetail = registrationUnknown ? "Current workspace registration could not be verified."
+    : repository.registrationReview ? repository.nextAction
     : repository.admissionState === "admitted" ? "Included in the managed workspace."
     : repository.admissionState === "retired" ? "The workspace record is retired. This does not establish whether GitHub is archived."
     : repository.admissionState === "blocked" ? "Review the recorded issues below before continuing."
@@ -66,7 +71,9 @@ export function RepositoryReviewContent({ repository, actions, onCheckGitHub }: 
               { label: "Workspace registration", value: registration, detail: registrationDetail,
                 tone: registrationUnknown ? "warn" : repository.admissionState === "admitted" ? "ok" : repository.tone },
               { label: "GitHub status", value: provider?.statusLabel ?? "Not checked", tone: provider?.tone ?? "info",
-                detail: provider?.description ?? "Open History to check GitHub. Workspace registration does not confirm GitHub availability." },
+                detail: checkNeeded && (!provider || provider.statusLabel === "Not checked")
+                  ? "Check GitHub to see whether the repository is active or archived."
+                  : provider?.description },
             ]} />
             {repository.blockers.length > 0 ? <TerasMetadataList shape="list" items={repository.blockers.map(blocker => ({
               label: blocker.label,
@@ -74,6 +81,9 @@ export function RepositoryReviewContent({ repository, actions, onCheckGitHub }: 
               detail: `${blocker.detail} Next: ${blocker.action}`,
               tone: blocker.severity === "blocked" ? "danger" : "warn",
             }))} /> : null}
+            {checkNeeded ? <TerasActionRow layout="end">
+              <TerasActionButton emphasis="secondary" onClick={onCheckGitHub}>Check GitHub status</TerasActionButton>
+            </TerasActionRow> : null}
           </TerasTrayStack>
         </TerasPanel>
       </TerasTrayStack>
@@ -81,9 +91,10 @@ export function RepositoryReviewContent({ repository, actions, onCheckGitHub }: 
         <TerasPanelHeader kicker="Repository actions" title="Manage repository" description="Review the actions available for this repository." />
         <TerasTrayStack spacing="loose" topOffset="section">
           {actions}
-          {hasRecords ? <TerasContentTray kicker="Repository records" actionsLayout="inline"
-            description="Review setup evidence, workspace registration, and GitHub status."
-            actions={<TerasActionButton emphasis="secondary" onClick={() => setRecordsOpen(true)}>View records</TerasActionButton>} />
+          {setup ? <TerasContentTray kicker="Repository setup" actionsLayout="inline"
+            description={setup.action === "provision-new" ? "See what was verified when the repository was created."
+              : "See what was verified when the repository was linked."}
+            actions={<TerasActionButton emphasis="secondary" onClick={() => setSetupOpen(true)}>View setup record</TerasActionButton>} />
             : null}
         </TerasTrayStack>
       </TerasPanel>
@@ -97,6 +108,8 @@ export function RepositoryReviewContent({ repository, actions, onCheckGitHub }: 
       { label: "Security information", value: repositorySecurityBindingStatusLabel(repository.securityBinding.status), detail: repository.securityBinding.detail },
       { label: "Workspace record ID", value: repository.id },
       { label: "Workspace repository reference", value: repository.owner },
+      ...(registrationRef ? [{ label: registrationRef.label === "Internal registration" ? "Registration version" : "Registration revision",
+        value: registrationRef.value }] : []),
       { label: "Recorded GitHub URL", value: repository.githubUrl },
       { label: "Recorded validation", value: repository.lastValidation },
       { label: "Source", value: repository.routeSource },
@@ -104,8 +117,7 @@ export function RepositoryReviewContent({ repository, actions, onCheckGitHub }: 
     ]} />
       </TerasContentRegion>
     </TerasTechnicalDetails>
-    <RepositoryRecordsDialog repository={repository} open={recordsOpen && hasRecords}
-      onClose={() => setRecordsOpen(false)} onCheckGitHub={onCheckGitHub} />
+    {setup && setupOpen ? <RepositorySetupRecordDialog record={setup} onClose={() => setSetupOpen(false)} /> : null}
   </TerasTrayStack>;
 }
 
