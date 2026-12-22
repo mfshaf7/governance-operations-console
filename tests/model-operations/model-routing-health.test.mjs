@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { modelRuntimePreviewRegistry } from "../../src/domain-workspaces/model-operations/read-model/fixtures/model-runtime.fixture.ts";
 import { projectProviderHealth } from "../../src/domain-workspaces/model-operations/work-model/model-provider-health.ts";
-import { defaultModelScope } from "../../src/domain-workspaces/model-operations/work-model/model-runtime-routing.ts";
-import { modelRouteHealthLabel, modelSelectedRouteMetadata } from "../../src/domain-workspaces/model-operations/presentation/surface/model-runtime-control-view-model.ts";
+import { defaultModelScope, effectiveRouteLabel, routingModeHelp } from "../../src/domain-workspaces/model-operations/work-model/model-runtime-routing.ts";
+import { modelRouteHealthLabel, modelSelectedRouteMetadata, modelSavedRouteMetadata, modelRestorationChanges, modelRouteRegisterContent } from "../../src/domain-workspaces/model-operations/presentation/surface/model-runtime-control-view-model.ts";
 import { modelBackendStatusMetadata, modelRegistrationInspection } from "../../src/domain-workspaces/model-operations/presentation/dialogs/registrations/model-registrations-view-model.ts";
 
 const now = Date.parse("2026-12-21T05:00:00Z");
@@ -96,4 +96,24 @@ test("expired, missing, mismatched and unknown evidence cannot give a definite f
   assert.equal(read().inspection.healthLabel, "Health unknown");
   registry.health = null;
   assert.equal(read().count, "Unknown");
+});
+
+test("routing distinguishes an empty assignment from unavailable evidence, inheritance and provider health", () => {
+  const registry = modelRuntimePreviewRegistry(), task = registry.tasks[1];
+  const config = registry.configuration.configuration;
+  assert.equal(effectiveRouteLabel(registry, task), "No model assigned");
+  assert.equal(modelRouteHealthLabel(registry, task), "Not applicable");
+  assert.equal(modelRouteRegisterContent(registry, task, {}).model, "Unassigned");
+  assert.equal(modelSelectedRouteMetadata(registry, task).find(item => item.label === "Saved fallbacks").value, 0);
+  assert.deepEqual(modelSavedRouteMetadata(registry, task, {}).map(item => item.label), ["Selection source", "Primary model"]);
+  assert.match(routingModeHelp(registry, task, "inherit", {}), /Sample reasoning model.*system default/);
+  const target = structuredClone(config);
+  target.default = null;
+  assert.equal(modelRestorationChanges(config, target, {})[0].value, "Remove model assignment");
+  registry.routing.tasks[task].parent_task = registry.tasks[0];
+  config.overrides[registry.tasks[0]] = null;
+  assert.match(routingModeHelp(registry, task, "inherit", {}), /No model is assigned to Sample advisor/);
+  delete registry.routing.unassigned_behavior;
+  assert.equal(effectiveRouteLabel(registry, task), "Effective route unavailable");
+  assert.equal(modelRouteHealthLabel(registry, task), "Route unknown");
 });

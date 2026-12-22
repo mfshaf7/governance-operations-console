@@ -243,3 +243,14 @@ test("governed path probe distinguishes agent activation from broker readiness",
     );
   }
 });
+
+test("missing workflow model preserves setup guidance without an automatic retry", async () => {
+  const second = completedProjection();
+  Object.assign(second.latest_invocation, { state: "failed", model: null, result: null, receipt_ref: null,
+    failure: { code: "agent_console_ai_model_not_configured", message: "Choose a model in Models & routing.", retryable: false } });
+  let calls = 0;
+  await assert.rejects(invokeGovernedAgent(input(), { config,
+    fetchImpl: async () => Response.json(++calls === 1 ? projection() : second, { status: calls === 1 ? 201 : 200 }),
+  }), { code: "agent_console_ai_model_not_configured", status: 409, retryable: false, message: /Models & routing/ });
+  assert.equal(calls, 2);
+});

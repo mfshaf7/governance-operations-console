@@ -19,7 +19,7 @@ import {
 } from "../../work-model/model-runtime-contract.ts";
 import {
   defaultModelScope, effectiveModelRoute, effectiveRouteLabel, eligibleModelIds,
-  readRoutingDraft, routingDraftIssue, routingInput, workflowTaskLabel, type RoutingMode,
+  readRoutingDraft, routingDraftIssue, routingModeHelp, routingInput, workflowTaskLabel, type RoutingMode,
 } from "../../work-model/model-runtime-routing.ts";
 import { modelRouteRegisterContent, modelRouteHealthLabel, modelRoutingConflictMetadata, modelRoutingMetadata, modelRestorationChanges, modelRuntimeSummaryStatus, modelSelectedRouteMetadata, modelSavedRouteMetadata } from "./model-runtime-control-view-model.ts";
 
@@ -65,7 +65,7 @@ export function ModelRuntimeControlSurface({ runtime, onDirtyChange, destination
   const [taskSearch, setTaskSearch] = linked ? [linkedSearch, setLinkedSearch] : [savedSearch, setSavedSearch];
   const [settingFilter, setSettingFilter] = linked ? [linkedFilter, setLinkedFilter] : [savedFilter, setSavedFilter];
   const [selectedScope, setSelectedScope] = linked ? [linkedSelection, setLinkedSelection] : [savedScope, setSavedScope];
-  const [mode, setMode] = useState<RoutingMode>("source");
+  const [mode, setMode] = useState<RoutingMode>("unassigned");
   const [route, setRoute] = useState<ModelRoute>({ primary: { model_id: "", effort: null }, fallbacks: [], on_exhausted: "fail-closed" });
   const [editRevision, setEditRevision] = useState<number | null>(null), [dirty, setDirty] = useState(false);
   const [nextScope, setNextScope] = useState<string | null>(null), [discardGuard, setDiscardGuard] = useState(false);
@@ -235,7 +235,8 @@ export function ModelRuntimeControlSurface({ runtime, onDirtyChange, destination
   } : undefined, { title: "Workflow routing", pending: runtime.refreshing });
   const revisions = registry.configuration.history.filter(item => item.revision !== registry.configuration.revision);
   const retained = revisions.find(item => String(item.revision) === restoreRevision);
-  const restoreBlocked = draftBlocked || dirty || !retained || runtime.refreshing;
+  const routingConfirmed = registry.routing?.unassigned_behavior === "block";
+  const restoreBlocked = !routingConfirmed || draftBlocked || dirty || !retained || runtime.refreshing;
   const versionChanged = restore && (changedVersion !== null || restore.expected !== registry.configuration.revision);
   const comparison = restoreSnapshot ? modelRestorationChanges(config, restoreSnapshot.configuration, backendLabels) : [];
   const closeRestore = () => { setRestore(null); setRestoreSnapshot(null); setRestoreError(null); setChangedVersion(null); };
@@ -253,6 +254,8 @@ export function ModelRuntimeControlSurface({ runtime, onDirtyChange, destination
     ? "This profile is not assigned. Changes affect the capability’s workflows." :
     "Choose a workflow to inspect its model and fallback settings.";
   const noLink = Boolean(linked && !scopes.length);
+  const unassigned = activeScope && effectiveModelRoute(registry, scope).route === null;
+  const routingNotice = "The model service hasn’t confirmed how empty choices are handled. Check the current settings before making changes.";
   const empty = noLink ? "No routing workflow is linked to this profile." : "No workflows match these filters.";
   return <>
     <TerasRecordControlLayout composition="compact-control" mode="overview-register-selected" data-model-runtime-control="true"
@@ -299,7 +302,8 @@ export function ModelRuntimeControlSurface({ runtime, onDirtyChange, destination
         status={{ label: dirty ? "Unsaved draft" : runtime.preview ? "Sample" : runtime.fresh ? "Saved configuration" : "Last known settings", tone: dirty || !runtime.fresh && !runtime.preview ? "warn" : "info" }}
         meta={modelSelectedRouteMetadata(registry, scope, runtime.health)}
         action={{ kicker: "Routing settings", title: dirty ? "Continue routing draft" : "Review model choices",
-          description: "Inspect the primary model, reasoning level and ordered fallbacks for this workflow.",
+          description: unassigned ? registeredIds.length ? "Choose a registered model to use AI." : "Register a model in Models & connections, then choose it here."
+            : "Inspect the primary model, reasoning level and ordered fallbacks for this workflow.",
           node: <TerasActionButton onClick={() => { setRoutingTarget(scope); setDialog("routing"); }}>Review routing</TerasActionButton> }}>
         {scopeInResults && !taskPage.rows.includes(scope) ? <TerasContentTray role="status" description="The selected workflow is on another page." /> : null}
       </TerasSelectedPanel> : <TerasEmptyState fill>{noLink ? "Go back to the profile or browse all workflows." : linked && selectedScope && !selectedScopeExists ? "The previous selection is no longer available. Select a workflow." : "Select a workflow to review its model choices."}</TerasEmptyState>} />
@@ -313,9 +317,9 @@ export function ModelRuntimeControlSurface({ runtime, onDirtyChange, destination
       actions={<TerasActionButton emphasis="secondary" onClick={() => dirty ? setCloseRouting(true) : setDialog(null)}>Back to Models & routing</TerasActionButton>}>
       <TerasFieldStack spacing="normal">
       <TerasContentTray kicker="Effective saved route"><TerasDialogMetadata ariaLabel="Effective saved route" items={modelSavedRouteMetadata(registry, editScope, backendLabels).map(({label, ...fact}) => ({...fact, label: String(label)}))} /></TerasContentTray>
-          <TerasFieldStack spacing="normal">
-            <TerasSelectField label="Selection mode" helper="Only registered models permitted for every affected workflow are shown." disabled={draftBlocked} value={mode}
-              options={[...(editScope !== defaultModelScope ? [{ value: "inherit" as const, label: "Use inherited settings" }] : []), { value: "source" as const, label: "Use the purpose profile’s model" }, { value: "configured" as const, label: "Choose registered models" }]}
+          {routingConfirmed ? <TerasFieldStack spacing="normal">
+            <TerasSelectField label="Selection mode" helper={routingModeHelp(registry, editScope, mode, backendLabels)} disabled={draftBlocked} value={mode}
+              options={[...(editScope !== defaultModelScope ? [{ value: "inherit" as const, label: "Use inherited settings" }] : []), { value: "configured" as const, label: "Choose registered models" }, { value: "unassigned" as const, label: "Leave unassigned" }]}
               onValueChange={value => { setMode(value); setDirty(true); }} />
             {mode === "configured" ? <>
               {choiceFields(route.primary, -1)}
@@ -330,6 +334,7 @@ export function ModelRuntimeControlSurface({ runtime, onDirtyChange, destination
               <TerasActionRow><TerasActionButton emphasis="secondary" disabled={draftBlocked || route.fallbacks.length >= 4} onClick={() => { setRoute({ ...route, fallbacks: [...route.fallbacks, { model_id: "", effort: null }] }); setDirty(true); }}>Add fallback</TerasActionButton></TerasActionRow>
               <TerasFactTable ariaLabel="Routing details" items={modelRoutingMetadata(issue)} />
             </> : null}
+          </TerasFieldStack> : <TerasReadNotice title="Routing unavailable" reason={routingNotice} />}
             {moved ? <TerasFactTable ariaLabel="Routing details" items={modelRoutingConflictMetadata()} /> : null}
             {runtime.refreshing ? <TerasLoadingState announceOnly label="Checking current settings…" />
               : runtime.sourceError ? <TerasReadNotice title="Couldn’t check current settings"
@@ -339,13 +344,12 @@ export function ModelRuntimeControlSurface({ runtime, onDirtyChange, destination
             <TerasActionRow>
               <TerasActionButton busy={runtime.refreshing} busyLabel="Checking…" disabled={busy || runtime.preview}
                 emphasis="secondary" onClick={() => void checkSettings()}>Check current settings</TerasActionButton>
-              <TerasActionButton disabled={blocked || !isCurrentEditScope || !dirty || Boolean(issue) || moved || editRevision === null} onClick={async () => {
-                if (!config || editRevision === null) return;
+              <TerasActionButton disabled={!routingConfirmed || blocked || !isCurrentEditScope || !dirty || Boolean(issue) || moved || editRevision === null} onClick={async () => {
+                if (!routingConfirmed || !config || editRevision === null) return;
                 if (await send("routing.save", routingInput(config, editScope, mode, route), editRevision)) setDirty(false);
               }}>Save routing</TerasActionButton>
               <TerasActionButton disabled={!dirty || runtime.pending || runtime.refreshing} emphasis="secondary" onClick={() => setDiscardGuard(true)}>Discard draft</TerasActionButton>
             </TerasActionRow>
-          </TerasFieldStack>
           </TerasFieldStack>
     </TerasDialog>
     {historyDialog}
@@ -361,10 +365,11 @@ export function ModelRuntimeControlSurface({ runtime, onDirtyChange, destination
       {dirty ? <TerasEmptyState>Save or discard your routing draft before restoring settings.</TerasEmptyState>
         : busy ? <TerasEmptyState>Finish the current operation before restoring settings.</TerasEmptyState>
         : draftBlocked ? <TerasEmptyState>Current settings are unavailable. Check the model service and try again.</TerasEmptyState>
+        : !routingConfirmed ? <TerasReadNotice title="Routing unavailable" reason={routingNotice} />
         : !revisions.length ? <TerasEmptyState>No earlier configuration is available to restore.</TerasEmptyState>
         : <TerasFieldStack spacing="normal">
           <TerasContentTray kicker={"Current version · " + registry.configuration.revision}
-            description="A restore includes model and connection registrations, workflow routes and profile assignments. API keys and permission policies stay unchanged." />
+            description="Restore models, connections, routing and profile assignments. Empty choices leave workflows without AI. API keys and permission policies stay unchanged." />
           <TerasSelectField label="Previous version" value={retained ? restoreRevision : ""}
             options={[{ value: "", label: "Choose a version" }, ...revisions.map(item => ({ value: String(item.revision), label: "Version " + item.revision }))]}
             onValueChange={setRestoreRevision} /></TerasFieldStack>}

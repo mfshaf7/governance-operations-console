@@ -25,6 +25,7 @@ export type ModelBackend = {
 };
 export type ModelCapability = {capability_id:string;name:string;purpose:string;selected_profile_id:string;profiles:Array<{profile_id:string;name:string;state:"active"|"suspended"|"retired"|"exception";selectable:boolean}>};
 type ModelRoutingProjection = {
+  unassigned_behavior?: "block";
   configuration_revision: number;
   configuration_digest: string;
   tasks: Record<string, { source_task: string | null; parent_task: string | null }>;
@@ -151,7 +152,10 @@ export function assertModelRegistry(value: unknown): ModelRegistry {
   const snapshot = assertModelConfiguration(row.configuration);
   requireModel(snapshot.revision === snapshot.current_revision);
   if (row.routing !== undefined) {
-    const routing = modelExact(row.routing, ["configuration_revision", "configuration_digest", "tasks"]);
+    const confirmed = Object.hasOwn(modelRecord(row.routing), "unassigned_behavior");
+    const routing = modelExact(row.routing, ["configuration_revision", "configuration_digest", "tasks",
+      ...(confirmed ? ["unassigned_behavior"] : [])]);
+    if (confirmed) requireModel(routing.unassigned_behavior === "block");
     requireModel(routing.configuration_revision === snapshot.revision && routing.configuration_digest === snapshot.digest);
     const entries = modelRecord(routing.tasks);
     const tasks = new Set(row.tasks as string[]);

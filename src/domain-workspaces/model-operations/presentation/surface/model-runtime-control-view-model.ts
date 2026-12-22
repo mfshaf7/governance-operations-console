@@ -22,7 +22,7 @@ export function modelOperationMetadata(operation: ModelRuntimeOperation): TerasM
 export function modelRouteHealthLabel(registry: ModelRegistry, task: string, health = projectProviderHealth(registry)) {
   const { route } = effectiveModelRoute(registry, task);
   if (route === undefined) return "Route unknown";
-  if (route === null) return "Checked when used";
+  if (route === null) return "Not applicable";
   return health?.models.get(route.primary.model_id)?.label ?? "Health unknown";
 }
 
@@ -44,7 +44,7 @@ export function modelSelectedRouteMetadata(registry: ModelRegistry, scope: strin
   return [
     { label: "Uses", value: source },
     { label: "Primary health", value: modelRouteHealthLabel(registry, scope, health) },
-    { label: "Saved fallbacks", value: route?.fallbacks.length ?? (route === null ? "Profile-controlled" : "Unknown") },
+    { label: "Saved fallbacks", value: route?.fallbacks.length ?? (route === null ? 0 : "Unknown") },
     ...(fallbacks.length ? [{ label: "Fallbacks with recent success", value: recentCount,
       title: "A verification or request succeeded in the last 15 minutes and the model still passes its current checks." }] : []),
   ];
@@ -55,9 +55,9 @@ export function modelSavedRouteMetadata(registry: ModelRegistry, scope: string, 
   const { route, source } = effectiveModelRoute(registry, scope);
   return [
     { label: "Selection source", value: source },
-    { label: "Primary model", value: route ? choiceLabel(config, route.primary, labels) : route === null ? "Purpose profile" : "Unavailable" },
+    { label: "Primary model", value: route ? choiceLabel(config, route.primary, labels) : route === null ? "No model assigned" : "Unavailable" },
     ...(route?.fallbacks.map((choice, index) => ({ label: "Saved fallback " + (index + 1), value: choiceLabel(config, choice, labels) })) ?? []),
-    { label: "When all choices fail", value: "Stop and report the failure" },
+    ...(route ? [{ label: "When all choices fail", value: "Stop and report the failure" }] : []),
   ];
 }
 
@@ -66,9 +66,9 @@ export function modelRouteRegisterContent(registry: ModelRegistry, scope: string
   const { route } = effectiveModelRoute(registry, scope);
   const model=route ? config.models[route.primary.model_id] : null;
   return {
-    model: route ? model?.model ?? "Unavailable registered model" : route === null ? "Purpose profile" : "Route unavailable",
+    model: route ? model?.model ?? "Unavailable registered model" : route === null ? "Unassigned" : "Route unavailable",
     connection: model ? labels[model.backend_id] ?? model.backend_id : undefined,
-    effort: route ? modelEffortLabel(route.primary.effort) : route === null ? "Profile-controlled" : "Unknown",
+    effort: route ? modelEffortLabel(route.primary.effort) : route === null ? "—" : "Unknown",
     fallbacks: route?.fallbacks.length ? `${route.fallbacks.length} fallback${route.fallbacks.length===1 ? "" : "s"}` : undefined,
   };
 }
@@ -98,7 +98,7 @@ function sameSavedRoute(current: ModelRoute | null | undefined, retained: ModelR
 
 export function modelRestorationChanges(current: ModelConfiguration, target: ModelConfiguration, backendLabels: Record<string, string>) {
   const describe = (config: ModelConfiguration, route: ModelConfiguration["default"] | undefined) => {
-    if (!route) return route === null ? "Purpose profile model" : "Inherited settings";
+    if (!route) return route === null ? "No model assigned" : "Inherited settings";
     const labels = [route.primary, ...route.fallbacks].map(choice => choiceLabel(config, choice, backendLabels));
     return labels[0] + (labels.length > 1 ? " | Fallbacks: " + labels.slice(1).join(" → ") : "");
   };
@@ -112,7 +112,8 @@ export function modelRestorationChanges(current: ModelConfiguration, target: Mod
         return {value:changes.join(" · "),detail:"Only the reasoning setting changes."};
       }
     }
-    return {value:"Restore to " + describe(target,next),detail:"Current · " + describe(current,previous)};
+    return {value:next === null ? "Remove model assignment" : "Restore to " + describe(target,next),
+      detail:"Current · " + describe(current,previous)};
   }
   const tasks = new Set([...Object.keys(current.overrides), ...Object.keys(target.overrides)]);
   const entries = [

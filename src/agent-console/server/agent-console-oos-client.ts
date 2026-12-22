@@ -155,7 +155,7 @@ export async function invokeGovernedAgent(
     throw new AgentConsoleOosError(
       typeof failure.message === "string" ? failure.message : "Governed Agent Console invocation did not complete.",
       code,
-      code === "agent_console_ai_provider_busy" ? 429 : code === "agent_console_ai_context_capacity_exceeded" ? 413 : code === "agent_console_ai_completion_unknown" ? 503 : 502,
+      code === "agent_console_ai_model_not_configured" ? 409 : code === "agent_console_ai_provider_busy" ? 429 : code === "agent_console_ai_context_capacity_exceeded" ? 413 : code === "agent_console_ai_completion_unknown" ? 503 : 502,
       failure.retryable === true,
     );
   }
