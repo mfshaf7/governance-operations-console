@@ -9,10 +9,10 @@ export function modelProfileReviewStatus(value: string) {
   return ({draft:"Draft",submitted:"Awaiting review","under-review":"Under review","changes-required":"Changes requested",approved:"Approved",rejected:"Rejected",withdrawn:"Withdrawn"} as Record<string,string>)[value] ?? words(value);
 }
 export function modelProfileImplementationStatus(value: string) {
-  return ({"not-started":"Not started",implementing:"In progress",applied:"Applied",failed:"Failed"} as Record<string,string>)[value] ?? words(value);
+  return ({"not-started":"Not started",implementing:"In progress",applied:"Applied at the time",failed:"Failed"} as Record<string,string>)[value] ?? words(value);
 }
 export function modelProfileNextMove(value: string) {
-  return ({"revise-or-submit":"Edit the draft or submit it for review.","start-review":"Start reviewing this request.","record-review-decision":"Record a review decision.","revise-and-resubmit":"Revise the request, then submit it again.",complete:"No further request action.","begin-platform-fulfillment":"Open implementation to check whether the change can start.","await-platform-fulfillment":"Implementation is in progress.","retry-or-correct-fulfillment":"Open implementation to see what failed and what you can do.","refresh-authoritative-projections":"Open implementation to verify the change. Check current permissions in Purpose profiles."} as Record<string,string>)[value] ?? words(value);
+  return ({"revise-or-submit":"Edit the draft or submit it for review.","start-review":"Start reviewing this request.","record-review-decision":"Record a review decision.","revise-and-resubmit":"Revise the request, then submit it again.",complete:"No further request action.","begin-platform-fulfillment":"Open implementation to check whether the change can start.","await-platform-fulfillment":"Implementation is in progress.","retry-or-correct-fulfillment":"Open implementation to see what failed and what you can do.","refresh-authoritative-projections":"Open implementation for the latest result, including any rollback. Check current permissions in Purpose profiles."} as Record<string,string>)[value] ?? words(value);
 }
 export function modelProfileRequestHistoryMetadata(request: ModelProfileRequestProjection) {
   const intent=request.request.profile_intent;
@@ -49,7 +49,7 @@ export function modelProfileRequestEvent(event: Event) {
   const reviewState = event.review_state_after;
   const implementationState = event.fulfillment_state_after;
   const review = modelProfileReviewStatus(reviewState);
-  const implementation = modelProfileImplementationStatus(implementationState);
+  const implementation = implementationState === "applied" ? "Applied" : modelProfileImplementationStatus(implementationState);
   const isImplementationEvent = event.event_type.startsWith("fulfillment-");
   const tone: TerasTone = isImplementationEvent
     ? implementationState === "failed" ? "danger" : implementationState === "applied" ? "ok" : "info"

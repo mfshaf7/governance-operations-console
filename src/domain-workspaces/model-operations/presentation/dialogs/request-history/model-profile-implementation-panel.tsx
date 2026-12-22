@@ -2,7 +2,8 @@
 import { modelReadFailure } from "../../../live-runtime/model-read-failure.ts";
 import { formatTimelineTimestamp } from "../../../../../teras/timeline-timestamp.ts";
 import { modelTextHint } from "../../shared/model-input-feedback.ts";
-import { useEffect, useState } from "react";
+import { runProfileAction } from "../../../live-runtime/model-profile-operation-result.ts";
+import { useEffect, useRef, useState } from "react";
 import {
   TerasReadFailure,
   TerasDialog,
@@ -37,6 +38,7 @@ import type {
 import { ModelProfileLifecycleDialog } from "../../workflows/profile-request/model-profile-lifecycle-dialog.tsx";
 import { profileRevisionSubject } from "../../shared/model-profile-lifecycle-view-model.ts";
 import {
+  profileRollbackVerified,
   profileRollbackMetadata,
   profileLifecycleOperationMetadata,
   profileLifecycleSecurityMetadata,
@@ -65,6 +67,8 @@ export function ModelProfileImplementationPanel({
   preview: boolean;
   onChanged: (request?: ModelProfileRequestProjection) => void;
 }) {
+  const pending = useRef<AbortController | null>(null);
+  const [following, setFollowing] = useState(false);
   const [outdated, setOutdated] = useState(false);
   const [changed, setChanged] = useState(false);
   const [verified, setVerified] = useState<ModelOperationsOperatingProjection | null>(null);
@@ -82,6 +86,10 @@ export function ModelProfileImplementationPanel({
   const [failure, setFailure] = useState<ReturnType<typeof modelReadFailure> | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    pending.current?.abort();
+    pending.current = null;
+    setFollowing(false);
+    setOutdated(false);
     if (preview) {
       setSecurity(previewSecurity);
       setOperation(null);
@@ -130,10 +138,13 @@ export function ModelProfileImplementationPanel({
       });
     return () => {
       active = false;
+      pending.current?.abort();
     };
   }, [request.request_id, request.revision, request.review_state, preview, relevant, previewSecurity, attempt]);
   async function control(action: string) {
-    if (preview) return;
+    if (preview || pending.current) return;
+    const active = new AbortController();
+    pending.current = active;
     setBusy(true);
     setVerified(null);
     setVerificationFailure(null);
@@ -141,17 +152,22 @@ export function ModelProfileImplementationPanel({
     setUnknown(true);
     setChanged(true);
     try {
-      setOperation(
-        await profileLifecycleOperation(request.request_id, {
-          action,
-          expected_operation_digest: operation?.operation_digest ?? null,
-        }),
+      const result = await runProfileAction(
+        request.request_id, action, operation?.operation_digest ?? null,
+        () => setFollowing(true), active.signal,
       );
+      if (active.signal.aborted) return;
+      setOperation(result);
       setUnknown(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "The original operation outcome is not confirmed.");
+      if (!active.signal.aborted)
+        setError(e instanceof Error ? e.message : "The original operation outcome is not confirmed.");
     } finally {
-      setBusy(false);
+      if (pending.current === active) {
+        pending.current = null;
+        setFollowing(false);
+        setBusy(false);
+      }
     }
   }
   async function accept() {
@@ -197,10 +213,11 @@ export function ModelProfileImplementationPanel({
     onClose?.();
     if (changed || outdated) onChanged();
   }
+  const reversed = profileRollbackVerified(operation);
   const canRollBack =
     operation?.request_id === request.request_id && (operation.rollback_available === true || operation.next_action === "restore");
   const confirmedOperation =
-    !failure && canRollBack && operation === rollback && !preview && !busy && !checking && !unknown && !error;
+    !outdated && !failure && canRollBack && operation === rollback && !preview && !busy && !checking && !unknown && !error;
   if (!relevant) return null;
   const notices = (
     <>
@@ -212,7 +229,7 @@ export function ModelProfileImplementationPanel({
           }
         />
       ) : null}
-      {busy ? <TerasLoadingState inline label={onClose ? "Checking implementation…" : "Checking the policy…"} /> : null}
+      {busy ? <TerasLoadingState inline label={following ? "Waiting for the original result…" : onClose ? "Checking implementation…" : "Checking the policy…"} /> : null}
       {failure ? <TerasReadFailure {...failure} onRetry={() => setAttempt((value) => value + 1)} /> : null}
       {error && !failure && !busy ? (
         <TerasContentTray
@@ -322,7 +339,7 @@ export function ModelProfileImplementationPanel({
             <TerasActionButton emphasis="secondary" disabled={busy || checking} onClick={close}>
               Back to request
             </TerasActionButton>
-            {request.fulfillment_state === "applied" && !changed && !outdated && !failure && !verificationFailure && !verified ? (
+            {request.fulfillment_state === "applied" && !reversed && !changed && !outdated && !failure && !verificationFailure && !verified ? (
               <TerasActionButton
                 emphasis="secondary"
                 busy={checking}

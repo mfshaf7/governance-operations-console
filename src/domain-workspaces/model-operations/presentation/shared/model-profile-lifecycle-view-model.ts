@@ -10,8 +10,13 @@ export function profileLifecycleImpactMetadata(prepared:ProfileLifecyclePreparat
  {label:'Current policy',value:prepared.current_state},{label:'After implementation',value:prepared.result_state},
  {label:'Environment',value:'Development integration'},{label:'Security acceptance',value:prepared.security_acceptance_required?'Required separately':'Not required for this action'},
  ];}
+// The platform records a second application only for a reviewed reversal.
+// Never infer completion from a requested rollback or from display text.
+export function profileRollbackVerified(operation:ProfileLifecycleOperation | null) {
+  return operation?.state === "verified" && operation.history.filter(event => event.state === "source-applied").length === 2;
+}
 export function profileLifecycleOperationMetadata(operation:ProfileLifecycleOperation):TerasMetadataItem[]{return [
- {label:'Implementation',value:operation.state.replace(/-/g,' ')},{label:'Source applied',value:operation.source_applied?'Confirmed':'Not confirmed'},{label:'Running policy',value:operation.runtime_state.replace(/-/g,' ')},
+ {label:'Implementation',value:profileRollbackVerified(operation) ? 'Rolled back' : operation.state.replace(/-/g,' ')},{label:'Source applied',value:operation.source_applied?'Confirmed':'Not confirmed'},{label:'Running policy',value:operation.runtime_state.replace(/-/g,' ')},
  ];}
 export function profileLifecycleSecurityMetadata(acceptance:NonNullable<ProfileSecurityStatus['acceptance']>):TerasMetadataItem[]{return [
  {label:'Decision reference',value:acceptance.reference.uri},{label:'Decision digest',value:acceptance.reference.digest},

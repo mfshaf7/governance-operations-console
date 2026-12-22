@@ -18,3 +18,57 @@ test('policy preparation binds the requested profile, action and exact source be
  assert.throws(()=>assertProfileLifecyclePreparation(prepared,'other-v1','amend'), /did not confirm this exact profile action/);assert.throws(()=>assertProfileLifecyclePreparation(prepared,'sample-v1','activate'), /did not confirm this exact profile action/);
  assert.deepEqual(profilePolicyChangeMetadata({field:'max_output_tokens',label:'Response token limit',before:4000,after:3000}),[{label:'Current',value:'4000'},{label:'Requested',value:'3000'}]);
 });
+
+import { runProfileAction } from '../../src/domain-workspaces/model-operations/live-runtime/model-profile-operation-result.ts';
+import { profileRollbackVerified } from '../../src/domain-workspaces/model-operations/presentation/shared/model-profile-lifecycle-view-model.ts';
+
+const applied = { ...operation, state:'verified', next_action:'complete', runtime_state:'active' };
+const restored = { ...applied, operation_digest:'sha256:'+'b'.repeat(64), runtime_state:'removed',
+  history:[...operation.history, {...operation.history[0], state:'authoring'}, operation.history[0]] };
+
+test('rollback is shown only with a second verified application on the same request', () => {
+  assert.equal(profileRollbackVerified(applied), false);
+  assert.equal(profileRollbackVerified({...restored,state:'runtime-unverified'}), false);
+  assert.equal(profileLifecycleOperationMetadata(restored)[0].value, 'Rolled back');
+  assert.equal(profileLifecycleOperationMetadata(restored)[2].value, 'removed');
+});
+
+test('a lost rollback response follows the original request without trusting its old success or replaying the command', async t => {
+  const calls = [];
+  const replies = [502, applied, {...operation,state:'authoring',operation_digest:'sha256:'+'c'.repeat(64)}, 503, restored];
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    calls.push({path,method:options.method,body:options.body});
+    const reply = replies.shift();
+    return typeof reply === 'number' ? Response.json({error:'lost reply'},{status:reply}) : Response.json(reply);
+  });
+  let following = 0;
+  const result = await runProfileAction(requestId,'restore',hash,()=>following++,new AbortController().signal,async()=>{});
+  assert.deepEqual(result,restored);
+  assert.equal(following,1);
+  assert.deepEqual(calls.map(call=>call.method), ['POST','GET','GET','GET','GET']);
+  assert.ok(calls.every(call=>call.path==='/api/model-operations/requests/'+encodeURIComponent(requestId)+'/lifecycle'));
+  assert.deepEqual(JSON.parse(calls[0].body).input,{action:'restore',expected_operation_digest:hash});
+});
+
+test('explicit denial stops immediately and a disconnected check can be cancelled', async t => {
+  let reads=0;
+  const controller = new AbortController();
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({error:'declined'},{status:403}));
+  await assert.rejects(runProfileAction(requestId,'approve-merge',hash,()=>reads++,controller.signal), /declined/);
+  assert.equal(reads,0);
+  assert.equal(fetch.mock.callCount(),1);
+  fetch.mock.mockImplementation(async () => {throw new TypeError('disconnected');});
+  await assert.rejects(runProfileAction(requestId,'approve-merge',hash,()=>controller.abort(),controller.signal),{name:'AbortError'});
+  assert.equal(fetch.mock.callCount(),2);
+});
+
+test('unchanged evidence stays unconfirmed after bounded reads', async t => {
+  const methods=[];
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    methods.push(options.method);
+    return options.method==='GET'?Response.json(applied):Response.json({}, {status:504});
+  });
+  await assert.rejects(runProfileAction(requestId,'restore',hash,()=>{},new AbortController().signal,async()=>{}),/still unconfirmed/);
+  assert.equal(methods.filter(method=>method==='POST').length,1);
+  assert.equal(methods.length,26);
+});

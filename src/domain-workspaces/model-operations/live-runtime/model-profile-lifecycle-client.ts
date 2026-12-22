@@ -1,6 +1,6 @@
 import {assertProfileLifecycleOperation,assertProfileLifecyclePreparation,type ProfileLifecycleIntent} from '../work-model/profile-requests/model-profile-lifecycle-contract.ts';
 import {assertModelProfileRequestProjection} from './model-operations-live-contract.ts';
-export class ProfileLifecycleError extends Error{constructor(message:string,readonly status:number|null){super(message);}}
+export class ProfileLifecycleError extends Error{readonly status:number|null; constructor(message:string,status:number|null){super(message);this.status=status;}}
 async function request(action:string,input:unknown,requestId:string|null=null){
  const path=requestId?'/api/model-operations/requests/'+encodeURIComponent(requestId)+'/lifecycle':'/api/model-operations/lifecycle';
  let response:Response;

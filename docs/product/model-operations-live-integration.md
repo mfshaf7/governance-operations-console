@@ -680,6 +680,18 @@ operation recovery, real progress/events, unverified outcomes and exact receipt
 rollback. Confirmed source application is not erased by a later runtime failure.
 A rollback is itself reviewed source and cannot overwrite later policy drift.
 
+**Applied at the time** describes the original request. Open its
+implementation for the latest recorded result. A verified rollback shows
+**Rolled back** with the restored state. Check Purpose profiles for current
+permissions. If source was applied but the running policy could not be
+confirmed, check it again or start a reviewed rollback. A valid configuration
+does not prove that a provider can answer.
+
+If a reply is lost, the Console checks that operation for up to two minutes.
+It sends the action once. An unchanged earlier result cannot confirm a new
+decision. If the outcome remains unknown, use **Check original operation**
+before deciding how to continue. A changed request must be reopened.
+
 All lifecycle mutations use existing Console session authorization and server
 custody. Existing externally referenced review commands remain a recovery API,
 not a form requirement. Source operation failures retain original identity;
