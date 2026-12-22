@@ -8,6 +8,7 @@ export function modelRuntimePreviewRegistry(): ModelRegistry {
   return {
     schema_version: 1, tasks,
     routing: {
+      unassigned_behavior: "block",
       configuration_revision: 1,
       configuration_digest: "sha256:" + "c".repeat(64),
       tasks: Object.fromEntries(tasks.map((task, index) => [task, { source_task: index === 1 ? task : null, parent_task: null }])),

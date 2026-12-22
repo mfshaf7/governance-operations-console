@@ -47,7 +47,7 @@ test("read-only preview keeps the shared compact layout, workflow search and sel
   await control.getByRole("searchbox", { name: "Search workflows", exact: true }).fill("sample assistant");
   await expect(control.locator("tbody tr")).toHaveCount(2);
   await control.getByRole("row").filter({ hasText: "Sample assistant · response" }).click();
-  await expect(selected).toContainText("Uses the purpose profile’s model");
+  await expect(selected).toContainText("No model assigned");
   await control.getByRole("searchbox", { name: "Search workflows", exact: true }).fill("");
   for (const width of [1200, 1440, 1700, 1920]) {
     await page.setViewportSize({ width, height: 1000 });

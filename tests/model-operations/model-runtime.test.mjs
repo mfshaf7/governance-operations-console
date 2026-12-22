@@ -70,7 +70,7 @@ test("discovery distinguishes unknown native effort metadata from verified regis
   assert.equal((await client(catalogue).catalogue("local")).models[0].supported_efforts, null);
   await assert.rejects(client({ ...catalogue, token: "not-forwarded" }).catalogue("local"), { code: "model_operations_owner_evidence_invalid" });
 });
-test("system default eligibility accounts for explicit source and model overrides", () => {
+test("system default eligibility excludes explicitly unassigned workflows and model overrides", () => {
   const value = registry();
   assert.deepEqual(eligibleModelIds(value, defaultModelScope), [localId]);
   value.configuration.configuration.overrides["synthetic/task-b"] = null;
@@ -84,13 +84,15 @@ test("native boolean effort stays distinct from its string spelling and unsuppor
   assert.match(routingDraftIssue(value, "synthetic/task-a", "configured", { ...route, primary: { ...route.primary, effort: "false" } }), /native effort/);
   assert.equal(modelEffortLabel(false), "Thinking off");
 });
-test("source binding and inherited default remain different and preserve other workflow settings", () => {
+test("unassigned and inherited default remain different and preserve other workflow settings", () => {
   const value = configuration(); value.overrides["synthetic/task-a"] = null;
-  assert.equal(readRoutingDraft(value, "synthetic/task-a").mode, "source");
+  assert.equal(readRoutingDraft(value, "synthetic/task-a").mode, "unassigned");
   assert.equal(readRoutingDraft(value, "synthetic/task-b").mode, "inherit");
   const draft = { primary: { model_id: localId, effort: true }, fallbacks: [], on_exhausted: "fail-closed" };
   const input = routingInput(value, "synthetic/task-b", "configured", draft);
   assert.equal(input.overrides["synthetic/task-a"], null);
+  assert.equal(routingInput(value, "synthetic/task-b", "unassigned", draft).overrides["synthetic/task-b"], null);
+  assert.equal(routingInput(value, defaultModelScope, "unassigned", draft).default, null);
   assert.equal(input.overrides["synthetic/task-b"].primary.effort, true);
   assert.equal(routingInput({ ...value, overrides: input.overrides }, "synthetic/task-a", "inherit", draft).overrides["synthetic/task-a"], undefined);
 });

@@ -2,12 +2,12 @@ import type { ModelChoice, ModelConfiguration, ModelRegistry, ModelRoute } from 
 import { modelEffortLabel } from "../../../console-integration/governed-ai/model-selection.ts";
 
 export const defaultModelScope = "__system_default__";
-export type RoutingMode = "configured" | "source" | "inherit";
+export type RoutingMode = "configured" | "unassigned" | "inherit";
 export function readRoutingDraft(config: ModelConfiguration, scope: string) {
   const present = scope === defaultModelScope || Object.hasOwn(config.overrides, scope);
   const route = scope === defaultModelScope ? config.default : config.overrides[scope];
   return {
-    mode: !present ? "inherit" as const : route === null ? "source" as const : "configured" as const,
+    mode: !present ? "inherit" as const : route === null ? "unassigned" as const : "configured" as const,
     route: route ? structuredClone(route) : { primary: { model_id: "", effort: null }, fallbacks: [], on_exhausted: "fail-closed" as const },
   };
 }
@@ -53,20 +53,38 @@ export function choiceLabel(config: ModelConfiguration, choice: ModelChoice, bac
 }
 export function effectiveModelRoute(registry: ModelRegistry, scope: string) {
   const config = registry.configuration.configuration;
-  if (scope === defaultModelScope) return { route: config.default, source: "System default", setting: "Default" };
-  if (Object.hasOwn(config.overrides, scope)) return { route: config.overrides[scope], source: "Workflow override", setting: "Override" };
+  // A gateway predating registered-only routing may still dispatch an empty
+  // selection. Never promise that no provider will be used without its proof.
+  const confirmed = (route: ModelRoute | null) => route === null && registry.routing?.unassigned_behavior !== "block"
+    ? undefined : route;
+  if (scope === defaultModelScope) return { route: confirmed(config.default), source: "System default", setting: "Default" };
+  if (Object.hasOwn(config.overrides, scope)) return { route: confirmed(config.overrides[scope]), source: "Workflow override", setting: "Override" };
   const entry = registry.routing?.tasks[scope];
   if (!entry) return { route: undefined, source: "Effective route unavailable", setting: "Unavailable" };
-  if (entry.source_task === null) return { route: config.default, source: "System default", setting: "Default" };
-  return { route: config.overrides[entry.source_task], source: workflowTaskLabel(entry.source_task), setting: "Inherited" };
+  if (entry.source_task === null) return { route: confirmed(config.default), source: "System default", setting: "Default" };
+  return { route: confirmed(config.overrides[entry.source_task]), source: workflowTaskLabel(entry.source_task), setting: "Inherited" };
 }
 
 export function effectiveRouteLabel(registry: ModelRegistry, scope: string, backendLabels?: Record<string, string>) {
   const { route } = effectiveModelRoute(registry, scope);
   if (route === undefined) return "Effective route unavailable";
-  if (route === null) return "Uses the purpose profile’s model";
+  if (route === null) return "No model assigned";
   return choiceLabel(registry.configuration.configuration, route.primary, backendLabels);
 }
+export function routingModeHelp(registry: ModelRegistry, scope: string, mode: RoutingMode, labels: Record<string, string>) {
+  if (mode === "configured") return "Only registered models permitted for the affected workflows are shown.";
+  if (mode === "unassigned") return scope === defaultModelScope
+    ? "Workflows that use this default won’t send requests to a model. Workflows with their own settings are unaffected."
+    : "This workflow won’t use AI, even if a system default is available.";
+  const parent = registry.routing?.tasks[scope]?.parent_task;
+  const source = parent && Object.hasOwn(registry.configuration.configuration.overrides, parent) ? parent : defaultModelScope;
+  const from = source === defaultModelScope ? "the system default" : workflowTaskLabel(source);
+  const { route } = effectiveModelRoute(registry, source);
+  if (route === null) return "No model is assigned to " + from + ". This workflow won’t use AI.";
+  if (!route) return "Check the saved settings before inheriting a model.";
+  return "Use " + choiceLabel(registry.configuration.configuration, route.primary, labels) + " from " + from + ".";
+}
+
 export function workflowTaskLabel(task: string) {
   if (task === "agent-console-assistant-v1/runtime_diagnostics") return "System Health troubleshooting";
   const [profile, kind] = task.split("/");

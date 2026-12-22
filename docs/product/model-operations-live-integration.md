@@ -254,9 +254,13 @@ owns durable connection state and receipts. Source alone does not activate them.
    Platform verification and receipt readback. GLM uses exact manual model entry
    in the same form. Adding a model does not change the selected registration.
 4. Return to Models & routing, select **System default** or a workflow row and
-   open **Review routing**. Configure an explicit model
-   route, use the existing profile binding, or inherit the default for that
-   workflow. Native effort choices come from registered model metadata.
+   open **Review routing**. Choose a registered model or leave the selection
+   unassigned. A workflow can also inherit settings. The form shows which
+   model that would use. Source editors inherit the parent workflow's choice
+   before the system default. An unassigned workflow sends nothing to a
+   provider, even when a default exists. An unassigned default affects only
+   workflows that use it. Profiles specify permissions and never supply a model.
+   Native effort choices come from registered model metadata.
    Boolean thinking values remain booleans. Unsupported combinations cannot
    be saved. The system does not rank models or impose a provider preference.
 5. Add up to four explicit fallbacks in the required order. Eligible fallback
@@ -771,6 +775,15 @@ does not predict whether a particular request will succeed or change which
 fallbacks the service tries.
 If the readback is missing or belongs to a different configuration revision,
 the Console marks inherited routing unavailable.
+
+An installation with no registered models can still open Model Operations.
+Register and verify a model under **Models & connections**, then assign it
+under **Review routing**. Restoring a version with an empty selection also
+leaves that choice unassigned. The comparison shows removed assignments.
+If the service cannot confirm how it handles empty choices for this revision,
+routing and restore are paused. Check the current settings after the upgrade.
+A previously blocked request retains its original result. Start a new request
+after assigning a model.
 
 Use **Models & connections** to inspect the registered and observed runtime
 versions. When they differ, use **Verify & update registration**. A saved
