@@ -16,20 +16,22 @@ import {
 import { DeliveryHomeAgentConsole } from "./home-agent-console.tsx";
 import { DeliveryHomeAttentionQueuePanel } from "./home-attention-queue-panel.tsx";
 import { DeliveryHomeRecentActivityPanel } from "./home-recent-activity-panel.tsx";
-import type { useDeliveryIntakeActivity } from "../../../live-runtime/use-delivery-intake-activity.ts";
+import type { ActivityReturn, useDeliveryIntakeActivity } from "../../../live-runtime/use-delivery-intake-activity.ts";
 
 export function DeliveryHomeSurface({
   activity,
   overviewNotice,
   model,
   onActiveSurfaceChange,
+  activityReturn,
   onOpenPackageAction,
 }: {
   activity: ReturnType<typeof useDeliveryIntakeActivity>;
   overviewNotice: ReactNode;
   model: DeliveryReadModel;
   onActiveSurfaceChange: (surfaceId: DeliveryWorkspaceSurfaceId) => void;
-  onOpenPackageAction: (target: DeliveryHomeTarget, key: string) => void;
+  activityReturn?: ActivityReturn;
+  onOpenPackageAction: (target: DeliveryHomeTarget, key: string, origin?:ActivityReturn) => void;
 }) {
   const viewModel = getDeliveryHomeViewModel(model);
   const [area, setArea] = useWorkspaceViewState<string>("delivery:home:area", "all");
@@ -76,7 +78,7 @@ export function DeliveryHomeSurface({
         />
       }
       sideTop={
-        <DeliveryHomeRecentActivityPanel activity={activity} onOpen={onOpenPackageAction}/>
+        <DeliveryHomeRecentActivityPanel origin={activityReturn} activity={activity} onOpen={onOpenPackageAction}/>
       }
       sideFill={model.history_scope === "history" ? <TerasEmptyState>History is read-only. Inspect retained packages in Work Design, Refinement or Execution. Switch to Current to ask the Delivery advisor.</TerasEmptyState> : <DeliveryHomeAgentConsole model={model} />}
       sideFillProps={{ "data-delivery-home-agent-console": "true" }}

@@ -525,11 +525,11 @@ export function usePrototypeControlController({
     const sourcePacket =
       sourceReadModel.deliveryPacketsByPrototypeId?.[record.id];
     if (sourcePacket?.authority === "workspace-prototype-studio") {
-      await deliveryRuntime.apply({
+      return deliveryRuntime.apply({
+        previous:draft.previous,
         decisionRef: `console://prototype-delivery-decisions/${sourcePacket.packet.packet_id}`,
         packet: sourcePacket.packet,
       });
-      return;
     }
 
     const result = await recordPrototypeProjection(record, commandId, draft);

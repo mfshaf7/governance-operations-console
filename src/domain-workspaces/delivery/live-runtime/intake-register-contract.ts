@@ -1,8 +1,18 @@
+export const intakeSearchLimit = 128;
+
+export function intakeQuery(text: string) {
+  // Case folding can expand a single character past the service limit.
+  return text.trim().toLowerCase().slice(0, intakeSearchLimit).replace(/[\uD800-\uDBFF]$/, "");
+}
+
+export const isProposalRef = (ref: unknown): ref is string =>
+  typeof ref === "string" && /^openproject:\/\/work_packages\/[1-9]\d*$/.test(ref);
+
 export type ReceiptStatus = "consumed" | "unverified";
 export type IntakeSelection = { query: string; origin: string; owner: string; status: ReceiptStatus | "all" };
 export type IntakeRow = {
   delivery_id: string; title: string; source_kind: "proposal" | "prototype";
-  status: ReceiptStatus; owner: string | null; source_id: string | null;
+  linked_proposal_ref?: string; status: ReceiptStatus; owner: string | null; source_id: string | null;
   source_ref: string | null; receipt_ref: string | null;
 };
 export type IntakeRegister = {
@@ -25,7 +35,7 @@ export function intakeSelection(query: URLSearchParams) {
   const cursor = query.get("cursor");
   if ([...query.keys()].some(key => !["view","status","owner","origin","q","limit","cursor"].includes(key) || query.getAll(key).length !== 1) ||
       query.get("view") !== "register" || !["25","50","100"].includes(limit) || !["all","proposal","prototype"].includes(origin) || !owner || owner.length > 256 ||
-      !["all","unverified","consumed"].includes(status) || q.length > 128 || (cursor !== null && !cursorPattern.test(cursor))) {
+      !["all","unverified","consumed"].includes(status) || q.length > intakeSearchLimit || (cursor !== null && !cursorPattern.test(cursor))) {
     throw Error("Invalid Intake filters.");
   }
   return { selection: {query:q, origin, owner, status:status as IntakeSelection["status"]},
@@ -55,6 +65,8 @@ export function assertIntakeRegister(value: unknown, query: URLSearchParams): In
         (selection.status !== "all" && row.status !== selection.status) ||
         (selection.owner !== "all" && row.owner !== selection.owner) ||
         (row.owner !== null && !v.owners.includes(row.owner)) ||
+        (row.linked_proposal_ref !== undefined && (row.status !== "unverified" || row.source_kind !== "proposal" ||
+          !isProposalRef(row.linked_proposal_ref) || row.linked_proposal_ref === "openproject://work_packages/" + row.delivery_id.slice(9))) ||
         [row.source_id, row.source_ref, row.receipt_ref].some(ref => row.status === "consumed" ? !validText(ref) : ref !== null)) ||
       v.rows.filter(row=>row.status==="consumed").length > counts.consumed ||
       v.rows.filter(row=>row.status==="unverified").length > counts.unverified) {
@@ -68,12 +80,14 @@ export function assertIntakeRegister(value: unknown, query: URLSearchParams): In
 export function intakeFocusRef(value: string) {
   const idea = /^idea-([1-9][0-9]*)$/.exec(value);
   if (idea) return "openproject://work_packages/" + idea[1];
+  const prototype = /^prototype-([a-z0-9][a-z0-9._-]*)$/.exec(value);
+  if (prototype) return "record://prototypes/" + prototype[1];
   return value.replace(/^(?:delivery:|delivery-package:)([1-9][0-9]*)$/, "delivery-$1");
 }
 
 export function focusedHandoff(rows: IntakeRow[], value: string) {
   const key = intakeFocusRef(value);
   const matches = rows.filter(row => /^delivery-[1-9][0-9]*$/.test(key)
-    ? row.delivery_id === key : row.source_id === key || row.source_ref === key);
+    ? row.delivery_id === key : row.source_id === key || row.source_ref === key || row.linked_proposal_ref === key);
   return matches.length === 1 ? matches[0] : null;
 }

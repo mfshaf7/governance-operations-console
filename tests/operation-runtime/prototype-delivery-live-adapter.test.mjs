@@ -1,3 +1,4 @@
+import {sampleIntakeRequest} from "../support/intake-request.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -107,7 +108,7 @@ test("cold Delivery lookup uses the existing immutable packet identity and perfo
   assert.ok(decodeURIComponent(calls[0].url).endsWith(identity));
 });
 
-test("case:ingress-protocol-positive applies, replays, reads, and projects source-authoritative Delivery truth", async (context) => {
+test("case:ingress-protocol-positive queues, replays, reads, and projects source-authoritative Delivery truth", async (context) => {
   const packet = prototypeDeliveryPacket();
   const requests = [];
   let applications = 0;
@@ -123,15 +124,13 @@ test("case:ingress-protocol-positive applies, replays, reads, and projects sourc
 
     if (
       request.method === "POST" &&
-      request.url === "/v1/delivery-ingress/prototype/applications"
+      request.url === "/v1/delivery-intake/requests"
     ) {
       applications += 1;
       sendJson(
         response,
-        prototypeDeliveryApplicationResult({
-          resolution: applications === 1 ? "created" : "reused",
-        }),
-        applications === 1 ? 201 : 200,
+        sampleIntakeRequest({kind:"prototype",source_id:packet.content.source.prototype_id,source_version:packet.content.source.record_version}),
+        202,
       );
       return;
     }
@@ -168,15 +167,18 @@ test("case:ingress-protocol-positive applies, replays, reads, and projects sourc
   });
   const read = await readPrototypeDeliveryApplication(applicationId, { env });
 
-  assert.equal(created.resolution, "created");
-  assert.equal(replayed.resolution, "reused");
+  assert.equal(applications,2);
+  assert.equal(created.status,"pending");
+  assert.equal(replayed.id,created.id);
+  assert.equal(created.target_ref,null);
+  assert.equal(requests[0].body.kind,"prototype");
   assert.equal(read.resolution, "read");
   assert.equal(requests.length, 3);
   assert.equal(requests[0].callerId, "governance-operations-console");
   assert.equal(requests[0].callerSecret, "test-only-server-secret");
-  assert.equal(requests[0].body.operator_decision.operator_id, "governance-operations-console");
+  assert.equal(requests[0].body.application.operator_decision.operator_id, "governance-operations-console");
   assert.notEqual(
-    requests[0].body.operator_decision.operator_id,
+    requests[0].body.application.operator_decision.operator_id,
     packet.content.authorization.operator_id,
   );
   assert.doesNotMatch(JSON.stringify(requests[0].body), /test-only-server-secret/);
@@ -191,7 +193,7 @@ test("case:ingress-protocol-positive applies, replays, reads, and projects sourc
   sourceRecord.id = "sample-prototype";
   sourceRecord.sourceRef = "record://prototypes/sample-prototype";
   const projected = projectPrototypeDeliveryApplication({
-    projection: { packet, result: created },
+    projection: { packet, result: read },
     record: sourceRecord,
   });
 
@@ -199,10 +201,10 @@ test("case:ingress-protocol-positive applies, replays, reads, and projects sourc
   assert.equal(projected.currentMove.id, "closeout-retirement");
   assert.equal(projected.currentMove.actionLabel, "Apply Delivery");
   assert.equal(projected.movementRequest.state, "receipt-projected");
-  assert.equal(projected.lastMovementReceiptRef, created.receipt.receipt_ref);
+  assert.equal(projected.lastMovementReceiptRef, read.receipt.receipt_ref);
   assert.equal(projected.projectionFreshness, "current OOS Delivery application");
   assert.equal(projected.receipts.at(-1).authority, "source-projected");
-  assert.equal(projected.linkedRecords.at(-1).ref, created.target.record_ref);
+  assert.equal(projected.linkedRecords.at(-1).ref, read.target.record_ref);
 });
 
 test("case:ingress-protocol-negative fails closed on OOS rejection and unproven result bindings", async (context) => {

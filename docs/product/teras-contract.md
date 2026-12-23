@@ -1034,11 +1034,35 @@ record has a main reading area and narrower supporting facts, use the shared
 `TerasZoneLayout` with `variant="main-aside"` in the smallest dialog width that
 fits both panes.
 
-For a simple confirmed save or submission, use one outcome heading, a short
-explanation when needed, the relevant record facts, and footer actions. Use the
-dialog itself for the confirmation so the same result is not repeated in a
-nested card or badge. A prominent result that needs separate explanation or
-review can use the semantic rail.
+**Confirmations and results.** Decide what the person needs to know or
+decide at this point. Reuse the existing dialog, status and button controls.
+
+- For a routine reversible change, show the change in place. Avoid a prompt
+  on navigation unless leaving will lose work or interrupt recovery.
+- Before losing edits, ask one compact question. Name what will be lost and
+  what will remain saved. Use `TerasDraftCloseGuardDialog` for this choice.
+  Focus the safe choice first. Escape keeps the edits. Use a specific
+  destructive action such as “Discard draft” only for real loss.
+- For a single consequential action, name the affected item and the
+  consequence, including anything that cannot be undone. Offer a safe
+  return and one exact action. If approval needs settings, impact, a reason
+  or a comparison, keep those facts together in the existing review. Do not
+  add a second question after explicit approval. If the reviewed record
+  changes, withhold the old action and explain how to review the new facts.
+- While waiting, indicate the action in progress where it was started and
+  prevent duplicate submission. For a missing reply, check the original
+  request before offering another attempt. If leaving is safe, use neutral
+  actions and explain where to check again. Leaving does not cancel a request.
+- For a simple confirmed save or submission that needs an endpoint, use a
+  compact, content-height dialog. Give it one outcome heading, a short
+  explanation when useful, the readable record name and footer actions.
+  Focus the heading or a safe action. Name the next destination. Avoid a
+  nested result card, a duplicate badge or another prompt on reopening.
+- When a separate decision remains, use the semantic rail to distinguish
+  receipt from approval or activation. Name the destination and remaining
+  step. Keep a verified result visible if a later refresh fails and offer
+  recovery for just the failed reads. A confirmation must say only what
+  the available evidence proves.
 
 Use the selected record's readable list label or a concise summary as its
 entry heading. Add a short record type label when the heading alone could be

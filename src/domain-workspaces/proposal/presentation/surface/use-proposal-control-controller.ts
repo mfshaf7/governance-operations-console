@@ -267,7 +267,7 @@ export function useProposalControlController({
       ) {
         return applyLiveDeliveryHandoff(
           proposalLiveRuntime,
-          liveRecord.projection,
+          liveRecord.projection,input.previous,
         );
       }
       if (
@@ -293,7 +293,7 @@ export function useProposalControlController({
       if (appliesToDelivery) {
         return applyLiveDeliveryHandoff(
           proposalLiveRuntime,
-          result.projection,
+          result.projection,input.previous,
         );
       }
       if (appliesToPrototype) {
@@ -617,9 +617,10 @@ export function useProposalControlController({
               source: hubProposal,
             }).then(() => undefined)
           : Promise.resolve(),
-      onApplyHandoffDraft: (draft) =>
+      onApplyHandoffDraft: (draft,previous) =>
         hubProposal
-          ? applyHandoffDraftReceipt(draft, hubProposal).then((receipt) => ({
+          ? applyHandoffDraftReceipt(draft, hubProposal,previous).then((receipt) => ({
+              intakeRequest: receipt.intakeRequest,
               complete: receipt.complete !== false,
             }))
           : Promise.resolve({ complete: false }),
@@ -744,6 +745,7 @@ async function applyLiveDeliveryHandoff(
   projection: NonNullable<
     ReturnType<typeof useProposalLiveRuntime>["snapshot"]
   >["records"][number]["projection"],
+  previous?:string,
 ) {
   if (
     projection.status !== "accepted" ||
@@ -755,6 +757,7 @@ async function applyLiveDeliveryHandoff(
     );
   }
   const result = await runtime.applyDeliveryHandoff({
+    previous,
     proposalId: projection.proposal_id,
     source: {
       handoffPacketRef: projection.handoff.packet_ref,
@@ -764,8 +767,8 @@ async function applyLiveDeliveryHandoff(
     },
   });
   return {
-    receiptId: result.receipt.receipt_ref,
-    recordedAt: result.receipt.recorded_at,
+    complete: false, intakeRequest: result,
+    receiptId: result.id, recordedAt:result.sent_at,
   };
 }
 

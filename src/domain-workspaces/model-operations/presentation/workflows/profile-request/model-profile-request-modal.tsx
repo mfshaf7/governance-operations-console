@@ -100,6 +100,7 @@ export function ModelProfileRequestModal({
   if (result)
     return (
       <TerasDialog
+        key="recorded-request"
         open
         onClose={close}
         title={preview ? "Sample submission result" : mode === "revise" ? "Revision recorded" : "Request submitted"}
@@ -114,7 +115,7 @@ export function ModelProfileRequestModal({
         }
         actions={
           <>
-            <TerasActionButton emphasis="secondary" onClick={close}>
+            <TerasActionButton autoFocus emphasis={onRecover ? "secondary" : "primary"} onClick={close}>
               {mode === "revise" ? "Back to request" : "Back to Purpose profiles"}
             </TerasActionButton>
             {onRecover ? (

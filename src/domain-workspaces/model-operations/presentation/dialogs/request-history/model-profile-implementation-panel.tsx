@@ -458,7 +458,7 @@ export function ModelProfileImplementationPanel({
           description="This reverses the change made by this request. Model routing and other profile policies stay unchanged."
           actions={
             <>
-              <TerasActionButton emphasis="secondary" onClick={() => setRollback(null)}>
+              <TerasActionButton autoFocus emphasis="secondary" onClick={() => setRollback(null)}>
                 Cancel
               </TerasActionButton>
               <TerasActionButton

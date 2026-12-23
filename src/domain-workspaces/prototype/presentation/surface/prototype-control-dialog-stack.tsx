@@ -1,3 +1,4 @@
+import type { IntakeRequest } from "../../../operation-contracts/delivery-request.ts";
 import { PrototypeBaselinePromotionModal } from "../workflows/baseline-promotion/prototype-baseline-promotion-modal.tsx";
 import { PrototypeSourceAuthoringModal } from "../workflows/source-authoring/prototype-source-authoring-modal.tsx";
 import type { PrototypeBaselinePromotionInput } from "../../work-model/workflows/baseline-promotion/prototype-baseline-promotion-model.ts";
@@ -90,7 +91,7 @@ type PrototypeControlDialogStackProps = {
     record: PrototypeRecord,
     commandId: PrototypeCommandId,
     draft: PrototypeMovementRequestDraftInput,
-  ) => void | Promise<void>;
+  ) => void | Promise<void | IntakeRequest>;
   onRequestClose: () => void;
   onRequestSubmit: () => void | Promise<void>;
   requestDraft: PrototypeRequestDraft;

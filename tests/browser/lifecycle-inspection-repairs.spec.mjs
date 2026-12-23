@@ -1,3 +1,4 @@
+import { checkIntakeEntry, watchIntakeEntry } from "../support/intake-entry.mjs";
 import { test, expect } from "@playwright/test";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
@@ -202,4 +203,49 @@ for(const width of [1280,1700])test(`Journal register continues older records an
   await expect(footer.getByRole("button",{name:"Previous",exact:true})).toBeDisabled();
   await expectUnclipped(footer.getByRole("button",{name:"Next page",exact:true}));
   expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);
+});
+
+async function openDeliveryTransition(page, sourceId, target, prototype = false) {
+  const routeId = prototype ? "prototype-to-delivery" : "proposal-to-delivery";
+  const transition = structuredClone(lifecycleTransitionProjectionFixtures.find(t => t.route.routeId === routeId && t.state === "applied"));
+  transition.source.recordId = sourceId;
+  if (target) transition.application.targetRecordRef = target;
+  const h = await setup(page,{transitions:[transition]});
+  const reads = await watchIntakeEntry(page,prototype);
+  await h.workspace.getByRole("navigation",{name:"Lifecycle transition routes"})
+    .getByRole("button",{name:prototype ? "Prototype → Delivery" : "Proposal → Delivery",exact:true}).click();
+  await h.workspace.getByRole("button",{name:"Open Delivery",exact:true}).click();
+  return {...h,reads};
+}
+
+test("Intake links from Lifecycle by source when the transition has no Epic number", {tag:"@smoke"}, async ({page}) => {
+  const {reads,writes,errors} = await openDeliveryTransition(page,"idea-851");
+  await checkIntakeEntry(page,reads,"openproject://work_packages/851");
+  expect(writes).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("Intake links from Lifecycle never guess an Epic from a legacy source", {tag:"@smoke"}, async ({page}) => {
+  const {reads,writes} = await openDeliveryTransition(page,"proposal://PR-205");
+  await expect(page.getByText(/No matching handoff was found/)).toBeVisible();
+  await page.getByRole("button",{name:"Back to register",exact:true}).click();
+  await expect(page.getByRole("table",{name:"Delivery intake",exact:true})).toContainText("Review the pilot results");
+  expect(reads.queries).toEqual(["proposal://pr-205",""]);
+  expect(reads.details).toEqual([]);
+  expect(writes).toEqual([]);
+});
+
+test("Intake links do not intercept a Lifecycle transition with an Execution target", {tag:"@smoke"}, async ({page}) => {
+  const {reads,writes} = await openDeliveryTransition(page,"idea-851","openproject://work_packages/901");
+  await expect(page.locator('[data-delivery-workspace-section="execution-board"]')).toHaveAttribute("aria-current","page");
+  await expect.poll(() => reads.deliveryReads).toContainEqual(expect.stringContaining("delivery-901"));
+  expect(reads.queries).toEqual([]);
+  expect(writes).toEqual([]);
+});
+
+test("Intake links a Prototype source without confusing its Proposal number with the Epic", {tag:"@smoke"}, async ({page}) => {
+  const {reads,writes,errors} = await openDeliveryTransition(page,"prototype-proposal-851","delivery-intake://source/INT-205",true);
+  await checkIntakeEntry(page,reads,"record://prototypes/proposal-851");
+  expect(writes).toEqual([]);
+  expect(errors).toEqual([]);
 });

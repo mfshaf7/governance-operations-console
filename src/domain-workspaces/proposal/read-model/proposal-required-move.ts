@@ -38,7 +38,7 @@ export function proposalRequiredMove(
       return {
         buttonLabel: "Open History",
         description:
-          "Review the recorded Proposal decision and handoff evidence.",
+          "Review the Proposal decision and any recorded transfer evidence.",
         statusTitle: "Proposal Complete",
         target: "history",
         title: "Review Proposal History",
@@ -106,7 +106,7 @@ export function proposalRequiredMove(
       if (proposalWorkflowClosed(proposal)) {
         return {
           buttonLabel: "Open History",
-          description: "The handoff is recorded. You can review its history while the Delivery status is unavailable.",
+          description: "This Proposal links to Delivery. You can review its history while the Delivery status is unavailable.",
           statusTitle: "Delivery status unavailable",
           target: "history",
           title: "Review Proposal History",

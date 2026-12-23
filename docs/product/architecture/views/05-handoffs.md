@@ -38,11 +38,11 @@ application or completion.
 
 | Transition | Trigger and target completion | Console | Backend | Adapter |
 | --- | --- | --- | --- | --- |
-| Proposal to Delivery | An accepted route prepares a versioned packet. The Delivery-owned ingress receipt creates an Intake source. Proposal stays accepted until downstream closeout. | implemented | implemented | connected |
+| Proposal to Delivery | An accepted route prepares a versioned packet. In preview, Intake waits for a human decision before creating or linking an Epic. Proposal stays accepted until downstream closeout. | implemented | implemented | connected |
 | Proposal to Prototype | An accepted route with resolved custody applies through the reviewed Studio source change. The target receipt links the exploring record and makes Landing available. | implemented | implemented | connected |
 | Proposal Repository Gate | Repository Control creates or attaches the repository for the accepted request. OOS verifies the matching custody receipt and repository readiness, then records the confirmation and returns to Handoff. | implemented | implemented | connected |
 | Repository Request and Provisioning | Operator or upstream domain requests durable source; physical repository, ownership, README, and AGENTS evidence reconcile without implying workspace classification. | implemented | implemented | connected |
-| Prototype to Delivery | Baseline-approved Prototype supplies an exact packet; OOS creates or reuses the Delivery Epic and its durable receipt marks graduation, while Delivery Intake continues the admitted work. | partial | implemented | partial |
+| Prototype to Delivery | A baseline-approved Prototype sends an exact packet for Intake review. In preview, only acceptance starts target application. A durable receipt proves graduation. | partial | implemented | partial |
 | Delivery Owner Repo Catalog Link | Active Delivery needs an active workspace repo as `Owner Repo`; Repository routes the exact record, OOS prepares or verifies WGCF readiness, and catalog add, link, sync, and work-item update reconcile. | implemented | implemented | connected |
 | Repository to Workspace Intake | [Repository register and onboarding](../../repository-onboarding.md#how-the-register-checks-a-page) passes the verified repository ID to Registry. Registry checks the original creation or link. Approval still requires separate activation. | implemented | implemented-dev-integration | connected |
 | Prototype to Workspace Intake | Prototype establishes a new durable repo, product, or component boundary; the originating workflow submits a generic entrant packet. | not-started | partial | missing |

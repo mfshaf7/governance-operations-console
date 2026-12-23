@@ -6,7 +6,6 @@ import {
   assertProposalOosHistory,
   assertProposalOosProjection,
   assertProposalOosCommandResult,
-  assertProposalOosHandoffApplicationResult,
   isProposalLiveApiError,
 } from "./proposal-live-contract.ts";
 import type {
@@ -16,11 +15,11 @@ import type {
   ProposalLiveHandoffApplicationRequest,
   ProposalLiveSnapshot,
   ProposalOosCommandResult,
-  ProposalOosHandoffApplicationResult,
   ProposalLiveTargetApplicationRequest,
   ProposalTargetApplicationResult,
 } from "./proposal-live-types.ts";
 
+import {latestRequest,verifyIntakeRequest,type IntakeRequest} from "../../operation-contracts/delivery-request.ts";
 import { ProposalUpdateFailure } from "./proposal-update-failure.ts";
 import { useProposalSourceRead } from "./use-proposal-source-read.ts";
 
@@ -128,9 +127,11 @@ export function useProposalLiveRuntime(selection: ProposalRegisterSelection = {q
   );
 
   const applyDeliveryHandoff = useCallback(
-    async (request: ProposalLiveHandoffApplicationRequest): Promise<ProposalOosHandoffApplicationResult> => {
+    async (request: ProposalLiveHandoffApplicationRequest): Promise<IntakeRequest> => {
       const path = `/api/proposals/${encodeURIComponent(request.proposalId)}`;
       const checkOriginal = async () => {
+        const pending=await latestRequest("proposal:"+request.proposalId,AbortSignal.timeout(12000));
+        if(pending&&pending.id!==request.previous&&pending.source_version===request.source.recordVersion)return true;
         const { projection } = await readExactProposal(path, request.proposalId, request.source.recordRef);
         if (projection.route?.target !== "delivery" || projection.handoff.packet_ref !== request.source.handoffPacketRef) {
           throw new ProposalUpdateFailure("The handoff changed. Review the current proposal before continuing.", "source-changed");
@@ -142,7 +143,7 @@ export function useProposalLiveRuntime(selection: ProposalRegisterSelection = {q
         await refresh();
         return true;
       };
-      const result = await submitProposalUpdate(`${path}/handoff/apply`, request, assertProposalOosHandoffApplicationResult, checkOriginal);
+      const result = await submitProposalUpdate(`${path}/handoff/apply`, request, value=>verifyIntakeRequest(value,"proposal:"+request.proposalId,request.source.recordVersion), checkOriginal);
       await refreshSelected();
       await refresh();
       return result;
@@ -283,7 +284,7 @@ async function submitProposalUpdate<T>(
   checkOriginal: () => Promise<boolean>,
 ) {
   const unconfirmed = () => new ProposalUpdateFailure(
-    "The owner has not confirmed this update. Check the original request before retrying.", "unconfirmed", checkOriginal,
+    "We couldn’t verify that the proposal was updated. Check the original request before retrying.", "unconfirmed", checkOriginal,
   );
   let response: Response;
   try {

@@ -1,3 +1,4 @@
+import type { IntakeRequest } from "../../../operation-contracts/delivery-request.ts";
 import type { TargetCheck } from "../../live-runtime/use-proposal-target-read.ts";
 import type {
   ProposalDecisionDraft,
@@ -77,8 +78,8 @@ export type ProposalControlController = {
       routeSelectionDraft: ProposalRouteSelectionDraft | null;
     }) => Promise<void>;
     onApplyHandoffDraft: (
-      draft: ProposalHandoffDraft,
-    ) => Promise<{ complete: boolean }>;
+      draft: ProposalHandoffDraft, previous?:string,
+    ) => Promise<{ complete: boolean; intakeRequest?: IntakeRequest }>;
     onCancelTargetApplication: () => Promise<void>;
     onApplyTriageDraft: (draft: ProposalTriageDraft) => Promise<void>;
     onChangeDecisionDraft: (draft: ProposalDecisionDraft) => void;

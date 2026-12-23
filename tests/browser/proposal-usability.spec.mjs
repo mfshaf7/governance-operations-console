@@ -447,8 +447,8 @@ test('successful review refreshes the actual selected record and shows the next 
  await dialog.getByRole('textbox',{name:'Summary',exact:true}).fill('Reviewed the second idea.');
  await expect(confirmation).toHaveCSS('--panel-rgb',/^255,\s*193,\s*90$/);
  await dialog.getByRole('button',{name:'Record review',exact:true}).click();
- const result=page.getByRole('dialog',{name:'Update recorded',exact:true});await expect(result).toContainText('Choose the proposal outcome and direction next.');
- await result.getByRole('button',{name:'Continue',exact:true}).click();
+ const result=page.getByRole('dialog',{name:'Review saved',exact:true});await expect(result.getByRole('table',{name:'Updated proposal'})).toContainText('Explore another idea');
+ await result.getByRole('button',{name:'Open disposition',exact:true}).click();
  const disposition=page.getByRole('dialog',{name:'Proposal Disposition',exact:true});await expect(disposition).toBeVisible();
  await disposition.getByRole('button',{name:/Triage.*Done/}).click();
  await expect(dialog.getByRole('textbox',{name:'Summary',exact:true})).toHaveValue('Reviewed the second idea.');
@@ -725,4 +725,22 @@ test("large Proposal registers continue only the unseen counts and never display
  } finally {held.resolve();}
  await expect(summary.locator('[data-teras-summary-value]').first()).toHaveText('103');
  expect(h.errors).toEqual([]);
+});
+
+test("Escape keeps the proposal draft when the workspace asks about discarding it", async ({ page }) => {
+  await open(page);
+  const capture = page.getByRole("button", { name: "Capture Proposal", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Capture Proposal", exact: true });
+  const title = dialog.getByRole("textbox", { name: "Proposal title", exact: true });
+  await capture.click();
+  await title.fill("Unsaved draft");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await page.keyboard.press("Escape");
+  const guard = page.getByRole("alertdialog", { name: "Discard proposal edits?" });
+  await expect(guard.getByRole("button", { name: "Keep editing" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(guard).toBeHidden();
+  await capture.click();
+  await expect(title).toHaveValue("Unsaved draft");
 });

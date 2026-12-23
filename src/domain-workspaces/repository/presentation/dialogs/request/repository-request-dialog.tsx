@@ -69,16 +69,18 @@ export function RepositoryRequestDialog({
   return <>
   <TerasModalShell busy={pending && !reviewOpen && !outcomeUnconfirmed} busyLabel={busyLabel}
     bodyLayout="scroll" height="content" width="standard"
-    kicker={result ? "Repository request" : "New repository"}
+    kicker={result ? "Repository Control" : "New repository"}
     title={result ? "Repository request" : "Create a repository"}
-    description={result
-      ? "Inspect the original request and its recorded result."
+    description={completed ? "Review the repository details recorded at creation." : result
+      ? "Review the result and the original creation settings."
       : "Choose where the repository belongs and how you plan to use it. You can review the settings before creation."}
     surfaceId="repository-request" onClose={onClose}
     footer={<>
       <TerasActionButton emphasis="secondary" disabled={pending} onClick={onClose}>{fromHistory ? "Back to creation history" : completed ? "Close" : "Back to Repository"}</TerasActionButton>
-      {completed && onContinueOnboarding ? <TerasActionButton onClick={onContinueOnboarding}>Continue onboarding in Registry</TerasActionButton> : null}
-      {onStartNew ? <TerasActionButton onClick={onStartNew}>Start a new request</TerasActionButton> : null}
+      {completed && onContinueOnboarding ? <TerasActionButton onClick={onContinueOnboarding}>
+        {fromHistory ? "Check registration in Registry" : "Continue onboarding in Registry"}
+      </TerasActionButton> : null}
+      {onStartNew ? <TerasActionButton emphasis={completed && onContinueOnboarding ? "secondary" : "primary"} onClick={onStartNew}>Start a new request</TerasActionButton> : null}
       {outcomeUnconfirmed && onCheckCreationStatus ? <TerasActionButton
         busy={pending} busyLabel="Checking…" disabled={pending} onClick={() => void onCheckCreationStatus().catch(() => undefined)}>Check creation status</TerasActionButton> : null}
       {pending && outcomeUnconfirmed && !reviewOpen ? <TerasLoadingState announceOnly label="Checking creation status…" /> : null}
@@ -91,16 +93,18 @@ export function RepositoryRequestDialog({
     <TerasFieldStack spacing="loose" data-repository-request-draft="true">
       {preview ? <TerasContentTray kicker="Preview only"
         description="These are sample GitHub accounts. You can edit this form; repository creation is disabled." /> : null}
-      {proposalId ? <TerasContentTray kicker="Requested by Proposal" title={proposalTitle ?? proposalId}
+      {proposalId && !completed ? <TerasContentTray kicker="Requested by Proposal" title={proposalTitle ?? proposalId}
         description="Create the repository, complete any required onboarding in Workspace Registry, then confirm it in this request and return to Handoff." /> : null}
       {proposalId && historyPage ? <RepositoryPageControls page={historyPage} label="requests for this proposal" /> : null}
 
       {outcomeUnconfirmed ? <TerasContentTray kicker="Creation status" title="Creation outcome unconfirmed"
         description="Couldn’t confirm that GitHub created the repository. Check the original request before trying again.">
         {error ? <p role="alert">{error.message}</p> : null}
-      </TerasContentTray> : result || error ? <RepositoryRequestResult result={result} error={error} /> : null}
+      </TerasContentTray> : result || error ? <RepositoryRequestResult
+        result={result} error={error} onboarding={Boolean(onContinueOnboarding)}
+        fromHistory={fromHistory} proposal={proposalId ? proposalTitle ?? proposalId : undefined} /> : null}
 
-      {result ? <TerasPanel frame="padded" treatment="neutral" fit="content">
+      {result && (!completed || outcomeUnconfirmed) ? <TerasPanel frame="padded" treatment="neutral" fit="content">
         <TerasPanelHeader kicker="Original request" title={`${result.request.target.owner}/${result.request.target.name}`}
           description={result.request.action === "provision-new" ? result.request.provisioning.description : undefined} />
         <TerasTrayStack topOffset="section" spacing="normal">
@@ -111,7 +115,8 @@ export function RepositoryRequestDialog({
           {resume ? <TerasContentTray description="Continue with the approval already saved on this request." /> : null}
           {correction ? <TerasContentTray description="Review a correction to this existing repository. Its original request and failed result remain recorded." /> : null}
         </TerasTrayStack>
-      </TerasPanel> : <>
+      </TerasPanel> : null}
+      {!result ? <>
         <TerasPanel frame="padded" treatment="neutral" fit="content">
           <TerasPanelHeader kicker="Repository" title="Repository details"
             description="Choose a connected GitHub account for this repository." />
@@ -154,7 +159,7 @@ export function RepositoryRequestDialog({
               description="After creation, register the repository if it should join managed workspace workflows." />
           </TerasTrayStack>
         </TerasPanel>
-      </>}
+      </> : null}
 
     </TerasFieldStack>
   </TerasModalShell>

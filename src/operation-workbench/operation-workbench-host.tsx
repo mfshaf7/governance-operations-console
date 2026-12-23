@@ -118,6 +118,7 @@ export function OperationWorkbenchHost({
       return (
         <OperationWorkbench contract={contract}>
           <DeliveryWorkspace
+            onOpenProposal={onOpenProposalSurface}
             contract={contract}
             entryIntent={entryIntent}
             onClose={onClose}

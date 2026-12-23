@@ -314,6 +314,7 @@ for (const label of ["Agent Console", "Docking Agent"]) {
   await expect(start).toBeEnabled();
   await input.fill("Unsent message");
   await start.click();
+  await expect(guard.getByRole("button", { name: "Keep editing", exact: true })).toBeFocused();
   await guard.getByRole("button", { name: "Keep editing", exact: true }).click();
   await expect(input).toHaveValue("Unsent message");
   expect(resetCalls).toBe(0);
@@ -329,3 +330,22 @@ for (const label of ["Agent Console", "Docking Agent"]) {
   expect(resetCalls).toBe(2);
  });
 }
+
+test("an operator profile warning keeps edits on Escape and discards only on request", async ({ page }) => {
+  const account = page.getByRole("button", { name: /Open account/i }).first();
+  await account.click();
+  const name = page.getByRole("textbox", { name: /Display name/i });
+  const original = await name.inputValue();
+  await name.fill("Workshop operator");
+  await page.keyboard.press("Escape");
+  const guard = page.getByRole("alertdialog", { name: "Discard profile changes?", exact: true });
+  await expect(guard.getByRole("button", { name: "Keep editing" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(guard).toBeHidden();
+  await expect(name).toHaveValue("Workshop operator");
+  await page.keyboard.press("Escape");
+  await guard.getByRole("button", { name: "Discard changes", exact: true }).click();
+  await expect(name).toBeHidden();
+  await account.click();
+  await expect(name).toHaveValue(original);
+});

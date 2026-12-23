@@ -1,7 +1,7 @@
 "use client";
 
 import { TerasReadFailure } from "@/teras";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { ConsoleSurfaceEntryIntent } from "../../../../console-architecture.ts";
 import {
   getOperationWorkbenchSurfaceAttributes,
@@ -35,6 +35,8 @@ import type { ExecutionWorkBoardSummary } from "../surfaces/execution-board/exec
 import { DeliveryExecutionSurface } from "../surfaces/execution-board/execution-surface.tsx";
 import { useDeliveryIntakeRegisterPage } from "../../live-runtime/use-delivery-intake-register-page.ts";
 import { intakeStatus, intakeStatusDetails } from "../surfaces/intake/intake-handoff-view-model.ts";
+import {useIntakeReviewCount,useIntakeRequests} from "../../live-runtime/use-intake-requests.ts";
+import {IntakeRequestsPanel,intakeRequestStatus,intakeRequestCounts} from "../surfaces/intake/intake-requests.tsx";
 import { IntakeHandoffRegister } from "../surfaces/intake/intake-handoff-register.tsx";
 import { DeliveryIntakeSurface } from "../surfaces/intake/intake-surface.tsx";
 import { DeliveryCatalogSurface } from "../surfaces/catalog/catalog-surface.tsx";
@@ -61,7 +63,7 @@ import {
 import { DeliveryPackageWorkflowRouter } from "../package-register/index.ts";
 import { DeliveryPIPlanningSurface } from "../surfaces/pi-planning/pi-planning-surface.tsx";
 import { PIPlanningPreviewContext } from "./pi-planning-preview-context.ts";
-import { useDeliveryIntakeActivity } from "../../live-runtime/use-delivery-intake-activity.ts";
+import { useDeliveryIntakeActivity, type ActivityReturn } from "../../live-runtime/use-delivery-intake-activity.ts";
 import { useDeliveryPackageSummary } from "../../live-runtime/use-delivery-package-summary.ts";
 import type { DeliveryOverviewReadFailure } from "../../live-runtime/use-delivery-workspace-live-runtime.ts";
 import type { DeliveryWorkspaceSummaryCard } from "./workspace-summary-model.ts";
@@ -79,6 +81,7 @@ export function DeliveryWorkspaceModal({
   onExecutionChanged,
   model,
   onActiveSurfaceChange,
+  onOpenProposal,
   onClose,
   onConsumeSource,
   onRequestPackageRegisterFocus,
@@ -97,6 +100,7 @@ export function DeliveryWorkspaceModal({
   onExecutionChanged?: () => Promise<void>;
   model: DeliveryReadModel;
   onActiveSurfaceChange: (surfaceId: DeliveryWorkspaceSurfaceId) => void;
+  onOpenProposal?: (proposalId:string) => void;
   onClose: () => void;
   onConsumeSource: (source: DeliveryIntakeSource) => void;
   onRequestPackageRegisterFocus: (
@@ -122,6 +126,7 @@ export function DeliveryWorkspaceModal({
     ? entryIntent?.subjectRef ?? null : null;
   const [dismissedPlanningIntent, setDismissedPlanningIntent] = useState<string | null>(null);
   const planningFocus = planningHandoff?.packageId ?? (entryPlanningId !== dismissedPlanningIntent ? entryPlanningId : null);
+  const [activityReturn,setActivityReturn] = useState<ActivityReturn>();
   const homeQueueOrigin = useRef<string | null>(null);
   const workspaceSections = [
     ...deliveryWorkspaceSurfaces.slice(0, 4),
@@ -132,11 +137,21 @@ export function DeliveryWorkspaceModal({
     useState<DeliveryPackageActionState | null>(null);
   const [catalogDeliveryLinkTarget, setCatalogDeliveryLinkTarget] =
     useState<CatalogDeliveryLinkTarget | null>(null);
+  // Resolve the incoming link before the register starts its first read.
+  // Remember a dismissed link so returning to Intake opens the normal list.
+  const intakeEntry = entryIntent?.requiredMoveRef.startsWith("delivery.intake.")
+    ? entryIntent.subjectRef : null;
+  const [lastIntakeEntry, setLastIntakeEntry] = useState(intakeEntry);
   const [workspaceIntakeFocus, setWorkspaceIntakeFocus] = useState<{
     returnSurfaceId: DeliveryWorkspaceSurfaceId;
     sourceId: string;
     token: number;
-  } | null>(null);
+  } | null>(() => intakeEntry ? {returnSurfaceId:"home", sourceId:intakeEntry, token:1} : null);
+  if (intakeEntry !== lastIntakeEntry) {
+    setLastIntakeEntry(intakeEntry);
+    setWorkspaceIntakeFocus(previous => intakeEntry
+      ? {returnSurfaceId:"home", sourceId:intakeEntry, token:(previous?.token ?? 0) + 1} : null);
+  }
   const [executionWorkBoardSummary, setExecutionWorkBoardSummary] = useState<ExecutionWorkBoardSummary | null>(null);
   const [executionPISummary, setExecutionPISummary] = useState<DeliveryWorkspaceSummaryCard[] | null>(null);
   const [executionTreeEditState, setExecutionTreeEditState] =
@@ -162,22 +177,13 @@ export function DeliveryWorkspaceModal({
   const nativeIntake = activeSurfaceId === "intake" && !localPlanning;
   const operatingSummary = useDeliveryPackageSummary("operating", !localPlanning && !nativeIntake);
   const intakeActivity = useDeliveryIntakeActivity(model, activeSurfaceId === "home");
-  const register = useDeliveryIntakeRegisterPage(nativeIntake, workspaceIntakeFocus);
-  const [handoffs,setHandoffs] = useState<number>();
-  useEffect(() => {
-    if (register.denied || intakeActivity.error || register.stale || operatingSummary.status === "denied" ||
-        intakeActivity.page?.partial || !currentInventoryAvailable) {
-      setHandoffs(undefined);
-      return;
-    }
-    const total = register.data?.handoff_total ?? intakeActivity.page?.handoff_total;
-    if (typeof total === "number") setHandoffs(total);
-  }, [register.data, register.denied, register.stale, intakeActivity.page, intakeActivity.error, operatingSummary.status, currentInventoryAvailable]);
-  useEffect(() => {
-    if (handoffs === undefined) return;
-    const expire = setTimeout(()=>setHandoffs(undefined),120000);
-    return ()=>clearTimeout(expire);
-  }, [handoffs, register.data, intakeActivity.page]);
+  const requests = useIntakeRequests(nativeIntake,Boolean(workspaceIntakeFocus));
+  const reviewing = nativeIntake && requests.view !== "links";
+  const register = useDeliveryIntakeRegisterPage(nativeIntake && !reviewing, workspaceIntakeFocus);
+  const homeReviewCount=useIntakeReviewCount(!localPlanning&&activeSurfaceId==="home");
+  const pendingCount=reviewing&&requests.data
+    ? (requests.data.counts.pending??0)+(requests.data.counts.applying??0)
+    : homeReviewCount;
   const refreshAfterChange = useCallback(async () => {
     const refreshSummary = operatingSummary.refresh();
     await Promise.all([onExecutionChanged?.(), refreshSummary, intakeActivity.refresh()]);
@@ -203,7 +209,7 @@ export function DeliveryWorkspaceModal({
     handoffCounts: register.stale ? undefined : register.data?.counts,
 
   }));
-  const statusItems = nativeIntake ? [intakeStatus(register)] : deliveryWorkspaceStatusItems(model, operatingSummary, currentInventoryAvailable, operatingReadPending, overviewReadFailure?.kind);
+  const statusItems = reviewing ? [intakeRequestStatus(requests)] : nativeIntake ? [intakeStatus(register)] : deliveryWorkspaceStatusItems(model, operatingSummary, currentInventoryAvailable, operatingReadPending, overviewReadFailure?.kind);
   async function retryOverview() {
     setRetryingOverview(true);
     try { await onRetryOverview(); }
@@ -229,21 +235,6 @@ export function DeliveryWorkspaceModal({
     },
     [],
   );
-
-  useEffect(() => {
-    if (
-      !entryIntent ||
-      !entryIntent.requiredMoveRef.startsWith("delivery.intake.")
-    ) {
-      return;
-    }
-
-    setWorkspaceIntakeFocus({
-      returnSurfaceId: "home",
-      sourceId: entryIntent.subjectRef,
-      token: Date.now(),
-    });
-  }, [entryIntent]);
 
   function dirtyExecutionTreeDraftActive() {
     return executionTreeEditState.dirty;
@@ -283,6 +274,7 @@ export function DeliveryWorkspaceModal({
       return;
     }
 
+    setActivityReturn(undefined);
     if (surfaceId !== "intake") setWorkspaceIntakeFocus(null);
     if (surfaceId !== "catalog") setCatalogDeliveryLinkTarget(null);
     if (surfaceId === "execution-board") setWorkspaceExecutionFocus(null);
@@ -318,8 +310,9 @@ export function DeliveryWorkspaceModal({
     if (pendingExit.surfaceId === "home") restoreHomeQueueFocus();
   }
 
-  function openWorkspacePackageAction(target: DeliveryHomeTarget, key: string) {
-    homeQueueOrigin.current = key;
+  function openWorkspacePackageAction(target: DeliveryHomeTarget, key: string, origin?: ActivityReturn) {
+    setActivityReturn(origin);
+    homeQueueOrigin.current = origin ? null : key;
     if (target.surfaceId === "pi-planning" && target.packageId) {
       setPlanningSource(null);
       setPlanningHandoff({ packageId: target.packageId, from: "home" });
@@ -420,20 +413,20 @@ export function DeliveryWorkspaceModal({
             {workspaceSections.map((surface, index) => {
               const count = deliverySurfaceItemCount({
                 executionCount,
-                model: surface.id === "intake" && handoffs !== undefined ? {...model,handoff_total:handoffs} : model,
+                model,
                 surfaceId: surface.id,
               });
 
               const handoffsHidden = surface.id === "intake" && nativeIntake && (register.denied || !register.data);
               const showCount = count !== "—" && !handoffsHidden && currentInventoryAvailable && !["home","catalog"].includes(surface.id);
-              const unit = surface.id === "intake" ? "handoff" : "package";
+              const unit = surface.id === "intake" ? localPlanning ? "handoff" : "link" : "package";
               return (
                 <TerasSurfaceNavButton
                   current={activeSurfaceId === surface.id}
                   data-delivery-workspace-section={surface.id}
                   key={surface.id}
                   kicker={String(index + 1).padStart(2, "0")}
-                  meta={showCount ? `${count} ${unit}${count === 1 ? "" : "s"}` : undefined}
+                  meta={surface.id==="intake" && !localPlanning ? pendingCount!==undefined ? pendingCount+" for review" : nativeIntake && register.data&&!register.stale ? (register.data.handoff_total??register.data.total)+" linked" : undefined : showCount ? `${count} ${unit}${count === 1 ? "" : "s"}` : undefined}
                   onClick={() => requestActiveSurfaceChange(surface.id)}
                   title={surface.id === "pi-planning" ? surface.title : workspaceNavTitle(surface.id)}
                   tone={surface.tone}
@@ -447,7 +440,10 @@ export function DeliveryWorkspaceModal({
             ariaLabel="Delivery workspace summary"
             description={workspaceSummaryDescription}
             titleKicker="Workspace overview"
-            metrics={workspaceSummaryStats.map(metric => {
+            metrics={reviewing ? [...intakeRequestCounts(requests)] : workspaceSummaryStats.map(metric => {
+              if(!localPlanning&&activeSurfaceId==="home"&&metric.id==="intake")return {
+                ...metric,label:"Intake review",value:homeReviewCount??"—",tone:homeReviewCount?"warn":"muted",
+              };
               const filter = metric.id === "receipts" ? "consumed" : "unverified";
               const detail = "detail" in metric && typeof metric.detail === "string" ? metric.detail : undefined;
               const source = metric.id === "parked" || activeSurfaceId === "home" && metric.id === "blocked" ? operatingSummary.snapshot : null;
@@ -468,7 +464,7 @@ export function DeliveryWorkspaceModal({
             })}
             statuses={statusItems}
             statusDetails={nativeIntake ? intakeStatusDetails : deliveryWorkspaceStatusDetails}
-            title={workBoardSummary?.title ?? deliveryWorkspaceSummaryTitle(activeSurfaceId)}
+            title={reviewing ? "Delivery Intake" : workBoardSummary?.title ?? deliveryWorkspaceSummaryTitle(activeSurfaceId)}
           />
         }
       >
@@ -498,6 +494,8 @@ export function DeliveryWorkspaceModal({
           } : undefined}
         /> : <DeliveryWorkspaceSurfaceContent
           register={nativeIntake ? register : null}
+          requests={requests}
+          activityReturn={activityReturn}
           intakeActivity={intakeActivity}
           onExecutionChanged={refreshAfterChange}
           key={activeSurfaceId}
@@ -517,7 +515,8 @@ export function DeliveryWorkspaceModal({
           onExecutionPISummaryChange={setExecutionPISummary}
           model={model}
           onActiveSurfaceChange={requestActiveSurfaceChange}
-          onClearIntakeFocus={() => setWorkspaceIntakeFocus(null)}
+          onOpenProposal={onOpenProposal}
+          onClearIntakeFocus={() => {setActivityReturn(undefined);setWorkspaceIntakeFocus(null);}}
           onCloseFocusedIntakeSource={closeFocusedIntakeSource}
           onConsumeSource={onConsumeSource}
           onExecutionTreeEditStateChange={recordExecutionTreeEditState}
@@ -575,7 +574,9 @@ export function DeliveryWorkspaceModal({
 }
 
 function DeliveryWorkspaceSurfaceContent({
+  requests,
   register,
+  activityReturn,
   intakeActivity,
   homeOverviewNotice,
   onExecutionChanged,
@@ -588,6 +589,7 @@ function DeliveryWorkspaceSurfaceContent({
   inspectTechnicalPlan,
   model,
   onActiveSurfaceChange,
+  onOpenProposal,
   onClearIntakeFocus,
   onCloseFocusedIntakeSource,
   onConsumeSource,
@@ -600,7 +602,9 @@ function DeliveryWorkspaceSurfaceContent({
   onWorkDesignApplied,
   packageRegisterFocus,
 }: {
+  requests: ReturnType<typeof useIntakeRequests>;
   register: ReturnType<typeof useDeliveryIntakeRegisterPage> | null;
+  activityReturn?: ActivityReturn;
   intakeActivity: ReturnType<typeof useDeliveryIntakeActivity>;
   homeOverviewNotice: React.ReactNode;
   onExecutionChanged?: () => Promise<void>;
@@ -613,6 +617,7 @@ function DeliveryWorkspaceSurfaceContent({
   inspectTechnicalPlan: boolean;
   model: DeliveryReadModel;
   onActiveSurfaceChange: (surfaceId: DeliveryWorkspaceSurfaceId) => void;
+  onOpenProposal?: (proposalId:string) => void;
   onClearIntakeFocus: () => void;
   onCloseFocusedIntakeSource: () => void;
   onConsumeSource: (source: DeliveryIntakeSource) => void;
@@ -624,7 +629,7 @@ function DeliveryWorkspaceSurfaceContent({
     sourceId: string;
     token: number;
   } | null;
-  onOpenPackageAction: (target: DeliveryHomeTarget, key: string) => void;
+  onOpenPackageAction: (target: DeliveryHomeTarget, key: string, origin?: ActivityReturn) => void;
   onRequestPackageRegisterFocus: (
     surfaceId: Extract<
       DeliveryWorkspaceSurfaceId,
@@ -641,6 +646,7 @@ function DeliveryWorkspaceSurfaceContent({
   if (activeSurfaceId === "home") {
     return (
       <DeliveryHomeSurface
+        activityReturn={activityReturn}
         activity={intakeActivity}
         overviewNotice={homeOverviewNotice}
         model={model}
@@ -685,8 +691,11 @@ function DeliveryWorkspaceSurfaceContent({
   }
 
   if (activeSurface.id === "intake") {
-    if (register) return <IntakeHandoffRegister register={register} focus={intakeFocus}
-      onCloseFocus={onCloseFocusedIntakeSource} onClearFocus={onClearIntakeFocus} />;
+    if (register && requests.view!=="links") return <IntakeRequestsPanel requests={requests}
+      accepted={()=>{void onExecutionChanged?.().catch(()=>undefined);}}
+      openDesign={id=>onRequestPackageRegisterFocus("work-design",id)}/>;
+    if (register) return <IntakeHandoffRegister requests={requests} onOpenProposal={onOpenProposal} register={register} focus={intakeFocus}
+      onCloseFocus={onCloseFocusedIntakeSource} onClearFocus={()=>{requests.selectView("links");onClearIntakeFocus();}} />;
     return (
       <DeliveryIntakeSurface
         focusSourceId={intakeFocus?.sourceId ?? null}

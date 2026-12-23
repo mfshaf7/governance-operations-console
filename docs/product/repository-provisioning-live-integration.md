@@ -91,9 +91,17 @@ readback does not imply Workspace Intake, active inventory, or product
 admission. The Source signal distinguishes loading, current canonical records,
 and owner failure.
 
+After creation, **Repository created** shows the GitHub link, workspace
+repository name, requested visibility and recording time together. Use
+**Continue onboarding in Registry** to continue setup.
+
 In **Repository actions**, open **Creation history** to inspect an earlier
-creation request. Select its repository name, outcome and date to open the
-original request and receipt. Choose **Back to creation history** to return
+request. Select the repository name, outcome and date. The saved result
+includes the original purpose and source Proposal when available. Requested
+visibility describes what was approved at creation. Choose **Check registration
+in Registry** for current workspace status. Failed requests keep the
+**Original request** panel so you can review the settings before resuming or
+correcting the request. Choose **Back to creation history** to return
 to the list. Scroll for older requests or choose **Continue history** when
 a page contains only links. A repository’s own **Repository History** still
 shows activities for that repository. For a declined Proposal request with

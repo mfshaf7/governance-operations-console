@@ -21,7 +21,7 @@ export async function applyPrototypeDeliveryApplicationRoute(
     const result = await applyPrototypeDeliveryApplication(body);
     return NextResponse.json(result, {
       headers: noStoreHeaders,
-      status: result.resolution === "reused" ? 200 : 201,
+      status: 202,
     });
   } catch (error) {
     return prototypeDeliveryErrorResponse(error);
@@ -46,6 +46,7 @@ function assertApplicationRequest(
 ): PrototypeDeliveryApplicationRequest {
   if (
     !isRecord(value) ||
+    (value.previous!==undefined && (typeof value.previous!=="string"||!/^[a-f0-9-]{36}$/.test(value.previous))) ||
     typeof value.decisionRef !== "string" ||
     !value.decisionRef.trim()
   ) {
@@ -57,6 +58,7 @@ function assertApplicationRequest(
   }
   try {
     return {
+      previous:value.previous as string|undefined,
       decisionRef: value.decisionRef,
       packet: assertPrototypeDeliveryPacket(value.packet),
     };

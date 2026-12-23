@@ -1,3 +1,4 @@
+import {verifyIntakeRequest,type IntakeRequest} from "../../operation-contracts/delivery-request.ts";
 import {
   consoleOosModeSelected,
   resolveConsoleOosConnection,
@@ -9,7 +10,6 @@ import { consoleMutationAttributionHeaders } from "../../../console-integration/
 import {
   assertPrototypeDeliveryApplicationResult,
   assertPrototypeDeliveryPacket,
-  assertPrototypeDeliveryResultMatchesPacket,
 } from "../live-runtime/prototype-delivery-live-contract.ts";
 import type {
   PrototypeDeliveryApplicationRequest,
@@ -43,29 +43,17 @@ export async function applyPrototypeDeliveryApplication(
     env = process.env,
     fetchImpl = fetch,
   }: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch } = {},
-): Promise<PrototypeDeliveryApplicationResult> {
+): Promise<IntakeRequest> {
   const config = resolvePrototypeDeliveryOosConfig(env);
   const packet = assertPrototypeDeliveryPacket(request.packet);
-  const result = assertPrototypeDeliveryApplicationResult(
-    await prototypeDeliveryOosRequest(
-      config,
-      "/v1/delivery-ingress/prototype/applications",
-      {
-        body: JSON.stringify({
-          operator_decision: {
-            decision: "apply",
-            decision_ref: request.decisionRef,
-            operator_id: config.callerId,
-          },
-          packet,
-          schema_version: 1,
-        }),
-        method: "POST",
-      },
-      fetchImpl,
-    ),
-  );
-  return assertPrototypeDeliveryResultMatchesPacket({ packet, result });
+  const result = await prototypeDeliveryOosRequest(config,"/v1/delivery-intake/requests",{
+    headers:request.previous?{"x-intake-previous":request.previous}:undefined,
+    body:JSON.stringify({kind:"prototype",application:{
+      operator_decision:{decision:"apply",decision_ref:request.decisionRef,operator_id:config.callerId},
+      packet,schema_version:1,
+    }}),method:"POST",
+  },fetchImpl);
+  return verifyIntakeRequest(result,"prototype:"+packet.content.source.prototype_id,packet.content.source.record_version);
 }
 
 export async function readPrototypeDeliveryApplication(
@@ -134,6 +122,7 @@ async function prototypeDeliveryOosRequest(
       ...init,
       cache: "no-store",
       headers: {
+        ...Object.fromEntries(new Headers(init.headers).entries()),
         ...consoleMutationAttributionHeaders(),
         Accept: "application/json",
         "Content-Type": "application/json",

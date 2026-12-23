@@ -9,6 +9,13 @@ export function modelRoutingMetadata(issue: string | null): TerasMetadataItem[] 
 export function modelRoutingConflictMetadata(): TerasMetadataItem[] {
   return [{ label: "Configuration changed", value: "Reload and review the current settings before saving.", tone: "warn" }];
 }
+export function modelCancellationMetadata(operation: ModelRuntimeOperation): TerasMetadataItem[] {
+  const input = operation.request.input;
+  const target = input.model ?? input.model_id ?? input.backend_id ?? input.profile_id ?? input.capability_id;
+  return typeof target === "string" && target
+    ? [{ label: "Applies to", value: target }]
+    : [{ label: "Request", value: operation.request_id }];
+}
 export function modelOperationMetadata(operation: ModelRuntimeOperation): TerasMetadataItem[] {
   return [
     { label: "Request", value: operation.request_id }, { label: "Attempt", value: operation.attempt },

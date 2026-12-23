@@ -189,6 +189,7 @@ export type ProposalOosCommandResult = {
 };
 
 export type ProposalLiveHandoffApplicationRequest = {
+  previous?: string;
   proposalId: string;
   source: {
     handoffPacketRef: string;

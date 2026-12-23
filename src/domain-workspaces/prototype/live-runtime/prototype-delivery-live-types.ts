@@ -5,6 +5,7 @@ import type {
 
 export type PrototypeDeliveryApplicationRequest = {
   decisionRef: string;
+  previous?:string;
   packet: PrototypeDeliveryPacket;
 };
 

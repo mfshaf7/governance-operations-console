@@ -135,7 +135,11 @@ test('successful submission remains successful when its separate register refres
  let submitted=false;const {control,writes}=await open(page,async(route,{path,req,writes})=>{
  if(path==='/api/model-operations'&&req.method()==='POST'){const draft=req.postDataJSON();writes.push(draft);submitted=true;await route.fulfill({json:requestProjection({requestId:draft.requestId,revision:2,reviewState:'submitted'})});return true;}
  if(path==='/api/model-operations'&&submitted){await route.abort();return true;}return false;});
- const form=await fillRequest(page,control);await form.getByRole('button',{name:'Submit Request',exact:true}).click();await expect(page.getByRole('dialog',{name:'Request submitted',exact:true})).toBeVisible();await expect(form.getByText('Result not confirmed',{exact:true})).toHaveCount(0);expect(writes.length).toBe(1);
+ const form=await fillRequest(page,control);await form.getByRole('button',{name:'Submit Request',exact:true}).click();await expect(page.getByRole('dialog',{name:'Request submitted',exact:true})).toBeVisible();
+ const result = page.getByRole('dialog',{name:'Request submitted',exact:true});
+ await expect(result.getByRole('button',{name:'Back to Purpose profiles',exact:true})).toBeFocused();
+ await expect(result.getByText('Console test',{exact:true})).toBeVisible();
+ await expect(form.getByText('Result not confirmed',{exact:true})).toHaveCount(0);expect(writes.length).toBe(1);
 });
 test('compact routing keeps four fallbacks reachable and preserves the unsaved-draft guard',async({page})=>{
  await page.setViewportSize({width:1280,height:800});const {control,writes}=await open(page);await control.getByRole('radio',{name:'Models & routing',exact:true}).click();await control.getByRole('button',{name:'Review routing',exact:true}).click();
@@ -443,4 +447,49 @@ test("policy rollback confirmation identifies the approved request and cancels w
   await implementation.getByRole("button",{name:"Back to request",exact:true}).click();
   await expect(history.getByRole("button",{name:"View implementation"})).toBeVisible();
   expect(writes).toEqual([]);
+});
+
+test("retryable operation cancellation requires a second action on the reviewed revision", async ({ page }) => {
+  const id = "operation:cancel-check";
+  const summary = { request_id: id, state: "retryable", action: "backend.register", target: "private-backend",
+    updated_at: "2026-01-01T01:00:00Z" };
+  const detail = { schema_version: 1, workflow_id: "model-operations", request_id: id, revision: 2,
+    request: { schema_version: 1, request_id: id, idempotency_key: id, expected_configuration_revision: 0,
+      action: summary.action, input: { backend_id: summary.target } },
+    state: summary.state, owner_command_id: "command:sample", attempt: 1,
+    owner_receipt: null, applied_configuration: null, account_login: null, failure: null, next_action: "retry-or-cancel",
+    history: [{ sequence: 1, type: "owner-unavailable", state: summary.state, occurred_at: summary.updated_at }] };
+  const endpoint = "/api/model-operations/runtime/requests";
+  const { control, writes } = await open(page, async (route, { path, req, writes }) => {
+    if (path === endpoint) {
+      await route.fulfill({ json: { requests: [summary], next_cursor: null } });
+    } else if (decodeURIComponent(path) === endpoint + "/" + id) {
+      await route.fulfill({ json: detail });
+    } else if (decodeURIComponent(path) === endpoint + "/" + id + "/controls" && req.method() === "POST") {
+      writes.push(req.postDataJSON());
+      await route.fulfill({ json: { ...detail, state: "cancelled", revision: 3, next_action: "complete",
+        history: [...detail.history, { sequence: 2, type: "cancelled", state: "cancelled", occurred_at: "2026-01-01T01:02:00Z" }] } });
+    } else return false;
+    return true;
+  });
+  await control.getByRole("radio", { name: "Models & routing" }).click();
+  await control.getByRole("button", { name: "Operation history" }).click();
+  const history = page.getByRole("dialog", { name: "Model operation history" });
+  await history.getByText(summary.target, { exact: true }).click();
+  const cancel = history.getByRole("button", { name: "Cancel operation", exact: true });
+  const question = page.getByRole("alertdialog", { name: "Cancel this operation?" });
+  const keep = question.getByRole("button", { name: "Keep operation" });
+  await cancel.click();
+  await expect(keep).toBeFocused();
+  await expect(question).toContainText(summary.target);
+  await page.keyboard.press("Escape");
+  await expect(question).toBeHidden();
+  await cancel.click();
+  await keep.click();
+  expect(writes).toEqual([]);
+  await cancel.click();
+  await question.getByRole("button", { name: "Cancel operation", exact: true }).click();
+  await expect(question).toBeHidden();
+  await expect(cancel).toBeHidden();
+  expect(writes).toEqual([expect.objectContaining({ action: "cancel", expected_revision: detail.revision })]);
 });

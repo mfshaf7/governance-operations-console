@@ -40,6 +40,7 @@ const prototypeMovementIntentIds = [
 ] as const satisfies readonly PrototypeMovementIntentId[];
 
 export type PrototypeMovementRequestDraftInput = {
+  previous?:string;
   movementIntent: PrototypeMovementIntentId;
   requestReason: string;
   targetLane: string;

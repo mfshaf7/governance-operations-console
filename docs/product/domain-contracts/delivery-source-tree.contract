@@ -282,6 +282,7 @@ live-runtime/delivery-source-realization-live-types.ts
 live-runtime/delivery-workspace-live-projection.ts
 live-runtime/use-delivery-register-page.ts
 live-runtime/use-delivery-intake-activity.ts
+live-runtime/use-intake-requests.ts
 live-runtime/use-delivery-package-summary.ts
 live-runtime/use-execution-pi.ts
 live-runtime/use-delivery-intake-register-page.ts
@@ -370,6 +371,8 @@ presentation/surfaces/home/home-recent-activity-panel.tsx
 presentation/surfaces/home/home-surface.tsx
 presentation/surfaces/home/home-types.ts
 presentation/surfaces/home/home-view-model.ts
+presentation/surfaces/intake/intake-decision-dialog.tsx
+presentation/surfaces/intake/intake-requests.tsx
 presentation/surfaces/intake/intake-handoff-register.tsx
 presentation/surfaces/intake/intake-handoff-view-model.ts
 presentation/surfaces/intake/intake-modals.tsx

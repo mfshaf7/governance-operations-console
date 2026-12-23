@@ -134,7 +134,7 @@ export const guard = {
         "usePrototypeDeliveryLiveRuntime",
         "sourceReadModel.deliveryPacketsByPrototypeId",
         'sourcePacket?.authority === "workspace-prototype-studio"',
-        "await deliveryRuntime.apply",
+        "return deliveryRuntime.apply(",
       ],
     );
     assertOmits(
@@ -290,7 +290,9 @@ export const guard = {
       'status: "offline"',
     ]);
     assertIncludes(failures, oosClient, [
-      '"/v1/delivery-ingress/prototype/applications"',
+      '"/v1/delivery-intake/requests"',
+      '/v1/delivery-ingress/prototype/applications/',
+      'verifyIntakeRequest',
       '"x-oos-caller-id"',
       '"x-oos-caller-secret"',
       'cache: "no-store"',

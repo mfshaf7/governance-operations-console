@@ -147,7 +147,7 @@ export function PrototypeMovementRequestSupportPanels({
           description={
             authorityStatus.description ??
             (sourceDeliveryPacket
-              ? "OOS validates and applies the exact source packet; only its durable receipt completes the handoff."
+              ? "Sending creates a request. Delivery decides whether to accept it for Work Design."
               : movementRequestRecorded
                 ? "The local source-intent receipt is recorded without claiming target application."
                 : "Check current request readiness before recording the local preview.")
@@ -182,14 +182,14 @@ export function PrototypeMovementRequestSupportPanels({
           }
           description={
             sourceDeliveryPacket
-              ? "The Console submits the source-owned packet through its server-only OOS adapter."
+              ? "The approved Prototype stays available while Delivery reviews the request."
               : "This records a Prototype-local source intent only; live validation and target application remain unavailable."
           }
           treatment="rail"
           fit="content"
           kicker="Authority"
           title={
-            sourceDeliveryPacket ? "Application boundary" : "Preparation only"
+            sourceDeliveryPacket ? "Delivery review" : "Preparation only"
           }
           tone={authorityStatus.tone}
         >
@@ -198,7 +198,7 @@ export function PrototypeMovementRequestSupportPanels({
               tone="info"
               detail={
                 sourceDeliveryPacket
-                  ? "Workspace Prototype Studio owns the exact packet."
+                  ? "Prototype Studio keeps the original baseline."
                   : "Prototype prepares the local source intent."
               }
               index="01"
@@ -209,14 +209,14 @@ export function PrototypeMovementRequestSupportPanels({
               tone="info"
               detail={
                 sourceDeliveryPacket
-                  ? "OOS owns target application and the durable receipt."
+                  ? "Only acceptance can create or link an Epic."
                   : "No live target application is claimed."
               }
               index="02"
               label={
-                sourceDeliveryPacket ? "Orchestration" : "Target application"
+                sourceDeliveryPacket ? "Delivery Intake" : "Target application"
               }
-              status={sourceDeliveryPacket ? "apply" : "unavailable"}
+              status={sourceDeliveryPacket ? "review" : "unavailable"}
             />
           </TerasList>
         </TerasWizardPanel>

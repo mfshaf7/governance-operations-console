@@ -43,7 +43,7 @@ export function movementRequestDraftFromRecord(
       movementIntent: "governed-delivery",
       requestReason: sourceDeliveryPacket.packet.content.rationale,
       targetLane: "Delivery Intake",
-      targetOwner: "Operator Orchestration Service",
+      targetOwner: "Delivery",
     };
   }
 
@@ -148,10 +148,10 @@ export function movementRequestAuthorityStatus({
     return { description: applicationError, label: "Retry needed", tone: "danger" };
   }
   if (applicationPending) {
-    return { label: "Applying", tone: "info" };
+    return { label: "Sending", tone: "info" };
   }
   if (sourceDeliveryPacket) {
-    return { label: "OOS application", tone: "info" };
+    return { label: "Delivery Intake", tone: "info" };
   }
   return {
     label: "Prototype local",

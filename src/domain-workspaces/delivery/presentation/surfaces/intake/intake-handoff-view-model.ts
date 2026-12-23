@@ -2,22 +2,34 @@ import type { IntakeRegisterState } from "../../../live-runtime/use-delivery-int
 import type { TerasDialogMetadataFact, TerasSurfaceStatusModel, TerasSurfaceStatusItem } from "@/teras";
 import type { DeliveryIntakeRecord } from "../../../live-runtime/delivery-history-live-contract.ts";
 import type { IntakeRow } from "../../../live-runtime/intake-register-contract.ts";
-import { formatIntakeTimestamp, intakeSourceCustodyClassLabel } from "./intake-view-model.ts";
+import { formatTimelineTimestamp } from "../../../../../teras/timeline-timestamp.ts";
+import { isProposalRef } from "../../../live-runtime/intake-register-contract.ts";
+
+export function originalProposal(row: IntakeRow) {
+  const ref = row.source_ref ?? row.linked_proposal_ref;
+  return row.source_kind === "proposal" && isProposalRef(ref) ? "idea-" + ref.split("/").at(-1) : null;
+}
+
+export function sourceName(row: IntakeRow) {
+  const id = originalProposal(row);
+  return id ? "Proposal #" + id.slice(5) : source(row);
+}
 
 export const epic = (row: IntakeRow) => "Epic #" + row.delivery_id.slice(9);
 export const source = (row: Pick<IntakeRow, "source_kind">) =>
   row.source_kind === "prototype" ? "Prototype Studio" : "Proposals";
-export const label = (row: IntakeRow) => row.status === "consumed" ? "Recorded" : "Unverified";
-export const tone = (row: IntakeRow) => row.status === "consumed" ? "ok" : "warn";
+export const label = (row: IntakeRow) => row.status === "consumed" ? "Recorded" : row.linked_proposal_ref ? "Link only" : "Unverified";
+export const tone = (row: IntakeRow) => row.status === "consumed" ? "ok" : row.linked_proposal_ref ? "info" : "warn";
 
 export function handoffFacts(row: IntakeRow): TerasDialogMetadataFact[] {
   return [
-    { label: "Origin", value: source(row) },
+    { label: "Origin", value: sourceName(row) },
     { label: "Source repository", value: row.owner ?? "Not recorded" },
   ];
 }
 
 export function handoffReferences(row: IntakeRow): TerasDialogMetadataFact[] {
+  if (!row.receipt_ref) return [];
   return [
     { label: "Delivery reference", value: row.delivery_id },
     ...(row.source_ref ? [{ label: "Source record", value: row.source_ref }] : []),
@@ -28,22 +40,28 @@ export function handoffReferences(row: IntakeRow): TerasDialogMetadataFact[] {
 
 export function receiptFacts(data: DeliveryIntakeRecord): TerasDialogMetadataFact[] {
   return [
-    { label: "Recorded", value: data.recorded_at ? formatIntakeTimestamp(data.recorded_at) : "Original date unavailable" },
-    { label: "Recorded by", value: data.actor ?? "Not recorded" },
+    { label: "Recorded", value: data.recorded_at ? formatTimelineTimestamp(data.recorded_at) : "Original date unavailable" },
+    { label: "Recorded by", value: data.actor === "governance-operations-console" ? "Console service" : data.actor ?? "Not recorded" },
   ];
 }
 
 export function sourceFacts(row: IntakeRow,data:DeliveryIntakeRecord | null):TerasDialogMetadataFact[]{
   return [{ label:"Delivery work item", value:epic(row)},...handoffFacts(row),
     ...(data ? [{label:"Repository decision at handoff",
-      value:data.custody.classification==="new-repo-required"?"New repository requested at the time":intakeSourceCustodyClassLabel(data.custody.classification),
-      detail:data.custody.rationale}] : [])];
+      value:({
+        "new-repo-required":"A new repository was requested",
+        "existing-repo":"An existing repository was selected",
+        "non-source-work":"No repository was required",
+        "platform-internal":"Internal platform work",
+      })[data.custody.classification]}] : [])];
 }
 
 export function originalReferences(data: DeliveryIntakeRecord): TerasDialogMetadataFact[] {
   const repository = data.custody.repo_ref ?? data.custody.source_ref;
   return [
     { label: "Original source", value: data.source_ref },
+    ...(data.actor === "governance-operations-console" ? [{label:"Recording service",value:data.actor}] : []),
+    {label:"Original repository note",value:data.custody.rationale},
     {label:"Repository check at handoff",value:data.custody.repository_gate_state.replaceAll("-"," ")},
     { label: "Delivery record", value: data.target_ref },
     { label: "Handoff", value: data.source_id },
@@ -82,14 +100,14 @@ export function intakeStatus(register: IntakeRegisterState): TerasSurfaceStatusI
     : register.pending ? "Checking" : register.denied ? "Access denied" : "Unavailable";
   const at = register.data?.projected_at;
   return {
-    id: "projection", label: "Projection", signalLabel: "Handoffs", stateLabel,
+    id: "projection", label: "Intake", signalLabel: "Intake", stateLabel,
     tone: register.stale ? "stale" : register.data ? "ok" : register.pending ? "muted" : "danger",
-    detailTitle: "Handoff register",
-    detail: register.recovery?.message ?? "Search and workspace filters apply to both counts. Inspect checks the original receipt for one Epic.",
+    detailTitle: "Intake register",
+    detail: register.recovery?.message ?? "Search, origin and repository filters apply to both counts. Inspect checks one Epic against its source.",
     facts: [
       { label: "Status", value: stateLabel },
-      { label: "Scope", value: "Current and completed handoffs" },
-      { label: "Summary built", value: at ? new Date(at).toLocaleString() : "Unavailable" },
+      { label: "Scope", value: "Links to current and completed Epics" },
+      { label: "Summary built", value: at ? formatTimelineTimestamp(at) : "Unavailable" },
     ],
     technicalFacts: [
       ...(register.reference ? [{label:"Request reference", value:register.reference}] : []),

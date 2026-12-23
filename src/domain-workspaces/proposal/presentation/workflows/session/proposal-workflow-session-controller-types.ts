@@ -1,3 +1,4 @@
+import type { IntakeRequest } from "../../../../operation-contracts/delivery-request.ts";
 import type {
   ProposalDecisionDraft,
   ProposalRouteSelectionDraft,
@@ -16,8 +17,8 @@ export type UseProposalWorkflowSessionControllerParams = {
     routeSelectionDraft: ProposalRouteSelectionDraft | null;
   }) => Promise<void>;
   onApplyHandoffDraft: (
-    draft: ProposalHandoffDraft,
-  ) => Promise<{ complete: boolean }>;
+    draft: ProposalHandoffDraft, previous?:string,
+  ) => Promise<{ complete: boolean; intakeRequest?: IntakeRequest }>;
   onApplyTriageDraft: (draft: ProposalTriageDraft) => Promise<void>;
   onClose: () => void;
   onInspectProposal: (proposal: ProposalWorkspaceScenario) => void;

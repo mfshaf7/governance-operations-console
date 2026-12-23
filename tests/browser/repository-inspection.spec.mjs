@@ -535,6 +535,15 @@ test("creation review shows the final details and settings and sends only the ap
    await expect(review).toBeVisible();
  }finally{finish();}
  await expect(page.getByRole('heading',{name:'Repository created',exact:true})).toBeVisible();
+ const created=page.getByRole('dialog',{name:'Repository request',exact:true});
+ const details=created.getByRole('table',{name:'Recorded creation result'});
+ await expect(details.getByRole('link',{name:'synthetic-workspace/corrected-name'})).toBeVisible();
+ await expect(details.getByText('synthetic-workspace--corrected-name',{exact:true})).toBeVisible();
+ await expect(details.getByRole('row').filter({hasText:'Requested visibility'})).toContainText('Public');
+ await expect(created.getByText('Original request',{exact:true})).toHaveCount(0);
+ await expect(created.getByText('Track work for the team.',{exact:true})).toHaveCount(0);
+ await expect(created.getByRole('textbox')).toHaveCount(0);
+ await expect(created.getByRole('button',{name:'Continue onboarding in Registry'})).toBeVisible();
  await expect(review).toHaveCount(0);
  expect(sent).toHaveLength(1);
  expect(sent[0]).toMatchObject({repositoryName:'corrected-name',repositoryOwner:'synthetic-workspace',visibility:'public',
@@ -559,6 +568,14 @@ test("completed repository requests are immutable readback and do not request fr
  await history.getByRole('button',{name:/synthetic-source.*Completed/}).click();
  const request=page.getByRole('dialog',{name:'Repository request',exact:true});
  await expect(request.getByRole('heading',{name:'Repository created',exact:true})).toBeVisible();
+ const details=request.getByRole('table',{name:'Recorded creation result'});
+ await expect(details.getByRole('row').filter({hasText:'Requested visibility'})).toContainText('Private');
+ await expect(details.getByRole('row').filter({hasText:'Requested by Proposal'})).toContainText('Synthetic pending repository gate');
+ await expect(request.getByText(/Create the repository, complete any required onboarding/)).toHaveCount(0);
+ await expect(request.getByRole('button',{name:'Check registration in Registry'})).toBeVisible();
+ await expect(request.getByRole('button',{name:'Continue onboarding in Registry'})).toHaveCount(0);
+ await expect(details.getByRole('row').filter({hasText:'Original purpose'})).toContainText('Synthetic Repository UI inspection');
+ await expect(request.getByText('Original request',{exact:true})).toHaveCount(0);
  await expect(request.getByRole('textbox')).toHaveCount(0);
  await expect(request.locator('[data-repository-request-submit]')).toHaveCount(0);
  await expect(request.getByText('Required',{exact:true})).toHaveCount(0);
@@ -647,6 +664,10 @@ for(const correct of [false,true])test(`creation history ${correct?'corrects a p
  const history=await creationHistory(page);
  await history.getByRole('button',{name:/synthetic-source.*Failed/}).click();
  const request=page.getByRole('dialog',{name:'Repository request',exact:true});
+ const originalSettings=request.getByRole('table',{name:'Original creation request'});
+ await expect(originalSettings).toBeVisible();
+ await expect(originalSettings).toContainText('Requested visibility');
+ await expect(request.getByText('Synthetic Repository UI inspection',{exact:true})).toBeVisible();
  const review=page.getByRole('dialog',{name:'Review correction',exact:true});
  const submit=correct ? review.getByRole('button',{name:'Apply reviewed correction'}) : request.getByRole('button',{name:'Resume original request'});
  if(correct){
@@ -658,6 +679,8 @@ for(const correct of [false,true])test(`creation history ${correct?'corrects a p
  }
  await submit.click();
  await expect(request.getByRole('heading',{name:'Repository created',exact:true})).toBeVisible();
+ await expect(originalSettings).toHaveCount(0);
+ await expect(request.getByRole('table',{name:'Recorded creation result'})).toContainText('Synthetic Repository UI inspection');
  expect(submissions).toHaveLength(1);
  if(correct){
    expect(submissions[0].requestId).not.toBe(original);
@@ -838,7 +861,7 @@ test('interrupted confirmation preserves the original owner inputs and exact sou
  await expect(confirmation.getByRole('alert')).toContainText('Synthetic interrupted owner reply');
  await expect(confirmation.getByRole('button',{name:'Finish confirmation',exact:true})).toBeDisabled();
  const readsBeforeCheck = originalReads;
- await confirmation.getByRole('button',{name:'Check confirmation',exact:true}).click();
+ await confirmation.getByRole('button',{name:'Check repository link',exact:true}).click();
  await expect.poll(() => originalReads).toBeGreaterThan(readsBeforeCheck);
  await expect(confirmation.getByRole('button',{name:'Finish confirmation',exact:true})).toBeEnabled();
  expect(submissions).toBe(1);
@@ -927,7 +950,7 @@ async function openStandaloneLink(page){
  const control=page.getByRole('dialog',{name:'Repositories',exact:true});
  await control.getByRole('radio',{name:'Repositories',exact:true}).click();
  await control.getByRole('button',{name:'Link existing repository',exact:true}).click();
- return page.getByRole('dialog',{name:'Link existing repository',exact:true});
+ return page.locator('[data-teras-modal="repository-link-existing"]');
 }
 
 test('standalone link works from an empty register without creation access and retains the actual result',async({page},testInfo)=>{
@@ -1022,7 +1045,7 @@ test('standalone link works from an empty register without creation access and r
  expect(submitted.providerRepositoryId).toBe(lookupFixture.provider_repository_id);
  expect(submitted.repositoryName).toBe(lookupFixture.name);expect(submitted.repositoryOwner).toBe(lookupFixture.owner);
  expect(submitted.proposalId).toBeUndefined();expect(submitted.createdForRequest).toBeUndefined();
- await expect(dialog.getByText('Continue onboarding in Workspace Registry to use this repository in managed project work.',{exact:false})).toBeVisible();
+ await expect(dialog.getByText('Continue onboarding in Workspace Registry before using this repository for managed work.',{exact:false})).toBeVisible();
  await dialog.getByRole('button',{name:'Open repository',exact:true}).click();
  await expect(dialog).toHaveCount(0);await expect(control.getByRole('row').filter({hasText:'manual-source'})).toBeVisible();
  await control.getByRole('button',{name:'Inspect Repository',exact:true}).click();

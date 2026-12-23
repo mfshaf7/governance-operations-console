@@ -46,6 +46,8 @@ export function TerasModalFoundation({
 
     if (!dialog.open) {
       dialog.showModal();
+      // React focuses autoFocus controls before the native dialog is visible.
+      dialog.querySelector<HTMLElement>('[data-dialog-initial-focus="true"]:enabled')?.focus({ preventScroll: true });
     }
 
     return () => {

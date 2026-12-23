@@ -1,4 +1,5 @@
 "use client";
+import type { IntakeRequest } from "../../../../operation-contracts/delivery-request.ts";
 
 import { useEffect, useRef, useState } from "react";
 
@@ -31,7 +32,9 @@ export function useProposalWorkflowSessionController({
     label: string;
     error: string | null;
     result: string | null;
+    outcomeTitle?: string;
     handoffResult?: boolean;
+    intakeRequest?: IntakeRequest;
     failure?: ProposalUpdateFailure;
     originalInput?: string;
     retry?: () => void;
@@ -40,8 +43,9 @@ export function useProposalWorkflowSessionController({
 
   async function runOperation(
     label: string,
-    task: () => Promise<unknown>,
-    result = "Proposal updated. Review its current status and next step.",
+    outcomeTitle: string,
+    task: () => Promise<void | boolean | IntakeRequest>,
+    result: string,
     originalInput?: string,
     retryingOriginal = false,
   ) {
@@ -54,13 +58,19 @@ export function useProposalWorkflowSessionController({
     setOperation({ pending: true, label, error: null, result: null });
     try {
       const handoffResult = await task();
-      setOperation({ pending: false, label: "", error: null, result, handoffResult: handoffResult === true });
+      const intakeRequest = typeof handoffResult === "object" ? handoffResult : undefined;
+      setOperation({
+        pending: false, label: "", error: null,
+        outcomeTitle, result: intakeRequest ? null : result,
+        intakeRequest,
+        handoffResult: handoffResult === true,
+      });
     } catch (error) {
       const failure = error instanceof ProposalUpdateFailure ? error : undefined;
       setOperation({
         pending: false, label: "", error: error instanceof Error ? error.message : "The update could not be recorded.",
-        result: null, failure, originalInput,
-        retry: failure?.checkOriginal ? () => void runOperation(label, task, result, originalInput, true) : undefined,
+        result: null, outcomeTitle, failure, originalInput,
+        retry: failure?.checkOriginal ? () => void runOperation(label, outcomeTitle, task, result, originalInput, true) : undefined,
       });
     } finally {
       submitting.current = false;
@@ -75,7 +85,7 @@ export function useProposalWorkflowSessionController({
     try {
       if (await check()) {
         setOperation({
-          pending: false, label: "", error: null, result: "The owner confirmed the original update.",
+          pending: false, label: "", error: null, outcomeTitle: operation.outcomeTitle, result: "The original update was saved.",
           handoffResult: activeWorkflowStep === "handoff",
         });
       } else {
@@ -202,13 +212,13 @@ export function useProposalWorkflowSessionController({
         : "history",
     );
   };
-  const applyHandoffDraft = async () => {
+  const applyHandoffDraft = async (previous?:string) => {
     if (handoffReadOnly || !handoffCanApply) {
       return;
     }
 
-    const result = await onApplyHandoffDraft(activeHandoffDraft);
-    return result.complete;
+    const result = await onApplyHandoffDraft(activeHandoffDraft,previous);
+    return result.intakeRequest ?? result.complete;
   };
   const runFooterMove = async () => {
     if (!footerMove || footerMove.disabled) {
@@ -261,8 +271,8 @@ export function useProposalWorkflowSessionController({
     activeRouteSelectionDraft,
     activeTriageDraft,
     activeWorkflowStep,
-    applyHandoffDraft: () => runOperation("Sending handoff…", applyHandoffDraft,
-      "Handoff updated. Check the target status to see whether a review or another action is required.", activeHandoffDraft.notes),
+    applyHandoffDraft: (previous?:string) => runOperation("Sending handoff…", "Handoff updated", ()=>applyHandoffDraft(previous),
+      "Check the handoff status for any remaining steps.", activeHandoffDraft.notes),
     dispositionReadOnly,
     handoffReadOnly,
     handoffStepAvailable,
@@ -275,11 +285,11 @@ export function useProposalWorkflowSessionController({
     returnToRegister,
     returnToHub,
     runFooterMove: () => footerMove?.action === "record-triage-review"
-      ? runOperation("Recording review…", runFooterMove,
-        "Review recorded. Choose the proposal outcome and direction next.", activeTriageDraft.summary)
+      ? runOperation("Recording review…", "Review saved", runFooterMove,
+        "You can now choose what happens to this proposal.", activeTriageDraft.summary)
       : footerMove?.action === "record-disposition"
-        ? runOperation("Recording decision…", runFooterMove,
-          "Decision recorded. Open the next step to review what happens next.",
+        ? runOperation("Recording decision…", "Decision saved", runFooterMove,
+          "The decision is available in proposal history.",
           [
             activeDecisionDraft.outcome,
             activeDecisionDraft.notes,

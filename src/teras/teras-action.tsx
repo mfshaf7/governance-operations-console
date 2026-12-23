@@ -81,6 +81,7 @@ export function TerasActionButton({
         accentRgb && styles.actionButtonAccent,
         className,
       )}
+      data-dialog-initial-focus={props.autoFocus || undefined}
       data-emphasis={resolvedEmphasis}
       data-size={size}
       data-tone={resolvedTone}

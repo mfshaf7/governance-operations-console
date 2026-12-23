@@ -125,7 +125,7 @@ export function PrototypeMovementRequestStepPanel({
       }
       description={
         sourceDeliveryPacket
-          ? "Review the exact source packet before OOS applies the Delivery handoff."
+          ? "Check the approved scope before sending it to Delivery Intake."
           : movementRequestRecorded
           ? "Review the locally recorded request before opening the receipt trail."
           : "Review the prepared request before recording the local Prototype receipt."

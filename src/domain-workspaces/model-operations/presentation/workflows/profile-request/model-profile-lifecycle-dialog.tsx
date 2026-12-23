@@ -441,10 +441,12 @@ export function ModelProfileLifecycleDialog({
         title={unknown ? "Leave this profile change?" : "Discard this profile change draft?"}
         description={
           unknown
-            ? "The original submission may have been recorded. Recover the same request from history; leaving does not cancel it."
+            ? "Your change may already be saved. Reopen it in Manage Requests to check the result. Leaving does not cancel it."
             : "Unsaved form changes will be discarded. The current policy is unchanged."
         }
-        leaveLabel={unknown ? "Leave" : "Discard draft"}
+        destructive={!unknown}
+        keepEditingLabel={unknown ? "Stay here" : "Keep editing"}
+        leaveLabel={unknown ? "Leave review" : "Discard draft"}
         onKeepEditing={() => setLeave(false)}
         onLeave={onClose}
       />

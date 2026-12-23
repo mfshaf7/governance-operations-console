@@ -11,7 +11,7 @@ import {
 import { openExternalConsoleRoute } from "../../../../console-integration/external-route.ts";
 import { useOperationHistory, type useModelRuntime } from "../../live-runtime/use-model-runtime.ts";
 import { terminalModelStates, actionLabels, type ModelRuntimeOperation } from "../../work-model/model-runtime-contract.ts";
-import { describeEvent, eventStates, modelEventMetadata, operationTone, modelAccountChallengeMetadata, modelOperationGuidance, modelOperationMetadata } from "./model-runtime-control-view-model.ts";
+import { describeEvent, eventStates, modelEventMetadata, operationTone, modelAccountChallengeMetadata, modelCancellationMetadata, modelOperationGuidance, modelOperationMetadata } from "./model-runtime-control-view-model.ts";
 
 type Runtime = ReturnType<typeof useModelRuntime>;
 export const operationLabels: Record<ModelRuntimeOperation["state"], string> = {
@@ -97,6 +97,7 @@ export function ModelOperationHistory({ runtime, onClose, origin }: { runtime: R
 }
 
 function OperationControls({ runtime, operation }: { runtime: Runtime; operation: ModelRuntimeOperation }) {
+  const [cancelRevision, setCancelRevision] = useState<number | null>(null);
   if (terminalModelStates.has(operation.state)) return null;
   const locked = runtime.preview || runtime.pending || runtime.checkingOriginal;
   const login = operation.state === "awaiting-account" ? operation.account_login : null;
@@ -106,10 +107,24 @@ function OperationControls({ runtime, operation }: { runtime: Runtime; operation
       {login?.verification_url ? <TerasActionButton disabled={locked} onClick={() => openExternalConsoleRoute(login.verification_url)}>Open account sign-in</TerasActionButton> : null}
       {operation.state === "retryable" ? <TerasActionButton disabled={locked} onClick={() => void runtime.control("retry")}>Retry original request</TerasActionButton> : null}
       {["reconcile-original-operation", "review-owner-evidence"].includes(operation.next_action) ? <TerasActionButton disabled={locked} onClick={() => void runtime.control("reconcile")}>Reconcile original operation</TerasActionButton> : null}
-      {["awaiting-account", "retryable"].includes(operation.state) ? <TerasActionButton emphasis="secondary" disabled={locked} onClick={() => void runtime.control("cancel")}>Cancel operation</TerasActionButton> : null}
+      {operation.state === "awaiting-account" && <TerasActionButton emphasis="secondary" disabled={locked} onClick={() => void runtime.control("cancel")}>Cancel sign-in</TerasActionButton>}
+      {operation.state === "retryable" && <TerasActionButton emphasis="secondary" disabled={locked} onClick={() => setCancelRevision(operation.revision)}>Cancel operation</TerasActionButton>}
       {runtime.checkingOriginal ? <TerasLoadingState announceOnly label="Checking original request…" /> : null}
       <TerasActionButton emphasis="secondary" busy={runtime.checkingOriginal} busyLabel="Checking…" disabled={runtime.pending} onClick={() => void runtime.checkOriginal()}>Check original request</TerasActionButton>
     </TerasActionRow>
+    <TerasDialog open={cancelRevision !== null && cancelRevision === operation.revision && operation.state === "retryable"}
+      role="alertdialog" kicker="Model operations" title="Cancel this operation?"
+      description={`“${actionLabels[operation.request.action]}” will stay in history. You won’t be able to retry this request.`}
+      width="compact" height="content" contentOverflow="auto" onClose={() => setCancelRevision(null)}
+      actions={<>
+        <TerasActionButton autoFocus emphasis="secondary" onClick={() => setCancelRevision(null)}>Keep operation</TerasActionButton>
+        <TerasActionButton tone="danger" disabled={locked} onClick={() => {
+          setCancelRevision(null);
+          void runtime.control("cancel");
+        }}>Cancel operation</TerasActionButton>
+      </>}>
+      <TerasDialogMetadata ariaLabel="Operation to cancel" items={modelCancellationMetadata(operation)} />
+    </TerasDialog>
   </TerasFieldStack>;
 }
 

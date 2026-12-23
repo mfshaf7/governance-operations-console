@@ -201,19 +201,22 @@ export function ModelRegistrationsDialog({
           }}>Verify & register model</TerasActionButton></TerasActionRow>
       </TerasFieldStack>
     </TerasDialog>
-    <TerasDraftCloseGuardDialog open={open && removal !== null}
-      kicker="Model registrations" title={removal?.kind === "connection" ? "Unregister this connection?" : "Remove this model registration?"}
-      description={removalCurrent ? `${removal?.name} has no saved dependencies. This removes its registration from the Console configuration.`
-        : "The configuration changed. Review the current registration before trying again."}
-      keepEditingLabel="Cancel" leaveLabel={removalCurrent ? removal?.kind === "connection" ? "Unregister connection" : "Remove registration" : "Back to registrations"}
-      onKeepEditing={() => setRemoval(null)}
-      onLeave={() => {
-        if (removal && removalCurrent && !blocked) {
+    {open && removal && (removalCurrent && !blocked ?
+      <TerasDraftCloseGuardDialog open kicker="Model registrations"
+        title={removal.kind === "connection" ? "Unregister this connection?" : "Remove this model registration?"}
+        description={`${removal.name} has no saved dependencies. This removes its registration from the Console configuration.`}
+        keepEditingLabel="Cancel" leaveLabel={removal.kind === "connection" ? "Unregister connection" : "Remove registration"}
+        onKeepEditing={() => setRemoval(null)}
+        onLeave={() => {
           if (removal.kind === "connection") submit("backend.remove", { backend_id: removal.id });
           else submit("model.remove", { model_id: removal.id });
-        }
-        setRemoval(null);
-      }} />
+          setRemoval(null);
+        }} />
+      : <TerasDialog open kicker="Model registrations" title={removalCurrent ? "Registration unavailable" : "Registration changed"}
+          description="Nothing was submitted. Review the current registration before trying again."
+          width="compact" height="content" contentOverflow="auto" onClose={() => setRemoval(null)}
+          actions={<TerasActionButton onClick={() => setRemoval(null)}>Back to registrations</TerasActionButton>} />
+    )}
     {open && localRuntimeOpen && backend?.provider === "ollama" ? <LocalExceptionRuntimeDialog
       key={backend.backend_id + runtime.dataMode} backendId={backend.backend_id} mode={runtime.dataMode}
       registered={rows.map(row => row.model)} onClose={() => setLocalRuntimeOpen(false)} /> : null}
