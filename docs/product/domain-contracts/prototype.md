@@ -959,7 +959,8 @@ The workflow currently labeled `Movement Request` has internal progression:
 Without a source-authoritative packet, its output is a structured
 transition-intent draft, a prototype-local source record, and a projected
 current required action. It may use `request-recorded` only for a real local
-source record produced by that workflow. With an exact source packet, only the
+source record produced by that workflow. With an exact source packet, sending for review leaves the baseline in Studio.
+Only Delivery Intake acceptance may start application. Only the
 validated OOS application result may add the Delivery target, durable receipt,
 and `graduated` projection. A local receipt must never satisfy those states.
 A returned transition receipt is not terminal completion; it is return
@@ -1410,11 +1411,13 @@ baseline-approved
   -> Prepare Delivery Handoff
   -> versioned Prototype Delivery packet
   -> shared validation
+  -> pending Delivery Intake request
+  -> explicit acceptance and readiness check
   -> OOS Delivery application
   -> canonical adapter creates or reuses one Delivery Epic and backlinks
   -> durable application receipt
   -> graduated / review-only Prototype history
-  -> Delivery Intake continues the admitted Epic
+  -> Work Design continues the admitted Epic
 ```
 
 The Delivery handoff uses a fixed target and generated target ownership. It

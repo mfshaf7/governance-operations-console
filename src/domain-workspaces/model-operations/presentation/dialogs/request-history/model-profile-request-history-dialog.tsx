@@ -130,6 +130,7 @@ export function ModelProfileRequestHistoryDialog({ open, onClose, initialRequest
   }
   function chooseOriginal(id:string){if(!id||busy)return;if(frozen&&id!==selected?.request_id)return;if(reviewDirty&&!frozen)setRequestedSelection(id);else void loadOriginal(id);}
   function close() { if (frozen || reviewDirty) setLeaveRequested(true); else onClose(); }
+  const unconfirmed = Boolean(frozen && !definitiveFailure.current);
   const needsDecision = action === "approve" || action === "reject";
   const needsReason = needsDecision || action === "request-changes";
   const canApply = Boolean(selected && action && action !== "revise" && (!needsReason || reason.trim()) && (action !== "request-changes" || (requirements.length && requirements.every(r => r.summary.trim() && r.owner_repo.trim() && r.next_action.trim()))));
@@ -255,6 +256,24 @@ export function ModelProfileRequestHistoryDialog({ open, onClose, initialRequest
       onClose={() => setRevisionOpen(false)} onRecover={() => { setRevisionOpen(false); if (selected) void loadOriginal(selected.request_id); }}
       onUpdateDraft={(key, value) => setRevisionDraft(current => ({ ...current, [key]: value }))}
       onSubmit={async () => { try { const result = await execute(frozen ?? reviewedCommand(revisionDraft)); setRevisionResult(result); } catch (cause) { setRevisionOpen(false); throw cause; } }} />
-    <TerasDraftCloseGuardDialog open={leaveRequested||requestedSelection!==null} kicker="Original request" title={requestedSelection?"Discard this review draft?":"Leave this review?"} description={requestedSelection?"The unsaved review reason, decision evidence and requested changes will be discarded. The recorded request remains unchanged.":"The original request and any accepted service action remain recorded. Leaving does not cancel an unknown outcome. Recover the same request when returning."} leaveLabel={requestedSelection?"Discard draft":"Leave"} onKeepEditing={() => {setLeaveRequested(false);setRequestedSelection(null);}} onLeave={() => {setLeaveRequested(false);const id=requestedSelection;setRequestedSelection(null);if(id)void loadOriginal(id);else onClose();}} />
+    <TerasDraftCloseGuardDialog
+      open={leaveRequested || requestedSelection !== null}
+      kicker="Profile review"
+      title={unconfirmed ? "Leave this review?" : "Discard this review draft?"}
+      description={unconfirmed
+        ? "Your decision may already be saved. Reopen this request in Manage Requests to check the result."
+        : "Your review choice, reason and requested changes will be lost. The saved request will stay unchanged."}
+      destructive={!unconfirmed}
+      keepEditingLabel={unconfirmed ? "Stay here" : frozen ? "Back to review" : "Keep editing"}
+      leaveLabel={unconfirmed ? "Leave review" : "Discard draft"}
+      onKeepEditing={() => { setLeaveRequested(false); setRequestedSelection(null); }}
+      onLeave={() => {
+        const next = requestedSelection;
+        setLeaveRequested(false);
+        setRequestedSelection(null);
+        if (next) void loadOriginal(next);
+        else onClose();
+      }}
+    />
   </>;
 }

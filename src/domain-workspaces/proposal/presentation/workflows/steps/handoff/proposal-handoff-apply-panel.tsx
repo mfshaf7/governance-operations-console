@@ -19,6 +19,7 @@ import { ProposalWorkflowNote } from "../../session/proposal-workflow-note.tsx";
 import type { ProposalHandoffStepProjection } from "./proposal-handoff-step-view-model.ts";
 
 export function ProposalHandoffApplyPanel({
+  intakeLocked,
   draft,
   onCancelTargetApplication,
   onApplyDraft,
@@ -29,6 +30,7 @@ export function ProposalHandoffApplyPanel({
   routeSelectionDraft,
   targetApplication,
 }: {
+  intakeLocked?:boolean;
   draft: ProposalHandoffDraft;
   onCancelTargetApplication: () => void;
   onApplyDraft: () => void;
@@ -43,14 +45,14 @@ export function ProposalHandoffApplyPanel({
   const {
     canApply, handoffRecorded, primaryActionLabel, repositoryGateBlocked, targetApplicationCanCancel, workflowBlocked,
   } = projection;
-  const readOnly = handoffRecorded || workflowBlocked || repositoryGateBlocked;
+  const readOnly = intakeLocked || handoffRecorded || workflowBlocked || repositoryGateBlocked;
   const review = targetApplication?.review;
   const notesReadOnly = readOnly || Boolean(preparedHandoff || targetApplication);
   const noteLabel = preparedHandoff?.excerpt ? "Handoff note excerpt" : "Handoff notes";
   const notes = preparedHandoff ? preparedHandoff.notes : handoffRecorded && !previewMode ? null : draft.notes;
   const reviewOpen = review?.state === "open" && review.repository === "workspace-prototype-studio";
   const guidance = routeSelectionDraft.routeTarget === "Delivery"
-    ? "Delivery records Intake automatically. Continue in Work Design."
+    ? "Send this proposal to Delivery Intake for review. Work Design starts after acceptance."
     : previewMode ? "Preview records the handoff locally." : "This opens a pull request for review in Prototype Studio.";
 
   return (
@@ -109,7 +111,7 @@ export function ProposalHandoffApplyPanel({
       <TerasDialog
         actions={(
           <TerasActionRow>
-            <TerasActionButton emphasis="secondary" onClick={() => setConfirmCancel(false)}>Keep review</TerasActionButton>
+            <TerasActionButton autoFocus emphasis="secondary" onClick={() => setConfirmCancel(false)}>Keep review</TerasActionButton>
             <TerasActionButton tone="danger" onClick={() => { setConfirmCancel(false); onCancelTargetApplication(); }}>Cancel handoff</TerasActionButton>
           </TerasActionRow>
         )}

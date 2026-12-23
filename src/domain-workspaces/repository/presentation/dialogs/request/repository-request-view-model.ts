@@ -112,6 +112,24 @@ export function repositoryCreationHistoryEntry(result: RepositoryCustodyWorkflow
   };
 }
 
+export function repositoryResultDetails(result: RepositoryCustodyWorkflowResult, fromHistory: boolean, proposal?: string): TerasMetadataItem[] {
+  const { request, receipt } = result;
+  const details: TerasMetadataItem[] = [];
+  if (result.status === "succeeded" || request.action === "link-existing") {
+    const ref = request.requested_custody.workspace_owner_ref;
+    details.push({ label: "Workspace repository", value: repositoryWorkspaceName(ref) ?? ref });
+  }
+  if (result.status === "succeeded" && request.action === "provision-new") {
+    const { visibility, description } = request.provisioning;
+    const label = { private: "Private", internal: "Internal", public: "Public" }[visibility];
+    details.push({ label: "Requested visibility", value: label });
+    if (proposal) details.push({ label: "Requested by Proposal", value: proposal });
+    if (fromHistory && description?.trim()) details.push({ label: "Original purpose", value: description });
+  }
+  if (receipt) details.push({ label: "Recorded", value: formatTimelineTimestamp(receipt.completed_at) });
+  return details;
+}
+
 export function repositoryProvisioningResultMetadata(
   result: RepositoryCustodyWorkflowResult,
 ): TerasMetadataItem[] {

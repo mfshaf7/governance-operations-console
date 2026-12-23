@@ -37,7 +37,7 @@ export function deliveryWorkspaceSummaryTitle(
     case "pi-planning":
       return "PI Planning";
     case "intake":
-      return "Intake overview";
+      return "Intake receipts";
     case "catalog":
       return "Delivery Catalog";
     case "refinement":
@@ -93,9 +93,9 @@ export function deliveryWorkspaceSummaryStats({
     case "intake":
       if (live) return [
         { id: "receipts", label: "Recorded", tone: "ok", value: String(handoffCounts?.consumed ?? "—"),
-          detail: "Handoffs with a verified receipt matching this search, origin and repository filters." },
-        { id: "unverified", label: "Unverified", tone: handoffCounts?.unverified ? "warn" : "muted",
-          value: String(handoffCounts?.unverified ?? "—"), detail: "Handoffs without a verified receipt matching this search, origin and repository filters." },
+          detail: "Linked Epics with a matching receipt for these filters." },
+        { id: "unverified", label: "Unverified", tone: handoffCounts?.unverified ? "info" : "muted",
+          value: String(handoffCounts?.unverified ?? "—"), detail: "Linked Epics without a verified receipt for these filters. A missing receipt does not indicate failure." },
       ];
       return intakeWorkspaceSummaryStats(model);
     case "work-design":

@@ -93,7 +93,8 @@ Surface responsibilities:
 
 - Home shows workspace health, attention queue, recent activity, and the
   inline governed advisor for bounded Delivery-level context.
-- Intake consumes accepted source into a delivery package shell.
+- Intake [shows linked Epics and their original receipts](../delivery-history-inspection.md#check-how-an-epic-reached-delivery).
+  An approved transfer from Proposals or Prototype Studio creates or reuses the package.
 - Work Design shapes the package through context brief, Context Board, Build
   Tree, draft review, and local apply receipt.
 - Refinement makes the Work Design handoff backend-safe and execution-ready
@@ -237,13 +238,16 @@ truth.
 
 ## Delivery Ingress Boundary
 
-Every accepted source enters Delivery through a Delivery-owned ingress
-application; no source domain writes Delivery Intake directly. The supported
-Proposal and Prototype handoffs create or reuse the Delivery shell and record
-their target receipt during that application. The native Intake history projects
-the verified reciprocal handoff as `consumed`. A completed handoff therefore
-appears in Intake History and is available to Work Design without a second
-manual Intake approval.
+Sending an approved source records an Intake request. Open **Delivery → Intake →
+For review** to decide. Only acceptance can invoke the Delivery service to
+create or link one Epic. The sender and reviewer are recorded independently.
+An operator may perform both actions in a single-operator installation. A
+decision is explicit even then. The request stays pending until an operator acts.
+Decline requires a reason. Only its sender can withdraw a pending request.
+
+See [Intake decisions and history](../delivery-history-inspection.md#review-a-delivery-request)
+for the operator steps. An installed older Console and broker must be upgraded
+together with writes paused. Review both caller bindings before enabling writes.
 
 For Proposal-to-Delivery, the ingress receipt completes the cross-domain
 handoff and binds the Proposal backlink to the Delivery Epic. Intake History
@@ -257,15 +261,14 @@ Prototype to project `graduated`. Intake History exposes that admitted source
 and target receipt; the operator continues planning in Work Design. Intake does
 not duplicate target creation or determine whether Prototype graduation completed.
 
-Existing pending/retry intake states retain their supported recovery behavior.
-This wording does not turn a prepared, blocked or failed handoff into a received
-source, invent missing receipts, or alter any source or execution gate.
+The private service request states are pending, applying, accepted, declined
+and withdrawn. Applying means an acceptance needs confirmation. Only the
+same operator can continue that operation. A receipt proves a target. An
+Intake request alone cannot update a Proposal to applied or a Prototype to
+graduated. Prior linked Epics never become pending requests.
 
-Intake operational states are limited to:
-
-- `needs_consume`
-- `consume_failed`
-- `consumed`
+The older needs_consume, consume_failed and consumed states describe the
+disconnected model and retained receipt projections only.
 
 Invalid or source-incomplete packets remain with their source domain and must
 not enter Intake as blocked or parked records. Technical Consume failure stays
@@ -964,13 +967,10 @@ Refinement metadata, gates and routes come from its current owner packet,
 labelled separately from original runs and operator decisions. See
 [Delivery history inspection](../delivery-history-inspection.md).
 
-In Delivery, open Intake to find any recorded or unverified handoff. Search by
-Epic number, title or source. Choose a workspace to narrow the results.
-Recorded and Unverified count the matching handoffs across pages. The selected
-card and status menu control the same list. A missing proof stays unverified.
-Choose Inspect for a single two-panel receipt. Expand Technical details for
-original references. A pending handoff stays in Proposal or Prototype. A
-historical receipt cannot start work or submit the handoff again.
+In Delivery, open **Intake → Linked Epics** to inspect a recorded or
+unverified source. Search by Epic number, title or source. Filter by origin,
+repository or status. Choose Inspect to see the evidence for one Epic.
+New requests and their decisions have separate views.
 
 Home shows verified Intake activity for current and parked work. It declares
 partial coverage and identifies undated receipts separately. Open a receipt
@@ -978,7 +978,7 @@ from Home or use Execution to inspect the package timeline. Work Design,
 Refinement and Execution retain their own History controls and read-only
 access to completed work. A source section may be unavailable independently.
 
-The register uses GET `/v1/delivery-intake/register`. A receipt uses the exact
+The linked register uses GET `/v1/delivery-intake/register`. A receipt uses the exact
 target on GET `/v1/delivery-intake/sources`. History uses GET
 `/v1/delivery-initiatives/{delivery_id}/history`. Keep the exact receipt, the
 activity page and the register separate. See the
@@ -1045,12 +1045,12 @@ Choose All activity or My activity, an area and a search term. Select an
 event to check its source, outcome and evidence before opening the related
 item. A partial coverage notice means some events could not be verified.
 In Intake, **Inspect** opens the exact handoff summary. Expand Original
-evidence under Receipt. Pending handoffs stay in Proposals or Prototype Studio.
+evidence under Receipt. Pending handoffs appear under For review.
 
 The review site uses sample responses. The paired service implementation
 reads verified activity from scoped Delivery root journals. It can report
 partial coverage and does not guarantee every child event. The overview
-uses a handoff count only when available. Intake reads its own origin totals.
+uses a count of pending and interrupted requests. Linked Epics counts receipts separately.
 Check the deployed routes and the active operator binding before release.
 
 When Home opens a package, use **Back to Home** where offered or select **Home**

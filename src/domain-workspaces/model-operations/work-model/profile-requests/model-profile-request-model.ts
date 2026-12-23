@@ -67,6 +67,6 @@ export function modelProfileReferenceFields(source: ModelProfileRequestProjectio
 }
 
 export function modelProfileRequestResultSummary(result:ModelProfileRequestProjection) {
-  return [{label:"Review",value:result.review_state.replace(/-/g," ")},{label:"Implementation",value:result.fulfillment_state.replace(/-/g," ")},{label:"Next action",value:result.next_action.replace(/-/g," ")}];
+  return [{label:"Profile",value:result.request.profile_intent.display_name},{label:"Review",value:result.review_state.replace(/-/g," ")},{label:"Implementation",value:result.fulfillment_state.replace(/-/g," ")},{label:"Next action",value:result.next_action.replace(/-/g," ")}];
 }
 export function modelProfileOriginalRequestMetadata(draft:ModelProfileRequestDraft) {return [{label:"Original request",value:draft.requestId}];}

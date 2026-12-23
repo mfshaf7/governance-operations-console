@@ -1,8 +1,11 @@
 "use client";
 
+import type {useIntakeStatus} from "../../../../../operation-integrations/use-intake-status.ts";
+import {requestMessage} from "../../../../../operation-contracts/delivery-request.ts";
 import type { TargetCheck } from "../../../../live-runtime/use-proposal-target-read.ts";
 import {
   TerasActionButton,
+  TerasActionRow,
   TerasContentFrame,
   TerasSubjectHero,
   TerasZone,
@@ -26,6 +29,7 @@ import { ProposalHandoffSummaryPanel } from "./proposal-handoff-summary-panel.ts
 import { proposalHandoffReceivedRecord, proposalHandoffStepProjection } from "./proposal-handoff-step-view-model.ts";
 
 export function ProposalHandoffStep({
+  intake,
   confirmedHandoff,
   decisionDraft,
   previewMode = true,
@@ -50,6 +54,7 @@ export function ProposalHandoffStep({
   triageDraft,
   workflowReady = true,
 }: {
+  intake:ReturnType<typeof useIntakeStatus>;
   previewMode?:boolean;
   confirmedHandoff: ConfirmedProposalHandoff | null;
   decisionDraft: ProposalDecisionDraft;
@@ -58,7 +63,7 @@ export function ProposalHandoffStep({
   onCancelTargetApplication: () => void;
   onChangeDraft: (draft: ProposalHandoffDraft) => void;
   onOpenDetails: () => void;
-  onOpenHandoffDestination?: (handoff: ConfirmedProposalHandoff) => void;
+  onOpenHandoffDestination?: (handoff: ConfirmedProposalHandoff,view?:"intake") => void;
   onOpenRepositorySurface?: (proposalId: string, notes?: string) => void;
   onSelectStep: (step: ProposalWorkflowNavigationTarget) => void;
   proposal: ProposalWorkspaceScenario;
@@ -88,6 +93,13 @@ export function ProposalHandoffStep({
     targetApplicationPending,
     workflowReady,
   });
+  if(!waitingForRepository && !confirmedHandoff && (intake.failed||intake.pending||intake.row)){
+    projection.canApply &&= !intake.locked;
+    projection.primaryActionLabel=intake.failed?"Check unavailable":intake.pending?"Checking…":intake.previous?"Send again for review":"Sent to Intake";
+    projection.confirmation={title:"Delivery Intake",checking:intake.pending,
+      description:intake.row?requestMessage(intake.row):intake.failed?"Check the previous handoff before sending another.":"Checking for an existing handoff…",
+      statusLabel:intake.pending?"Checking":intake.failed?"Unavailable":intake.previous?"Closed":"Sent",tone:intake.failed?"warn":"info"};
+  }
   const {
     confirmation,
     handoffRecorded,
@@ -96,7 +108,7 @@ export function ProposalHandoffStep({
   } = projection;
   const receivedRecord = proposalHandoffReceivedRecord(confirmedHandoff);
   const triageSummary = proposal.recordedTriage?.summary ?? (triageDraft.appliedAt ? triageDraft.summary : "");
-  const gateAction = waitingForRepository && onOpenRepositorySurface ? (
+  const gateAction = intake.failed?<TerasActionButton onClick={intake.refresh}>Retry</TerasActionButton>:waitingForRepository && onOpenRepositorySurface ? (
     <TerasActionButton
       data-proposal-open-repository-control-action="true"
       onClick={() => onOpenRepositorySurface(proposal.id, draft.savedAt ? draft.notes : undefined)}
@@ -106,9 +118,11 @@ export function ProposalHandoffStep({
   ) : targetCheck && targetCheck.state !== "checking" && !handoffRecorded && !workflowBlocked ? (
     <TerasActionButton onClick={targetCheck.retry}>Retry</TerasActionButton>
   ) : confirmedHandoff && receivedRecord && onOpenHandoffDestination ? (
+    <TerasActionRow>
+    {confirmedHandoff.target==="delivery"?<TerasActionButton emphasis="secondary" onClick={()=>onOpenHandoffDestination(confirmedHandoff,"intake")}>Intake History</TerasActionButton>:null}
     <TerasActionButton onClick={() => onOpenHandoffDestination(confirmedHandoff)}>
       {receivedRecord.actionLabel}
-    </TerasActionButton>
+    </TerasActionButton></TerasActionRow>
   ) : undefined;
 
   function updateDraft(patch: Partial<ProposalHandoffDraft>) {
@@ -164,6 +178,7 @@ export function ProposalHandoffStep({
           <ProposalWorkflowConfirmationPanel action={gateAction} confirmation={confirmation} kicker={waitingForRepository ? "Before handing off" : "Handoff confirmation"} />
           {waitingForRepository ? null : (
             <ProposalHandoffApplyPanel
+              intakeLocked={intake.locked}
               draft={draft}
               onCancelTargetApplication={onCancelTargetApplication}
               onApplyDraft={onApplyDraft}

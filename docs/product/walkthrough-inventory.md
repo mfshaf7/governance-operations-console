@@ -1,8 +1,10 @@
 # Console walkthrough inventory
 
-**Inventory updated 22 December 2026 · Next review — [Model Operations](#model-operations)**
+**Inventory updated 23 December 2026 · Next review — [Intake](#intake)**
 
-On 22 December the [Model Operations](#model-operations) updates went live. The installed test used a temporary permission profile, changed providers and restored the original settings. The local model rejected a short message. The Console also reported connection errors while work continued, and could not verify a profile it was already using. These observations are from Console #234, before the follow-up release.
+The 23 December [Intake](#intake) preview distinguishes eight receipts from 37 Proposal links. It also corrects the [Home](#home) return path and two messages in [Proposal](#proposal). The installation is unchanged. Review the preview before publication. Each other Delivery area still requires its own walkthrough.
+
+On 22 December the installed [Model Operations](#model-operations) walkthrough passed for one local operator. Gemma and Codex each replied through Agent Console. Restoring the original settings preserved all six permission profiles and ten tasks. The separate startup issue is recorded under [System Health](#system-health).
 
 On 21 December the installed Console passed the [Proposal](#proposal) waiting checks and the [Repository Control](#repository-control) walkthrough for the local operator. The GitHub check used one authorized test repository. The [future release inventory](#future-release-inventory) keeps installation, unattended startup and broader account testing separate.
 
@@ -12,26 +14,26 @@ Dates in these tables are from **2026**. Each cell dates the evidence behind its
 
 | Surface | Design | Usability | Workflow | Accuracy | Data loading | Performance | Recovery | Verification |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [Primary Console](#primary-console) | Passed · 06 Dec | Passed · 06 Dec | Partial · 19 Dec | Open · 20 Dec | Open · 20 Dec | Open · 20 Dec | Preview · 20 Dec | Partial · 19 Dec |
-| [Proposal](#proposal) | Passed · 21 Dec | Passed · 21 Dec | Passed · 20 Dec | Passed · 20 Dec | Passed · 20 Dec | Passed · 20 Dec | Passed · 20 Dec | Passed · 20 Dec |
-| [Repository Control](#repository-control) | Passed · 21 Dec | Passed · 21 Dec | Passed · 21 Dec | Passed · 21 Dec | Passed · 21 Dec | Passed · 21 Dec | Passed · 21 Dec | Passed · 21 Dec |
-| [Model Operations](#model-operations) | Passed · 22 Dec | Passed · 22 Dec | Open · 22 Dec | Reopened · 22 Dec | Passed · 22 Dec | Passed · 22 Dec | Reopened · 22 Dec | Open · 22 Dec |
-| [Delivery](#delivery) | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Open · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Open · 19 Dec | Partial · 19 Dec |
+| [Primary Console](#primary-console) | Preview · 23 Dec | Preview · 23 Dec | Partial · 19 Dec | Open · 20 Dec | Open · 20 Dec | Open · 20 Dec | Preview · 23 Dec | Partial · 19 Dec |
+| [Proposal](#proposal) | Preview · 23 Dec | Preview · 23 Dec | Passed · 20 Dec | Preview · 23 Dec | Passed · 20 Dec | Passed · 20 Dec | Preview · 23 Dec | Preview · 23 Dec |
+| [Repository Control](#repository-control) | Preview · 23 Dec | Preview · 23 Dec | Passed · 21 Dec | Passed · 21 Dec | Passed · 21 Dec | Passed · 21 Dec | Preview · 23 Dec | Preview · 23 Dec |
+| [Model Operations](#model-operations) | Preview · 23 Dec | Preview · 23 Dec | Preview · 23 Dec | Preview · 23 Dec | Passed · 22 Dec | Passed · 22 Dec | Preview · 23 Dec | Preview · 23 Dec |
+| [Delivery](#delivery) | Open · 23 Dec | Open · 23 Dec | Open · 23 Dec | Open · 23 Dec | Partial · 19 Dec | Open · 23 Dec | Open · 23 Dec | Partial · 19 Dec |
 | [Prototype Studio](#prototype-studio) | Pending | Pending | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec |
 | [Product Portfolio](#product-portfolio) | Pending | Pending | Partial · 19 Dec | Open · 19 Dec | Open · 19 Dec | Partial · 19 Dec | Open · 19 Dec | Partial · 19 Dec |
 | [Orchestration](#orchestration) | Pending | Pending | Partial · 19 Dec | Open · 19 Dec | Open · 19 Dec | Partial · 19 Dec | Open · 19 Dec | Partial · 19 Dec |
 | [Lifecycle Transitions](#lifecycle-transitions) | Pending | Pending | Partial · 19 Dec | Open · 20 Dec | Open · 20 Dec | Partial · 19 Dec | Preview · 20 Dec | Partial · 19 Dec |
 | [Workspace Registry](#workspace-registry) | Pending | Pending | Partial · 19 Dec | Partial · 19 Dec | Open · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec |
-| [Dev Integration](#dev-integration) | Pending | Pending | Partial · 19 Dec | Preview · 19 Dec | Preview · 19 Dec | Partial · 19 Dec | Preview · 19 Dec | Preview · 19 Dec |
-| [Governed Releases](#governed-releases) | Pending | Pending | Partial · 19 Dec | Preview · 19 Dec | Preview · 19 Dec | Partial · 19 Dec | Preview · 19 Dec | Preview · 19 Dec |
+| [Dev Integration](#dev-integration) | Pending | Pending | Partial · 19 Dec | Open · 22 Dec | Open · 22 Dec | Partial · 19 Dec | Open · 22 Dec | Partial · 22 Dec |
+| [Governed Releases](#governed-releases) | Pending | Pending | Partial · 19 Dec | Open · 22 Dec | Open · 19 Dec | Partial · 19 Dec | Open · 22 Dec | Partial · 22 Dec |
 
 ## Delivery areas
 
 | Surface | Design | Usability | Workflow | Accuracy | Data loading | Performance | Recovery | Verification |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [Home](#home) | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec |
-| [Intake](#intake) | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec |
-| [Work Design](#work-design) | Pending | Open · 19 Dec | Partial · 19 Dec | Preview · 19 Dec | Preview · 19 Dec | Partial · 19 Dec | Open · 19 Dec | Preview · 19 Dec |
+| [Home](#home) | Partial · 19 Dec | Partial · 19 Dec | Open · 23 Dec | Partial · 19 Dec | Partial · 19 Dec | Open · 23 Dec | Partial · 19 Dec | Partial · 19 Dec |
+| [Intake](#intake) | Preview · 23 Dec | Preview · 23 Dec | Preview · 23 Dec | Preview · 23 Dec | Preview · 23 Dec | Partial · 23 Dec | Preview · 23 Dec | Partial · 23 Dec |
+| [Work Design](#work-design) | Pending | Open · 19 Dec | Partial · 19 Dec | Open · 19 Dec | Open · 19 Dec | Partial · 19 Dec | Open · 19 Dec | Partial · 19 Dec |
 | [Refinement](#refinement) | Pending | Pending | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Pending | Partial · 19 Dec | Partial · 19 Dec |
 | [PI Planning](#pi-planning) | Pending | Pending | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Pending | Partial · 19 Dec |
 | [Execution](#execution) | Pending | Pending | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec |
@@ -43,11 +45,11 @@ Review shared behavior once and check each use in context. Add a row when a nest
 
 | Surface | Design | Usability | Workflow | Accuracy | Data loading | Performance | Recovery | Verification |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [System Health](#system-health) | Passed · 10 Dec | Passed · 10 Dec | Partial · 10 Dec | Partial · 10 Dec | Partial · 10 Dec | Pending | Partial · 10 Dec | Partial · 10 Dec |
+| [System Health](#system-health) | Passed · 10 Dec | Passed · 10 Dec | Partial · 10 Dec | Partial · 10 Dec | Partial · 10 Dec | Pending | Open · 22 Dec | Partial · 10 Dec |
 | [Governance Activity](#governance-activity) | Passed · 18 Dec | Passed · 18 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec |
 | [AI Activity and advisors](#ai-activity-and-advisors) | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec | Partial · 19 Dec |
 | [Source editor and import](#source-editor-and-import) | Pending | Pending | Partial · 30 Nov | Pending | Pending | Pending | Partial · 30 Nov | Partial · 30 Nov |
-| [Shared interface patterns](#shared-interface-patterns) | Passed · 18 Dec | Partial · 18 Dec | Partial · 18 Dec | Partial · 18 Dec | Partial · 18 Dec | Pending | Partial · 18 Dec | Partial · 18 Dec |
+| [Shared interface patterns](#shared-interface-patterns) | Preview · 23 Dec | Partial · 18 Dec | Partial · 18 Dec | Partial · 18 Dec | Partial · 18 Dec | Pending | Partial · 18 Dec | Partial · 18 Dec |
 
 ## Reading the inventory
 
@@ -62,9 +64,10 @@ An unresolved finding determines the status of the affected check. An unresolved
 
 ## During every walkthrough
 
-1. **Before starting**, read the row and evidence, check the current revision and name the task, entry point, selected record and primary question. Check outstanding issues before repeating a passed exercise.
+1. **Before starting**, use the latest published code and current standards. Record the published and installed versions. Read the row and evidence, then name the task, entry point, selected record and primary question. Reproduce earlier findings before choosing a repair. Treat old previews as historical examples only. Check outstanding issues before repeating a passed exercise.
    - Before choosing how to load data, use the [read checklist](register-read-model.md#walkthrough-checklist) to compare the closest completed walkthrough for the same task. Record the decision under **Data loading** and the measurements under **Performance**. One comparison can cover screens that share the same read.
 2. **At every screen you actually visit**, look across the other columns too. Use 2560 × 1440 at 100% for this review. Capture before and after examples for visual changes. Check the loaded and intermediate state, panel hierarchy, spacing, text, actions, counts, focus, feedback and return path. Keep track of tabs, dialogs, advisors and states you did not reach.
+   - For confirmations, check the actual consequence before choosing a prompt, review or result. Exercise a clean exit, unsaved input, Escape, safe initial focus, a delayed reply, a changed record, an interrupted submission and a failed refresh after success where applicable. Count writes and verify the next destination. Record why a longer approval review is needed.
 3. **When something looks wrong**, reproduce it. Compare the current contract, the last accepted example and other users of the same component. Distinguish a deliberate exception, a stale test, a missing prerequisite and a product defect. Keep an unconfirmed observation as a question with the next test.
 4. **Reopen only the affected check.** Record the date, surface, exact view, observed and expected result, revision and evidence. Preserve previous passes and list other affected callers. Address a confirmed regression before depending on the affected behavior. Discuss a change to an approved pattern before implementing it.
 5. **After repair**, repeat the failing case and the adjacent states. Update the row and append the result, including the test, operator decision, release reference and what was actually verified live. Carry remaining limits forward. An isolated pass can move a fix to Preview. Record publication and live verification separately. When a walkthrough reaches review, include one dated result and a reason for each of the eight checks in its evidence. Use the same wording and order as the row. Preserve the scope of earlier approvals.
@@ -128,6 +131,8 @@ The first walkthrough focused on design and task usability. The subsequent read 
 
 ### Primary Console
 
+**Confirmation trial · 23 December 2026 · Preview.** Operator account edits and unsent messages now say what leaving loses. Keeping edits has initial focus. Other open Primary Console findings remain separate. Local desktop checks used controlled replies on Console base `a06a81d` with the Intake preview. The operator accepted the shared confirmation design on 23 December. Installed verification remains open.
+
 **Reviewed.** [Primary and shared controls](https://github.com/mfshaf7/governance-operations-console/pull/214) covered Pulse, Command Center, Focus, resource details, activity, account and agent interactions. [Attention changes](https://github.com/mfshaf7/governance-operations-console/pull/222) separated action entries from totals. System Health has its own row. Account setup remains a separate decision. Settings was reserved in the historical review.
 
 **20 December 2026 · Proposal coverage.** In the local preview, Pulse and Focus use one set of counts. Both reached page two in the 10,000-decision check. Focus found a late title in one request after loading. Other sources were deliberately unavailable. A temporary failure offered Retry. Access denial cleared the list and search results. Confirm mixed sources and access on the installed build. See the [shared Proposal diagram](#proposal) for Pulse and Focus.
@@ -140,6 +145,10 @@ The first walkthrough focused on design and task usability. The subsequent read 
 
 ### Proposal
 
+**Confirmation trial · 23 December 2026 · Preview.** The result names the saved review, the proposal and the destination. An interrupted update offers a check of the original request. A changed proposal retains the original input. Escape on the warning keeps edits. The separate Intake receipt still shows that acceptance is pending. Local desktop checks used controlled replies on Console base `a06a81d` with the Intake preview. The operator accepted the shared confirmation design on 23 December. Installed verification remains open.
+
+**Accuracy reopened · 23 December.** Opening a linked Proposal from Intake exposed a history prompt that claimed a recorded transfer when only a link was known. The preview preserves the History action and describes the link only. The confirmation also claimed every new handoff created an Epic, even when the service reused one. It now confirms the handoff and the target number. The browser test intercepted the application and opened Intake History with one focused read. The original summary remains available after closing the confirmation. Recheck after publication. The other dated results retain their earlier scope.
+
 **Installed check · 21 December 2026 · Waiting feedback.** [Console #230](https://github.com/mfshaf7/governance-operations-console/pull/230) shipped the accepted changes with Repository Control. At 2560 × 1440 the register showed 45 visible and three retired proposals. A delayed read kept the first page in place, disabled Next and animated the footer. The next page started at 26. A browser-only interruption showed distinct animated save and outcome checks. Reduced motion stopped the animation. The draft survived. The browser intercepted both the submission and the lookup. No new proposal was recorded. The installed Hub, history and request list opened. The delayed totals and handoff examples below used controlled replies. All other 20 December results retain their original scope.
 
 **Preview review · 21 December 2026.** The operator accepted the changes after inspection found text-only waits and an interrupted save that appeared to submit again.
@@ -149,18 +158,18 @@ The first walkthrough focused on design and task usability. The subsequent read 
 
 **Installed check · 20 December 2026 · 11:50 MYT.** The [published update](https://github.com/mfshaf7/governance-operations-console/pull/228) was verified on Console `e41312b`, workflow service `3c2a580` (#466) and security review `9e63298` (#545). These identify the software tested before this evidence was published.
 
-**Walkthrough results · 20 December 2026.** Completed for one local operator at 2560 × 1440. The ordinary browser run used reads only and recorded no browser or API errors. It included Pulse, Focus, governance activity, capture and the paths below. Tests of submissions and failures used controlled conditions.
+**Earlier walkthrough · 20 December 2026.** Completed for one local operator at 2560 × 1440. The ordinary browser run used reads only and recorded no browser or API errors. It included Pulse, Focus, governance activity, capture and the paths below. Tests of submissions and failures used controlled conditions.
 
 | Check | Dated result | Evidence and remaining work |
 | --- | --- | --- |
-| Design | Passed · 21 Dec | See the installed waiting checks above. Earlier result on 20 Dec. The operator accepted the Hub, capture, workflow fields, connected views and both revised searches. Checked the installed desktop at 2560 × 1440. Both searches keep their space without a counter. |
-| Usability | Passed · 21 Dec | See the installed waiting checks above. Earlier result on 20 Dec. The title and context show counts below the fields. The four workflow fields warn about oversized drafts. Search stops at 200 in the register and 128 in the repository picker. Neither search shows a countdown. The picker check used controlled data on the installed interface. |
+| Design | Preview · 23 Dec | See the confirmation trial above. Earlier result on 21 Dec. See the installed waiting checks above. Earlier result on 20 Dec. The operator accepted the Hub, capture, workflow fields, connected views and both revised searches. Checked the installed desktop at 2560 × 1440. Both searches keep their space without a counter. |
+| Usability | Preview · 23 Dec | See the confirmation trial above. Earlier result on 21 Dec. See the installed waiting checks above. Earlier result on 20 Dec. The title and context show counts below the fields. The four workflow fields warn about oversized drafts. Search stops at 200 in the register and 128 in the repository picker. Neither search shows a countdown. The picker check used controlled data on the installed interface. |
 | Workflow | Passed · 20 Dec | Controlled browser and service checks covered accept, park, reject, repository choices, Studio, direct Delivery, recovery and duplicate prevention. Installed reads covered repository requests, the Delivery list, closed History and return to Hub. No new live handoff was created. |
-| Accuracy | Passed · 20 Dec | Two complete reads agreed on the order of 48 distinct proposals. Three retired explain the displayed 45. The installed service accepted valid 200-unit searches including a lowercase expansion and rejected 201. Clearing to spaces restored the first page. |
+| Accuracy | Preview · 23 Dec | A confirmed Delivery link alone no longer claims a handoff receipt. Verify the linked Proposal after publication. On 20 December, two complete reads agreed on the order of 48 distinct proposals. Three retired explain the displayed 45. The installed service accepted valid 200-unit searches including a lowercase expansion and rejected 201. Clearing to spaces restored the first page. |
 | Data loading | Passed · 20 Dec | Each of five openings on the installation used one register request. Paging at 25, 50 and 100 matched the source. Unchanged pages sent no rows. Controlled checks covered counting after 100 records and navigation from the last visible row. |
 | Performance | Passed · 20 Dec | Five openings per installed version, measured from the same click. Median time to rows changed from 1,028 to 1,286 ms and to verified totals from 2,045 to 1,286 ms. See the separate 10,000-record comparison below. |
-| Recovery | Passed · 20 Dec | A denial simulated in the browser cleared the protected list and title. Retry read the original from the installed service. Controlled checks covered damaged summaries, concurrent changes, late responses, interrupted capture and lost access. |
-| Verification | Passed · 20 Dec | Checked the shared read diagram below against the installed revisions on 20 December. Verified the active versions, scheduled checks, private search index, both backup copies and the live browser paths. The release scope below distinguishes the remaining qualification work. |
+| Recovery | Preview · 23 Dec | See the confirmation trial above. Earlier result on 20 Dec. A denial simulated in the browser cleared the protected list and title. Retry read the original from the installed service. Controlled checks covered damaged summaries, concurrent changes, late responses, interrupted capture and lost access. |
+| Verification | Preview · 23 Dec | See the confirmation trial above. Earlier result on 20 Dec. Checked the shared read diagram below against the installed revisions on 20 December. Verified the active versions, scheduled checks, private search index, both backup copies and the live browser paths. The release scope below distinguishes the remaining qualification work. |
 
 **Release scope · 20 December 2026 · Local installation verified for reads.**
 Include capture, triage, review, search, history and handoff. The Console
@@ -225,6 +234,8 @@ With 10,000 simulated proposals and no added delay, eight openings per version g
 
 ### Repository Control
 
+**Confirmation trial · 23 December 2026 · Preview.** Creating and linking use one verified result panel. Item 9 shows the GitHub link, workspace name, requested visibility and recording time. Creation history keeps the original purpose and source proposal when present, and directs the user to Registry to check current status. A failed creation retains its original settings for resumption or correction. A missing confirmation directs the operator to check the existing link. Returning from an uncertain verification save is neutral. Creation, linking, archive impact and plan reviews retain their own evidence. Local desktop checks used controlled replies on Console base `a06a81d` with the Intake preview. The operator accepted the shared confirmation design on 23 December. Installed verification remains open.
+
 **Installed check · 21 December 2026 · 18:25 MYT.** The local single-operator Console ran [#230](https://github.com/mfshaf7/governance-operations-console/pull/230) at `e8431262` with workflow service `5d083705`, Control Fabric `6c5226a5`, Workspace Governance `2fc365da`, Platform `a070ce8d` and Security `7a36e11c`. The supervisor reported current data and scheduled credential renewal succeeded. Both recovery copies included nine independent volumes and an inventory of eleven databases. The checks below apply to this release.
 
 - **GitHub.** A dedicated grant covered one private test repository. The server reported no recorded conflicts. The operator-approved archive and immediate unarchive both succeeded through the installed Console. Readback showed archived, then active. A separate GitHub check confirmed the same private repository was active. Reopening Repository History showed both events. The restore receipt refers to the archive receipt. The independent check revoked its temporary token.
@@ -288,14 +299,14 @@ registration form separately during the [Workspace Registry walkthrough](#worksp
 
 | Check | Dated result | Evidence and remaining work |
 | --- | --- | --- |
-| Design | Passed · 21 Dec | See the waiting feedback and history reviews above. Earlier result on 21 Dec. Items 10 and 11 share a separate confirmation dialog. Item 11 shows GitHub lookup progress inside the check button. The same field appears when attaching a repository to a Proposal request. The review fits the desktop with long values and places validation below the note. Items 1 and 2 keep 13.1 px between Visibility, Technical details and Available actions, open or closed. Removed the additional 11.5 px above disclosures in 17 of the 24 examples. In item 5 both descriptions now sit 5.4 px below the title, down from 21.1 px. Item 7 uses the same title spacing and keeps optional references after Verified repository. Item 8 uses a labeled, full-width field for an editable workspace identifier. A saved identifier appears alongside the recorded repository use. Confirmation follows the notes, aligned right. GitHub status actions follow their details. An unchecked GitHub lookup no longer repeats its instructions in a disclosure. Previous requests uses the timeline’s local 24-hour time and day-first date. The operator accepted items 1–12 and 15–24 visually. Items 13–14 belong to the Workspace Registry walkthrough. The follow-up placement change for item 22 passed the preview checks. Installed desktop checks opened the register, creation and linking forms, plan editor, review, history and lifecycle dialogs. |
-| Usability | Passed · 21 Dec | See the waiting feedback findings above. Earlier result on 21 Dec. Edit details and Escape keep the draft. The footer contains actions only. Both installed searches previously accepted a rejected 129th character. Both stop at 128 in the preview without counters. Creation name and purpose stop at 100 and 350. Confirmation and request attachment notes show the 1,000-character allowance. Item 9 opens the form without reading earlier requests. Creation history is available separately in Repository actions. Checked paste, editing, focus return, draft protection and standalone linking with its separate approval rule. The preview walkthrough also covered the verification plan, both history views and access recovery. The installed register stopped at 128. The creation fields retained their 100 and 350 limits. The installed plan showed zero saved checks, an empty draft and a 2,048-character allowance for each field. |
+| Design | Preview · 23 Dec | See the confirmation trial above. Earlier result on 21 Dec. See the waiting feedback and history reviews above. Earlier result on 21 Dec. Items 10 and 11 share a separate confirmation dialog. Item 11 shows GitHub lookup progress inside the check button. The same field appears when attaching a repository to a Proposal request. The review fits the desktop with long values and places validation below the note. Items 1 and 2 keep 13.1 px between Visibility, Technical details and Available actions, open or closed. Removed the additional 11.5 px above disclosures in 17 of the 24 examples. In item 5 both descriptions now sit 5.4 px below the title, down from 21.1 px. Item 7 uses the same title spacing and keeps optional references after Verified repository. Item 8 uses a labeled, full-width field for an editable workspace identifier. A saved identifier appears alongside the recorded repository use. Confirmation follows the notes, aligned right. GitHub status actions follow their details. An unchecked GitHub lookup no longer repeats its instructions in a disclosure. Previous requests uses the timeline’s local 24-hour time and day-first date. The operator accepted items 1–12 and 15–24 visually. Items 13–14 belong to the Workspace Registry walkthrough. The follow-up placement change for item 22 passed the preview checks. Installed desktop checks opened the register, creation and linking forms, plan editor, review, history and lifecycle dialogs. |
+| Usability | Preview · 23 Dec | See the confirmation trial above. Earlier result on 21 Dec. See the waiting feedback findings above. Earlier result on 21 Dec. Edit details and Escape keep the draft. The footer contains actions only. Both installed searches previously accepted a rejected 129th character. Both stop at 128 in the preview without counters. Creation name and purpose stop at 100 and 350. Confirmation and request attachment notes show the 1,000-character allowance. Item 9 opens the form without reading earlier requests. Creation history is available separately in Repository actions. Checked paste, editing, focus return, draft protection and standalone linking with its separate approval rule. The preview walkthrough also covered the verification plan, both history views and access recovery. The installed register stopped at 128. The creation fields retained their 100 and 350 limits. The installed plan showed zero saved checks, an empty draft and a 2,048-character allowance for each field. |
 | Workflow | Passed · 21 Dec | Creation and standalone linking submit only from the final review. Proposal attachment keeps its request-specific confirmation. The server still validates the reason and builds the settings. Review pending and Activation required share the Onboarding group. Each opens the original in Registry with a different next action. Checked create, link, review, setup, activation route and Proposal confirmation using controlled records. One unverified association no longer blocks a separate verified row. The installed check read the plan without a checkout or change. The only live repository writes were the approved archive and restoration above. |
 | Accuracy | Passed · 21 Dec | The earlier installed search found only one private repository and neither registered one. Both Private and Registered now return the two matching rows. A name search returned one, an absent term returned zero and clearing restored both. The visible totals and row labels agreed. Controlled access denial removed rows and counts. Changed revisions hid conflicting totals. |
 | Data loading | Passed · 21 Dec | Paging keeps a pending count. Checked 25, 50 and 100 rows, including matches separated by unrelated rows. The final page stayed populated when the user clicked Next before counting finished. Earlier checks on 20 December. The old register required the full inventory and repeated page work for totals. Initial rows now supply counts and the continuation. The authenticated status read selects up to 25 keys and checks the shared revision. A replay of the two records needed 653 bytes for the shared reply versus 36,215 for the full response. Registry still rechecks originals. On the installed Console one register response supplied both rows and totals on each open. The scoped status reply was 705 bytes. The open register checked again after about 30 seconds. Closing it stopped further register reads during the next 31 seconds. |
 | Performance | Passed · 21 Dec | With two repositories the five installed opens showed rows and counts together in 208, 474, 347, 412 and 338 ms. The median was 347 ms, previously 1,178 ms. One register read per open replaced separate list and totals requests. The first open overlaps other startup reads. These are observed desktop times, with no claim about a cold installation or throughput at scale. See the controlled 1,000 and 10,000 record comparisons above for the remaining cost of rare searches and complete counts. |
-| Recovery | Passed · 21 Dec | Retested correction, resume, the unconfirmed result path and a delayed response using isolated requests. Denial of the register or totals clears names, selection and counts. Verified access recovery, superseded reads, invalid continuations, stale originals, retry and interrupted submissions. The repository history check verifies distinct events on both pages, preserved selection, refresh and access loss using only the requested repository’s receipts. Separate creation history checks cover a links-only page, retry, 26 requests, read-only access, return to the same page, resuming the original request and correcting an existing repository with fresh approval. |
-| Verification | Passed · 21 Dec | Checked the [register](repository-onboarding.md#how-the-register-checks-a-page), [GitHub lifecycle review](repository-lifecycle-live-integration.md#what-the-review-checks) and [Delivery checks](repository-owner-setup.md#how-manual-checks-reach-delivery) against the 21 December revisions above. Installed evidence covers registration status, search, eligibility, real GitHub changes, verified reversal and reopened history. Nonempty Proposal attachment, new registration, plan edits and submitting manual evidence used controlled records. The installed request list had no pending item. See the release limits below. |
+| Recovery | Preview · 23 Dec | See the confirmation trial above. Earlier result on 21 Dec. Retested correction, resume, the unconfirmed result path and a delayed response using isolated requests. Denial of the register or totals clears names, selection and counts. Verified access recovery, superseded reads, invalid continuations, stale originals, retry and interrupted submissions. The repository history check verifies distinct events on both pages, preserved selection, refresh and access loss using only the requested repository’s receipts. Separate creation history checks cover a links-only page, retry, 26 requests, read-only access, return to the same page, resuming the original request and correcting an existing repository with fresh approval. |
+| Verification | Preview · 23 Dec | See the confirmation trial above. Earlier result on 21 Dec. Checked the [register](repository-onboarding.md#how-the-register-checks-a-page), [GitHub lifecycle review](repository-lifecycle-live-integration.md#what-the-review-checks) and [Delivery checks](repository-owner-setup.md#how-manual-checks-reach-delivery) against the 21 December revisions above. Installed evidence covers registration status, search, eligibility, real GitHub changes, verified reversal and reopened history. Nonempty Proposal attachment, new registration, plan edits and submitting manual evidence used controlled records. The installed request list had no pending item. See the release limits below. |
 
 **Link review · 21 December 2026 · Local preview.** Fourteen creation, linking and Proposal cases plus fifteen account and register cases passed. At 2560 × 1440 the lookup, verified details and approval fit without clipping. Checked both repository uses, editing, a changed address, missing approval access, archived and already linked repositories, and recovery after a lost response with one submission. Both completion examples used simulated results. No GitHub changes.
 
@@ -321,6 +332,8 @@ and unattended startup and recovery under memory contention.
 
 ### Model Operations
 
+**Confirmation trial · 23 December 2026 · Preview.** A review draft now warns about lost choices and text. An interrupted decision explains how to find the original request. A submission identifies its profile. A changed registration suppresses the old removal action. Ending a retryable operation requires confirmation. A failed refresh after a verified connection save keeps the success visible. Local desktop checks used controlled replies on Console base `a06a81d` with the Intake preview. The operator accepted the shared confirmation design on 23 December. Installed verification remains open.
+
 **Reviewed.** The [39-view review](https://github.com/mfshaf7/governance-operations-console/pull/220) and the December 18 changes covered profiles, routing, provider registration, selected history and restoration. A controlled rehearsal saved and restored a revision. Keep that approval.
 
 **19 December.** The controlled runtime error named purpose profiles. The previous design approval remains in place except for the specific checks below.
@@ -329,20 +342,20 @@ and unattended startup and recovery under memory contention.
 
 **Preview · 21–22 December 2026.** The local comparison covers all 13 findings. The 21 December browser checks used read-only records with isolated policy preparation, history replay and controlled interruptions. On 22 December all six profile preparations were checked again. The integrated history exercise exposed a detail that remained visible after loss of routing access. The local repair was retested with a pending response. The operator accepted the four revised dialog layouts in preview on 22 December. This review preceded installation. See the installed results below.
 
-**Installed check · 22 December 2026 · Single local operator.** [Platform #426](https://github.com/mfshaf7/platform-engineering/pull/426) (5592aef9), [OOS #469](https://github.com/mfshaf7/operator-orchestration-service/pull/469) (2c93ead0), [Console #233](https://github.com/mfshaf7/governance-operations-console/pull/233) (3c57f4de), [Security #553](https://github.com/mfshaf7/security-architecture/pull/553) (574d82d9). The four revisions were reviewed and installed together. The measurements below use the signed-in Console at 2560 × 1440 and 100%. The browser allowed reads and policy preparation. No account, permission or model assignment was changed. Earlier comparisons retain their original dates.
+**Earlier installed check · 22 December 2026 · Single local operator.** [Platform #426](https://github.com/mfshaf7/platform-engineering/pull/426) (5592aef9), [OOS #469](https://github.com/mfshaf7/operator-orchestration-service/pull/469) (2c93ead0), [Console #233](https://github.com/mfshaf7/governance-operations-console/pull/233) (3c57f4de), [Security #553](https://github.com/mfshaf7/security-architecture/pull/553) (574d82d9). The four revisions were reviewed and installed together. The measurements below use the signed-in Console at 2560 × 1440 and 100%. The browser allowed reads and policy preparation. No account, permission or model assignment was changed. Earlier comparisons retain their original dates.
 
 **Walkthrough results · 21–22 December 2026**
 
 | Check | Dated result | Evidence and remaining work |
 | --- | --- | --- |
-| Design | Passed · 22 Dec | The four revised dialogs received operator approval in preview. Checked the installed request, management, impact and connection views. The main fields stay together and implementation opens from the selected decision. See the [field limits](teras-contract.md#text-limits-and-counters) and the layout measurements below. Expanded technical evidence can scroll. |
-| Usability | Passed · 22 Dec | Profile search found Work Design. Its request option appeared once. The name and description accepted at most 160 and 1,000 characters. Returning from the impact review preserved the draft. Keyboard retry restored both history and local inventory after controlled interruptions. Preview tests also covered a changed policy, new requests and decision feedback. |
-| Workflow | Open · 22 Dec | Before installation, five of six profiles opened policy settings. All six now prepare. Work Design reports both affected tasks. Checked the impact of an unsent edit, returned to the draft and inspected saved requests and their timelines. Applying an amendment suspends the profile until activation. The live profile went through submission, approval, creation and activation. Agent Console used it, but the approval screen could not verify activation. Even a short message failed with the local model online. |
-| Accuracy | Reopened · 22 Dec | The Ollama inventory showed both advertised models. The 30 operations returned in order of latest update with no duplicates at 25, 50 and 100 per page. Search returned ten Verify model results, seven Save model routing results and two matches for gpt-6.1-sol. Selected originals matched their summaries. In a controlled clock check, routing and registration agreed when success aged past 15 minutes and when the report expired. The later live run showed conflicting results. The activation check used an older Ollama requirement while the selected route successfully used Codex. |
+| Design | Preview · 23 Dec | See the confirmation trial above. Earlier result on 22 Dec. The operator accepted the four revised dialogs and the six subsequent routing comparisons. The installed workflow showed all three assignment choices at the reviewed desktop size. Checked the installed request, management, impact and connection views. The main fields stay together and implementation opens from the selected decision. See the [field limits](teras-contract.md#text-limits-and-counters) and the layout measurements below. Expanded technical evidence can scroll. |
+| Usability | Preview · 23 Dec | See the confirmation trial above. Earlier result on 22 Dec. Profile search found Work Design. Its request option appeared once. The name and description accepted at most 160 and 1,000 characters. Returning from the impact review preserved the draft. Keyboard retry restored both history and local inventory after controlled interruptions. Preview tests also covered a changed policy, new requests and decision feedback. |
+| Workflow | Preview · 23 Dec | See the confirmation trial above. Earlier result on 22 Dec. All six profiles opened policy preparation. Work Design showed both affected tasks. Editing and returning from impact review kept the draft. The original live exercise covered submission, approval, activation, use and reversal of one temporary profile. After the repair the installed gateway confirmed all six existing profiles. Agent Console used Gemma and then the restored Codex route. No further change to permissions was made. An unassigned workflow stops before dispatch. A separate copy of settings version 30 verified removal, inheritance and restoration. |
+| Accuracy | Preview · 23 Dec | See the confirmation trial above. Earlier result on 22 Dec. The installed history preserved all 45 earlier entries. The two new settings operations appear once each. Both original approvals show Applied at the time. Their implementation views show Rolled back, with suspended and removed as the respective outcomes. The current list agrees. The six active policies match the source and both access settings and model choices match the saved configuration. The follow-up confirmed all ten task assignments and all 47 operations. Managed readiness uses the saved settings. Both registered Ollama models matched version 0.40.25 and their recorded identities. |
 | Data loading | Passed · 22 Dec | Compared with [Proposal](#proposal) and [Repository Control](#repository-control). All use pages on demand and load an exact selection. The private operation journal must still verify a changed file in full. Three repeated desktop openings fetched no operation history until requested. Three groups of concurrent registry, connection and history reads succeeded. Isolated tests confirmed overlapping readers and exclusive writes. |
 | Performance | Passed · 22 Dec | The first 25 operations used 4,729 bytes, previously 73,176 on the same 30 records. Across three fresh browsers, six profiles and their count appeared in 1391, 743 and 780 ms. The first routing switch took 435, 582 and 648 ms. After backup verification, profiles took 770, 745 and 622 ms and routing took 599, 644 and 507 ms. Previous ranges were 684–818 and 652–708 ms. These small samples include browser scheduling and local load. In six paired isolated runs with 10,000 records the median first page took 489 ms instead of 584 ms. Last-match search fell from 3.06 to 0.87 ms and detail after list from 468 to 0.13 ms. Retained heap rose from 15.66 to 15.87 MiB. |
-| Recovery | Reopened · 22 Dec | Injected one failure each for the history page and local catalogue in the browser. Retry read the live data and did not repeat a command. The catalogue retry left profiles alone. Controlled tests also covered access loss during selection, ignored late replies, changed positions, damaged records and recovery of the original reference. See the follow-up below. Live changes took longer than the browser request. The original operation continued. One reversal needed the authenticated Console API because the screen hid the rollback action. |
-| Verification | Open · 22 Dec | Checked the [workflow and read diagrams](model-operations-live-integration.md) on 22 December against the versions above. The installed checks cover both tabs, settings preparation, impact, request history, model inventory, version comparison, operation details and retry. The release passed 1,300 Console semantic checks, 31 release browser checks and 2,249 service tests. The 48 targeted and 11 shared preview checks covered the revised dialogs. A temporary Console, OOS and Platform saved routing from version 5 to 6 and restored it as version 7. Simulated providers exercised fallback. Both operations appeared in history. The later live run confirmed real profile use, model verification, Codex replies, automatic fallback and restoration. The diagram needs to reflect the recovery gap and the separate checks for policy and model availability. See the live results below. |
+| Recovery | Preview · 23 Dec | See the confirmation trial above. Earlier result on 22 Dec. The installed browser recovered history and local inventory after controlled interruptions. The earlier access, stale response and damaged record checks still apply. On the new release the original #428 record made rollback available. A desktop replay blocked the write, simulated a lost reply and supplied the unchanged record. The interface waited, read the same request and showed its actual #429 reversal. There was one blocked attempt and no duplicate. The separate live routing restore succeeded. |
+| Verification | Preview · 23 Dec | See the confirmation trial above. Earlier result on 22 Dec. After activation at 16:06 MYT, checked the [workflow and read diagrams](model-operations-live-integration.md) and the recovery path below against the installed revisions. The operator accepted the four revised dialogs. Two real replies and two recorded reversals were verified at 2560 × 1440 and 100%. The latest release passed 1,306 Console checks, 31 desktop browser checks and 2,254 service tests. The checks below distinguish the earlier exercise from the latest live verification. |
 
 
 **Recovery follow-up · 22 December 2026.** The first review missed an initial API connection failure. A failed list read showed a spinner and an instruction to create a connection. The dialog had checked the last command error. Reopened design, usability and recovery, then retested on the same Console base. The isolated desktop used controlled replies for API connections, capability choices, policy setup, recorded setups, selected requests, implementation status, verification, runtime inventory, discovery and version comparison. Checked identical and changed versions separately. A registry denial now discards an open comparison. A later fresh comparison requires an explicit selection. Connection refresh tests checked stale results, the loss of an unsent test key on denial, and preserving confirmed outcomes on a temporary outage. The routine browser command selects the new first-read regression check. The private review includes before, denial, outage and recovery states. See the installed results above for provider reads. Account changes and live writes remain open.
@@ -363,7 +376,7 @@ and unattended startup and recovery under memory contention.
 - **Data and recovery.** Keep requests, decisions, private operation records, retained configuration versions and connection identities with their respective services. Protect credentials separately. Rebuild list pages and search results from those records. Restoring routing cannot restore a key. Retention and backup coverage still need qualification. Test restoring records and reconnecting providers without carrying credentials across installations.
 - **Proof.** The isolated exercise above used real service paths with temporary records and simulated providers. Confirm a provider-free start, subsequent setup, isolation, access loss and recovery before release.
 
-**Live results · 22 December 2026 · After the Ollama and Docker updates**
+**Earlier live results · 22 December 2026 · Before the repair**
 
 The installed test used Console #234, OOS #469 and the release reviewed under Security #554. The Platform source started at #426. The desktop was 2560 × 1440 at 100%. This dated local follow-up supersedes only the workflow, accuracy, recovery and verification decisions above.
 
@@ -371,21 +384,40 @@ The installed test used Console #234, OOS #469 and the release reviewed under Se
 - **Local use.** Both existing models verified after updating Ollama to 0.40.25. Two initial checks timed out without saving a change. The Agent Console rejected a short message twice with Gemma online. The instructions and surrounding context exceeded the local input budget before the model received the message. The Console showed a generic rejection. The fallback rule did not treat an oversized request as an outage.
 - **Fallback.** With Ollama genuinely offline at version 26, Agent Console tried Gemma once and then used Codex at medium effort. The reply was READY. Ollama came back online. A separate device sign-in reached the real challenge and was cancelled on purpose. The existing connection still worked. No replacement login or third-party account was tested.
 - **Recovery.** Some requests returned a connection error after about 12 seconds while the original operation continued. We checked each original request before proceeding. A hidden reversal action required using the same authenticated Console API. The two reviewed reversals [#429](https://github.com/mfshaf7/platform-engineering/pull/429) and [#430](https://github.com/mfshaf7/platform-engineering/pull/430) suspended and removed the temporary profile. We also cleared the merged activation branch and checkout after verifying the exact merge. Manage Requests lists the two original changes as Applied. Their implementation details show the later reversals. The current profile list confirms the temporary profile is gone.
-- **Final comparison.** The Platform files match #426 exactly. The same six profiles and ten tasks remain. Settings version 28 matches version 16 except for the two updated Ollama version records and their verification references. All 15 model operation details matched history, including the two rejections and the cancellation. A new Agent Console message used the original Codex route and received READY.
+- **Comparison before repair.** The Platform files match #426 exactly. The same six profiles and ten tasks remain. Settings version 28 matches version 16 except for the two updated Ollama version records and their verification references. All 15 model operation details matched history, including the two rejections and the cancellation. A new Agent Console message used the original Codex route and received READY.
 
 **Recovery check.** Backups paused when Docker disconnected its disk during the update. After journal recovery, both fresh full copies passed independent restore checks. The next scheduled check succeeded. Profile rollback and backup recovery were tested separately.
 
-**Follow-up.** [Platform #432](https://github.com/mfshaf7/platform-engineering/pull/432) separates route verification from the original local binding. [Service #470](https://github.com/mfshaf7/operator-orchestration-service/pull/470) limits editor guidance to a bound draft and distinguishes provider failures from access denials. Local Console tests confirmed that a lost reply triggers reads of the original request only. The original installed results appear below. Preserve the two original reversals as evidence. No additional profile change is authorized by a check.
+**Installed repair · 22 December 2026 · 16:06–16:12 MYT.** [Platform #432](https://github.com/mfshaf7/platform-engineering/pull/432) checks the applied policy independently of the original local model version. [Service #470](https://github.com/mfshaf7/operator-orchestration-service/pull/470) includes editor instructions only for an attached draft and distinguishes a provider failure from an access denial. [Console #235](https://github.com/mfshaf7/governance-operations-console/pull/235) follows the original action and shows its actual reversal. [Security #556](https://github.com/mfshaf7/security-architecture/pull/556) reviewed the installed combination. All 26 required pods were ready. Both scheduled checks ran successfully.
 
-**Installed follow-up · 22 December 2026.** After [Console #235](https://github.com/mfshaf7/governance-operations-console/pull/235) the two requests showed the correct reversal results. A short Agent Console message using the local model returned READY at revision 29. After restoring the settings, Codex returned READY at revision 30. Each response had an admission result and receipt. All 45 earlier history entries matched, alongside the two new operations. The gateway still reported an integrity failure on all six profiles because it checked the standalone provider version. This left the routing check open.
+**How a decision reaches the running Console · Checked 22 December 2026**
 
-**Registered model routing · 22 December 2026 · Preview accepted.** The operator accepted the routing register, selection form and restore guidance. Earlier approval still covers the unchanged views. The disconnected desktop comparison covered six states at 2560 × 1440. An isolated check against a copy of installed revision 30 found valid assignments for all ten tasks across six profiles, including nine workflows with backups. This verified settings without contacting a provider. A separate standalone gateway test keeps its own fixed model. See [routing and restoration](model-operations-live-integration.md) and the [gateway diagram](https://github.com/mfshaf7/platform-engineering/blob/main/docs/components/governed-ai-gateway/architecture.md#model).
+| Starting point | What the system checks | What the operator sees |
+| --- | --- | --- |
+| Approved policy → Platform | The gateway compares the installed profile, the permission files and the route for each task. | The applied policy can be confirmed independently of an optional provider. |
+| Interrupted response → original request | The Console sends the action once. It checks the same request for a changed result for up to two minutes. | A confirmed result appears, or the operator can check the original again. An unchanged earlier result cannot confirm a new action. |
+| Applied change → rollback | Platform checks the original record and protects any later policy change. | The original approval stays in history. Implementation shows the reversal and its result. |
+| Agent Console → selected route | A permitted message goes to the configured provider. The gateway records which model answered. | Version 29 used local Gemma 3 4B. Restoring version 28 created version 30. Codex GPT-6.1 Sol answered at medium effort. Each returned READY on its first attempt. |
 
-**Still to verify after publication.** Confirm the installed gateway reports registered routing for the saved revision. Check the profile results, provider health and real task receipts separately. Preserve the installed assignments and the original version history. These source checks do not close the live walkthrough.
+**What was verified.** Versions 30 and 28 have the same contents and digest. The two model records retain the verified Ollama 0.40.25 version. At 16:06 the separate standalone check still expected 0.40.11 and showed a warning. The later release below removed that check from the managed Console. All ten current tasks resolve through registered model settings. A separate exercise before the repair verified real fallback with Ollama offline. The two backup copies made after the live messages each contained the same nine volumes and eleven database entries.
+
+**Registered model routing · 22 December 2026 · 21:16 MYT.** [Platform #435](https://github.com/mfshaf7/platform-engineering/pull/435), [Service #471](https://github.com/mfshaf7/operator-orchestration-service/pull/471), [Console #236](https://github.com/mfshaf7/governance-operations-console/pull/236), [Security #559](https://github.com/mfshaf7/security-architecture/pull/559). The managed gateway checks permissions and registered assignments together. The standalone provider version no longer affects managed readiness. Actual provider checks remain separate. See the [routing diagram](https://github.com/mfshaf7/platform-engineering/blob/74d0d2cd4e84fbdd6f973fc1659a9c787361b8c2/docs/components/governed-ai-gateway/architecture.md#model).
+
+| Tested path | Result |
+| --- | --- |
+| Installed Console → routing | All six profiles ready. All ten workflows, settings version 30, its saved history and 47 operation entries matched the pre-deployment copy. The operator can assign a model, inherit settings or leave a workflow unassigned. |
+| Agent Console → Codex | One short message returned READY with context admission and a receipt. Both previous permission reversals were readable. |
+| Local registration → Ollama | The installed gateway ran its registration check for Gemma 3 4B against Ollama 0.40.25 using a temporary registry. Both local models matched the saved metadata. No new Qwen conversation was requested. |
+| Isolated configuration → workflow service → gateway | Removing a choice, inheriting and restoring the settings twice brought the copy back to the original digest. Live settings were unchanged. |
+
+**Limits.** The activation and both policy reversals happened on the earlier release. After repair the running gateway was checked against all six current profiles. We used the original operation in an interrupted-response exercise on the installed interface. No new permission change was submitted. Replacing the dedicated sign-in, third-party accounts, multiple operators and independent installation remain outside this result.
+
 
 ### Delivery
 
-**Scope.** [Delivery changes](https://github.com/mfshaf7/governance-operations-console/pull/221) covered stage reads, the scoped execution board and carryover. Home and Intake have additional reviewed work. The remaining steps each require their own walkthrough. The 18 December gallery’s navigation examples 57–68 await full walkthroughs. The open accuracy and recovery findings are in Work Design.
+**Scope.** [Delivery changes](https://github.com/mfshaf7/governance-operations-console/pull/221) covered stage reads, the scoped execution board and carryover. Home and Intake have additional reviewed work. The remaining steps each require their own walkthrough. The 18 December gallery’s navigation examples 57–68 await full walkthroughs. The earlier accuracy and recovery findings in [Work Design](#work-design) remain open. After Apply, follow the same package through the Hub, register, Home queue, overview totals and Intake activity. Check each affected view for one refresh and guard against a delayed result restoring an old count. Reopen completed work through All packages and verify the retained diagram and brief from technical planning for the selected epic.
+
+**23 December.** [Intake](#intake) and the associated [Home](#home) return are in preview. Home still has a separate performance and coverage review. The other five areas retain their own checks.
 
 **Next.** Use the seven rows above. Trace one package from its original handoff through the applicable stages, retained records and return. Test skipped stages separately. Reconcile Home last. See [history inspection](delivery-history-inspection.md).
 
@@ -429,13 +461,31 @@ The installed test used Console #234, OOS #469 and the release reviewed under Se
 
 ### Dev Integration
 
-**Evidence.** Seven profiles appeared live. Repeated openings sent duplicate initial history requests. An isolated access denial left prior details visible. See the [preview repairs](#preview-repairs) for that limited scope.
+**Evidence.** Seven profiles appeared on the installed version on 19 December. Opening history sent duplicate requests. In isolation a denial left details visible.
+
+**22 December · access checks.** Two simulated checks failed on published Console a06a81d. A successful response can hide a refusal from the other request. A provider connection problem and a user access refusal also need different handling. These checks used simulated responses only.
+
+- Deny the catalog while history succeeds, then reverse the two. Test 401 and 403, including plain text. Withdraw affected rows, details and actions, ignore late replies and check access again without submitting anything.
+- Test both known provider connection errors on a 403. Previously authorized results may stay visible as out of date with actions disabled. Treat unknown refusals as denied access. Keep refusals on writes unchanged.
+- Distinguish an unavailable dependency, a failed list and a verified empty result. Open history once and count the requests. Recheck after a permission change, an interruption and a successful retry.
+
+**22 December · incomplete results.** A third simulated check failed when the first page claimed one result but returned none. Test profiles and custom requests with missing rows, negative or contradictory totals, wrong offsets and missing or unexpected next pages. Report incomplete data. Accept a genuine zero and a valid short final page.
+
+**Other checks.** Load custom requests only when visible. Searching profiles must leave that history alone. A refusal limited to requests must clear only that history and its open detail. Confirm a refresh keeps the search, page size, valid page and selection. Show progress in the register footer during a repeat read. Remove stale results on a different search or loss of access. Refresh history and open the exact original request across pages.
 
 **Next.** Retest with an authorized identity change. Follow profile request, admission, runtime state, handoff and operation history independently. Check search, incomplete counts, unavailable dependencies and recovery while a dashboard is open. Decide the register and dialog sizes separately.
 
 ### Governed Releases
 
-**Evidence.** Four products appeared live. Initial history reads repeated. Denied access in isolation left details visible. The [preview repairs](#preview-repairs) cover the read path. No release or approval was requested.
+**Evidence.** Four products appeared on the installed version on 19 December. History loaded twice. In isolation a denial left details visible. Incomplete coverage could appear as zero. No release or approval was requested.
+
+**22 December · access checks.** Two simulated checks failed on published Console a06a81d. A successful response can hide a refusal from the other request. A provider connection problem and a user access refusal also need different handling. These checks used simulated responses only.
+
+- Deny the catalog while history succeeds, then reverse the two. Test 401 and 403, including plain text. Withdraw affected rows, details and actions, ignore late replies and check access again without submitting anything.
+- Test both known provider connection errors on a 403. Previously authorized results may stay visible as out of date with actions disabled. Treat unknown refusals as denied access. Keep refusals on writes unchanged.
+- Distinguish an unavailable dependency, a failed list and a verified empty result. Open history once and count the requests. Recheck after a permission change, an interruption and a successful retry.
+
+**Other checks.** Finish one list before the other and change the selected product during loading. Verify the history, counts and available actions still belong to that product. An incomplete count must stay unknown. Retry only the failed read. Check that a retry never repeats an approval or a release.
 
 **Next.** Walk from product selection to readiness, approval, supported actions, outcome, history and recovery in a safe environment. Verify permissions and changing prerequisites before enabling an action. Compare register space with each decision dialog and measure first and repeat history reads.
 
@@ -443,17 +493,141 @@ The installed test used Console #234, OOS #469 and the release reviewed under Se
 
 **Evidence.** The recent activity feed displayed eight items and warned of incomplete coverage. Two observed reads took 9.42 s and 7.64 s. Operating work took 5.62 s and 4.70 s. The feed and the work list can complete independently.
 
+**Intake route only · 23 December.** In the installed version Back to Home lost the event and filter. The preview restores both. On the installation, recent activity took 9.38 seconds and filtered Intake history took 3.93 seconds once. A controlled repeat with 37 confirmed links without receipts no longer repeated 37 journal reads. The total remains unknown whenever coverage is partial. Measure installed performance again.
+
 **Next.** Compare each event to the selected original and the full activity history. Separate missing evidence from collection time limits. Check the advisor, loading, scrolling and partial results. Count actions and packages independently. Reconcile with the other six Delivery areas after their reviews.
 
 ### Intake
 
-**Evidence.** The archive showed 25 records. Inspect opened the original handoff summary. Two register responses took 3.19 s and 605 ms. The reviewed summary and separate lookup of the original provide a comparison for other registers.
+**Preview · 23 December 2026 MYT.** Compared against installed Console a06a81d and the service at 239577b4. Open Delivery → Intake or start from Home activity. The original linked archive remains read-only. The preview adds explicit review for new Proposal and Prototype submissions. Live state is unchanged.
 
-**Next.** Verify that Recorded and Unverified use the same workspace and search. Include a later match, a missing receipt, denial, a changed selection and a completed handoff. Compare totals against independent originals. Establish which work was reused between reads before drawing a performance conclusion.
+**Decision review · 23 December.** [Workflow and diagram](delivery-history-inspection.md#review-a-delivery-request).
+Review, leave pending, accept, decline with a reason, sender withdrawal and
+interrupted acceptance are in preview. Home reads only the open count. For
+review and Decisions have separate pages. The operator and reviewer may be the
+same person. The prepared source, existing links and decision history survive
+a decline. No automatic conversion of historical links. Both source services passed decline, resubmission and repeated acceptance through the Intake queue against isolated targets. Each created one Epic and retained the first decision. The preview passed 247 service checks, 228 Console runtime checks and 15 desktop browser checks. Before publishing, verify the configured
+operator, recovery and private storage including backup. After installation,
+verify both real source routes with controlled records and check the handoff
+receipt, source readback, Work Design and Home counts. Separate reviewer
+permissions for a future multi-user product remain unqualified.
+
+**Sender confirmation · 23 December 2026 MYT · Preview item 20.** The operator accepted the shared confirmation design. Proposal and
+Prototype use the same prominent result panel as Repository Control. The
+submission response supplies the title and status. Pending review stays blue.
+Verified both paths at 2560 × 1440 with isolated responses, including a
+failed status refresh after a confirmed Prototype submission.
+
+**Records.** Of the 37 linked Proposals without a receipt, 21 are accepted and 16 implemented. Their current records show no requested transfer. A missing receipt cannot establish a failed transfer. Do not reconstruct a receipt or repeat the transfer. A recording service does not identify a human approver.
+
+| Check | Dated result | Evidence and remaining work |
+| --- | --- | --- |
+| Design | Preview · 23 Dec | The register shows the Epic, source and receipt status separately. A repeated ID no longer needs disclosure. Longer evidence remains available. Checked at 2560 × 1440. |
+| Usability | Preview · 23 Dec | Search accepts up to 128 characters, including paste, without a counter. Plain text searches broadly and #38 selects exactly one Epic. Dates, repository choices and recorder labels use the same language across the receipt and Home. |
+| Workflow | Preview · 23 Dec | Followed a Proposal link, opened a Prototype receipt, switched areas and returned from Intake to the same filtered Home event. Both source paths and cursor invalidation were exercised in isolation. No transfer was made on the installation. |
+| Accuracy | Preview · 23 Dec | Of 47 candidate Epics, two had no intake link. Replayed all 45 linked records against saved source evidence. Seven direct receipts matched the original recording events and one Prototype receipt matched its original application. The remaining 37 have reciprocal links only. An unavailable source or conflict cannot prove a receipt. |
+| Data loading | Preview · 23 Dec | Page and filter reads share a caller-specific summary. Exact inspection reads one Epic and its original source. Delivery changes can reuse unchanged Proposal summaries after access and version checks. Permission loss, contradictory exact evidence and new transfers invalidate retained results. See the [read diagram](delivery-history-inspection.md#linked-epics-read-path). |
+| Performance | Partial · 23 Dec | At 5,000 simulated links a single changed Epic needed 100 Delivery pages and one Proposal batch instead of 100 with a warm service. Cold or expired summaries and a changed Proposal project still required both scans. Repeat activity reads avoided 37 journal checks and kept authorization checks. Measure installed latency after publication. |
+| Recovery | Preview · 23 Dec | Tested controlled errors, slow responses, access denial, stale open evidence, removed selection, retry, stale pages and missing overview data. Removed work clears the selection with a focused explanation. Refusal withdraws affected records. |
+| Verification | Partial · 23 Dec | Preview build, architecture rules, service tests, Console checks and desktop browser scenarios passed. The confirmation design is accepted. Full Intake sign-off, publication, installation and fresh checks of both sources, access recovery and the Home return remain open. |
+
+**Linked Epic data loading · 23 December.** Compared [Proposal](#proposal) on 20 December
+(Console `e41312b`, service `3c2a580`) and [Repository Control](#repository-control)
+on 21 December (`e8431262`, `5d083705`). Reuse the single opening request,
+25/50/100 rows, exact selection, permission checks, and the footer wait
+while the previous page stays visible. Intake needs evidence across two
+projects to distinguish a receipt from a link. The service can return both
+counts with the rows from the same checked summary. A second count request
+would duplicate that work. The summary checks both projects on every read.
+Only exact inspection needs the original receipt and recording event.
+History and the register have different coverage and totals.
+
+**Linked Epic performance before the decision change · 23 December.** Five paired 2560 × 1440 browser runs
+alternated the published source and the rebuilt preview. Each used a fresh
+browser context and register reader with the same saved records and simulated
+source connections. Times run from the click or input to the visible result
+and two animation frames. Each action sent one Intake request.
+
+| Action | Published code, median (range) | Preview, median (range) |
+| --- | --- | --- |
+| First 25 rows and both totals | 805 ms (538–969) | 727 ms (545–969) |
+| Find Epic 1306 | 813 ms (710–991) | 737 ms (737–961) |
+| Inspect the Prototype receipt | 851 ms (514–942) | 781 ms (724–980) |
+| Clear search and show both totals | 941 ms (280–1,179) | 1,000 ms (417–1,101) |
+| Return from Home | 703 ms (514–834) | 694 ms (360–769) |
+
+The ranges overlap. There is no established speedup. The first uncompressed
+JSON reply grew from 7,081 to 8,480 bytes for the source links. Search and
+receipt replies stayed at 1,114 and 1,865 bytes respectively. In separate
+isolated tests, 10 simultaneous opens shared one build at 50, 1,000 and
+5,000 Epics. The largest saved summary took 1,586,208 bytes. Paging at
+25/50/100 preserved order. Exact, late, common and absent searches reused
+the summary. A warm single edit still enumerated all 100 Delivery pages.
+After restart the first change required all 100 Proposal batches again.
+Measure cold, repeat, competing and changed-source reads against the
+installation before accepting performance.
+
+**Caller checks · 23 December.** Both direct links used to start with a
+request for an unrelated first page. Proposal and Lifecycle now request
+the target first, then read one exact receipt. Returning to the register
+does not reopen it. Controlled checks covered an unknown legacy ID,
+Proposal and Prototype source references and the Execution destination.
+The Prototype source test distinguishes a Studio ID from its underlying
+Proposal and Epic. Current read-only checks matched seven Proposal targets
+and one Prototype target with all eight receipt IDs. The two Lifecycle
+journal queries returned no extra rows. The recorded transfers come from
+the original systems. No real handoff was submitted.
+
+**Waiting and recovery · 23 December.** Held the first page, details,
+paging, retry and search. Normal motion ran in the waiting area and reduced
+motion kept the signal still. A background check had disabled the page
+controls and replaced the position. It now leaves both alone. Changed
+searches clear the old list and a delayed reply cannot replace the new
+result. The same-page check while a receipt is open remains intentional.
+It can withdraw access or detect a changed link without rereading details.
+
+**Linked Epics inspection only · 23 December.** Include the register, receipt, linked
+Proposal and event navigation for one local operator. The Console uses
+the workflow service's version 1 Intake register and exact receipt reads.
+The service needs the configured operator identity, project binding and
+read access to Delivery, Proposals, their journals and the stored Prototype
+application. The recording account identifies trusted events. Missing
+recorder information stays unknown. No model, new GitHub grant, transfer
+permission or new database is required for this inspection.
+
+Protect project names, references, receipt evidence and journal contents.
+Keep credentials in the existing installation secret store. Back up and
+restore the original OpenProject records, journals and application evidence
+with their project configuration and account access. Confirm the same
+targets and receipts after recovery. The optional private summary expires
+for reuse after five minutes. A damaged or missing summary is rebuilt on
+the next authorized read. Its age limit does not delete original records.
+Retain source history under the installation's retention policy. Exclude
+test replies, local galleries and simulated scale data from distribution.
+Other installations, account combinations and a full restore are unverified.
+
+**Earlier archive verification · 23 December 2026 MYT.** Checked the [Intake diagram](delivery-history-inspection.md#linked-epics-read-path)
+against Console `a06a81d` plus preview build `dMvOKZY1dyT_wf6o77k6C`
+and service `239577b4` plus the unpublished Intake repairs. The service
+source diff fingerprint starts with `ededb36058a2`. Eleven isolated
+desktop checks ran through the routine browser command. Five additional
+Proposal checks covered the earlier confirmation and related behavior.
+The Console suite passed 1,308 tests. The service passed 106 targeted tests.
+The Proposal
+application and Lifecycle fallback were controlled responses. Verify the
+installed register, exact receipts, activity return, denial recovery and
+timings after review and publication. The other Delivery areas remain
+separate walkthroughs.
+
+**Next.** Verify the configured operator, recovery and backup of private Intake records before publication. Review the complete Intake workflow separately from the confirmation design. Install the service first and the Console second. Check the installed read paths, both kinds of receipts and timing before marking any check passed. Leave [Work Design](#work-design) for its own walkthrough.
 
 ### Work Design
 
-**Evidence.** All packages showed 25 records. One opened the Hub and Context Session. Another repeatedly failed a change-control read with a message about applying a change. This wording remains open. A separate stale Hub result after Apply has a [preview repair](#preview-repairs).
+**Evidence · 19 December.** All packages showed 25 records. One opened the Hub and Context Session. Another repeatedly described a failed read as a failure to apply a change. After a confirmed Apply the Hub showed zero open descendants until reopening showed three. The 19 December draft is retired. This case still needs a fresh check on the published version.
+
+- Keep the receipt visible after a confirmed Apply. Read the same package by ID and source even if it moved to another stage or left the page. Check the Hub count before and after reopening from the register and Home. Confirm the overview, totals and Intake activity agree.
+- Delay the earlier result and verify it cannot replace the updated package. Test an unavailable original, the wrong source and denied access. Explain which read failed, withdraw denied information and retry only the read. Never repeat Apply on retry.
+- Lose the response before confirmation. Use Check Apply Status to recover the original outcome without another submission. Verify completed work stays read-only and retains its diagram and brief.
 
 **Next.** Follow Context Session, diagram, saved snapshot, brief, review, application and return. Check current and completed work, permissions, interruption and retry. Distinguish an unavailable original from a failed change. Reconcile Hub, overview and register with the same item after reopening.
 
@@ -483,6 +657,14 @@ The installed test used Console #234, OOS #469 and the release reviewed under Se
 
 ### System Health
 
+**Startup recovery · 22 December 2026 · 17:27 MYT.** [Platform #433](https://github.com/mfshaf7/platform-engineering/pull/433) and [Security #557](https://github.com/mfshaf7/security-architecture/pull/557) fixed the false ownership warning from the scheduled credential service. The installed service still isolates temporary files. Tests under the same isolation accepted the root-owned installation and rejected user-owned copies. A simulated readiness failure with a temporary recovery record ran the real checker once across 18 active images. It returned to healthy without restarting or repairing anything. A separate scheduled credential run succeeded.
+
+**Observed during the 21:16 rollout · 22 December 2026, MYT.** The first backup attempt stopped at the Windows memory check. The same check succeeded on retry. Both recovery stores passed readback with nine volumes each. Linux reported additional WSL connection allocation warnings during this period. The cause of the Windows command failure remains unconfirmed.
+
+**Workflow connection · 22 December 2026, MYT.** History opened in the browser, then some repeat reads timed out. The supervisor detected an unresponsive connection to the workflow service and reopened it at 21:20:09. The service itself stayed up. Both permission records and all 47 saved operations matched after recovery. The two individual records each loaded in under 0.1 seconds on the next check. The cause of the connection stall is still open.
+
+**Earlier issue · WSL connection.** The Windows task export and two supervised startup attempts lost their WSL connection before verification. The Linux kernel recorded failures to allocate contiguous memory for that connection. Backup and startup succeeded after manual cache reclaim, compaction and independent checks of the images, database controllers and volumes. The [Linux recovery update](https://github.com/mfshaf7/platform-engineering/pull/434) and [security review](https://github.com/mfshaf7/security-architecture/pull/558) moved the fixed image checks and enrolled volume exports into Linux. This rollout verified both copies before and after installation. It did not simulate a new kernel allocation failure or restart Windows.
+
 **Reviewed.** The [10 December review](https://github.com/mfshaf7/governance-operations-console/pull/219) covered service diagnostics, recovery guidance and the read-only advisor inside Primary Console. An explanation from an advisor cannot establish recovery of a service.
 
 **Next.** Check status, age, affected operations, selected service and recovery instructions when a dependency is late or unreachable. Verify that the advisor uses the selected evidence and requires a connected model when invoked. Measure the cost of returning to the panel.
@@ -509,26 +691,29 @@ The installed test used Console #234, OOS #469 and the release reviewed under Se
 
 ### Shared interface patterns
 
+**Confirmation trial · 23 December 2026 · Preview.** The Teras confirmation guidance now separates a draft, a consequential choice, a review, a pending request and a confirmed result. Escape keeps the draft. The shared prompt supports a neutral exit when the original request survives. Check other callers in their own walkthroughs. Local desktop checks used controlled replies on Console base `a06a81d` with the Intake preview. The operator accepted the shared confirmation design on 23 December. Installed verification remains open.
+
 **Reviewed.** The 6 and 18 December reviews established common controls, metadata tables, panel actions, loading, error recovery and timelines. Preserve justified exceptions such as Primary Console controls. Each new use still needs inspection in its own layout.
 
 **Next.** Check every visited caller against the [workbench contract](operation-workbench-contract.md). Include small panels, hover and focus edges, variable content, disclosure, primary actions, bottom controls, paging and return from nested dialogs. Trace a shared defect to affected callers. Keep unaffected approvals.
 
 ## Preview repairs
 
+**23 December 2026.** The operator accepted the shared confirmation design, including the revised repository result in Item 9. Keep the affected checks in Preview until the published version is verified. This decision covers the design only.
+
 **22 December 2026.** Model Operations moved to [installed results](#model-operations). The accepted Proposal and Repository Control repairs shipped together on 21 December. See their dated installed results above. Primary Console and Lifecycle checks remain separate.
 
 | Area | Observed before | Verified in preview | Still required |
 | --- | --- | --- | --- |
-| Primary Console | The new priority pages had poor contrast in Focus and crowded Retry in both panels. | Page numbers match, failure messages have a separate action and Retry keeps focus inside the panel. | Installed opening passed. Repeat the controlled failure and Retry on the installed version. Revisit the old empty selection prompt in the Primary Console walkthrough. |
+| Intake | The original receipt lacked the recorder and time. Older links looked like possible failed transfers. | Receipt details use the matching event. Linked work has its own explanation. Home restores the selected event. | Check the installed sources and read times. |
+| Proposal | An older link looked like a handoff. The review result hid the next destination. | History describes the known link. The saved review names the proposal and next step. | Check the link from Intake and the review result after publication. |
+| Repository Control | The link result still asked for review. A locked request offered editing. | Each successful result uses one panel. The original purpose is visible in creation history. An uncertain save offers a neutral return. | Verify both results and the original request after publication. |
+| Model Operations | One message covered discarded drafts and decisions already sent. Removal could look destructive after becoming unavailable. | Distinct exits, a clear registration return and confirmation before ending a retryable operation. | Check the approved actions and keyboard behavior after publication. |
+| Shared interface patterns | Escape left a discard prompt open. Some dialogs opened with focus behind them. | The draft prompt returns to editing. The result focuses a safe action. | Recheck each affected task on the installed version. |
+| Primary Console | The new priority pages had poor contrast in Focus and crowded Retry in both panels. Profile edits had a repeated warning. | Profile edits have one focused question. Page numbers match, failure messages have a separate action and Retry keeps focus inside the panel. | Installed opening passed. Repeat the controlled failure and Retry on the installed version. Revisit the old empty selection prompt in the Primary Console walkthrough. |
 | Lifecycle Transitions | The new handoff search retained an empty footer on failure. The totals error occupied a narrow strip. | Both messages and actions are grouped. Retry restores the search or navigation with focus in the register or dialog. | Installed opening passed. Repeat the controlled failure and Retry on the installed version. Check the older Workflow journal separately. |
 
-**19 December 2026 · isolated build based on c73903b · awaiting operator review.** The installed observations remain the comparison for these three repairs. The controlled run finished at 07:03 MYT. It covered 1,262 automated tests and 20 selected browser cases with eight pairs of desktop examples. These results do not verify changes to live accounts or live writes.
-
-| Area | Observed before | Verified in preview | Still required |
-| --- | --- | --- | --- |
-| Dev Integration | A denied read left prior detail visible. Opening history started the same request twice. | Denial clears the list and detail. A temporary outage can retain a verified result with actions disabled. The initial history request ran once. | Check an identity change, recovery, counts and the installed request sequence. |
-| Governed Releases | A denied read left prior detail visible. Missing coverage could resemble a zero. | Denial clears protected records. Unavailable or incomplete results stay distinct from a verified zero. | Recheck permissions, first history load and counts on the released version. |
-| Work Design | The Hub retained a count of zero after a confirmed change. Reopening showed three. | The Hub checks the same original and refreshes the summary and counts. A failed or mismatched check can be retried without applying the change twice. | Verify reopening and adjacent views. Check the separate incorrect read error message. |
+**Retired on 22 December 2026.** The 19 December comparison based on c73903b ended at 07:03 MYT. Its 1,262 automated checks, 20 browser cases and eight desktop comparisons describe that draft only. It never shipped. The current checks are under [Work Design](#work-design), [Dev Integration](#dev-integration) and [Governed Releases](#governed-releases).
 
 ## Evidence log
 
@@ -545,7 +730,7 @@ Use the most recent applicable entry for the **same check and scope**. A later r
 | 18 December | Proposal read comparison · c73903b | Handoff uncertainty, search coverage, paging and scheduling measurements. A trial remains separate from a release. |
 | 18 December | c73903b · 225 | Operator acceptance of the completed visual examples in the 99-example review. Pending navigation examples remain outside that acceptance. Published read-only examples included Proposal, Model, Governance Activity and Delivery history. |
 | 19 December | Consolidated read inspection · c73903b | 98 addresses examined. 53 returned a live success at least once, four returned live errors only and 41 had no observed live response. Success alone establishes neither accuracy nor task completion. Reopened Model Operations error wording. |
-| 19 December | Local repair comparison · c73903b plus unpublished changes | The three preview results above. No operator acceptance or publication recorded for those changes. |
+| 19 December | Local repair comparison · c73903b plus unpublished changes | The isolated draft addressed the stale Hub, access refusals and incomplete counts. Retired on 22 December without publication. |
 | 19 December | Proposal second walkthrough · preview | Earlier failures reproduced on the published source. Local handoff recovery, full note search, page protection and measured first use. No release or operator acceptance yet. |
 | 20 December | Proposal design · 670e7d3 plus unpublished changes | Scoped follow-up to the 10 December approval. The shared metadata table now reserves space for the status pill. Compared all nine preview records at 2560 × 1440. See the dated Recorded facts comparison and review the installed result after publication. |
 | 20 December | Proposal reads · Console 670e7d3 and service 1c9b720 plus local drafts | Repaired search, history, repeated downloads and capture limits. All four large-title cases counted in preview. High-volume handoffs, requests and installed performance remain separate checks. |
@@ -564,5 +749,8 @@ Use the most recent applicable entry for the **same check and scope**. A later r
 | 22 December | [Model Operations](#model-operations) · controls and dialog layout | Checked settings refresh, changed connections, recovery and routing across temporary services. Corrected the guide for decision evidence and event history. Identified four dialog layouts for review. Verification remains partial. |
 | 22 December | [Model Operations](#model-operations) · dialog revisions | Grouped request permissions and saved connection details. Separated implementation from approval and policy impact from editing. Checked draft retention, security decisions and read-only retry. The operator accepted the four revised layouts in preview. Installed verification remains open. |
 | 22 December | [Model Operations](#model-operations) · Console 3c57f4de | The seven preview checks moved to six installed passes and one partial workflow result. Verification stays partial. The installed read, preparation and recovery results above supersede the preview. Changes to real profiles and provider accounts still need controlled targets. |
+| 22 December | Retired 19 December draft · published Console a06a81d compared with the draft on c73903b | In the same 27 local checks with simulated responses, the published code passed 24 and the draft passed 27. The three failures concern mixed access results, distinguishing provider errors from user denial and contradictory pages. Test both platform_operation_provider_forbidden and github_source_connection_required on 403. No live permission or write test ran. Work Design retains its 19 December evidence. Use the current surface checks for future reviews. |
+| 23 December | [Intake](#intake) and the [Home](#home) event route · Console a06a81d and service 239577b4 | The 19 December partial Intake review now has six open questions and two partial checks. The register totals agree with 45 links. Seven direct receipts omit available event details. Restore context on return, handle invalid search and changed selection, and measure repeated reads. The local inspection includes 33 screens and a comparison of read paths. Review before repairs. |
+| 23 December | [Intake](#intake), [Home](#home) return and [Proposal](#proposal) history | Six Intake checks moved to preview. Performance and installed verification remain partial. Reopened Proposal accuracy for the linked history claim. |
 
 When a result changes, update the specific cell and its evidence date, then append a dated entry with the previous decision, new observation, expected behavior, scope, revision, proof and next action. Retire any superseded instruction from the current view. Keep the original evidence available for comparison.

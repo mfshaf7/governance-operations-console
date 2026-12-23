@@ -1,10 +1,8 @@
 "use client";
 
-import { TerasMetadataList, TerasTechnicalDetails } from "@/teras";
+import { TerasDraftCloseGuardDialog, TerasMetadataList, TerasTechnicalDetails } from "@/teras";
 
 import {
-  ConsoleSurfaceButton,
-  ConsoleSurfaceChecklist,
   ConsoleSurfaceDialog,
 } from "../../console-surface-controls";
 import { projectOperatorIdentity } from "../../identity/operator-identity-projection";
@@ -70,38 +68,16 @@ export function OperatorAccountSupportDialogs({
         />
       </ConsoleSurfaceDialog>
 
-      <ConsoleSurfaceDialog
-        description="The current profile draft has not been saved."
-        footer={
-          <>
-            <ConsoleSurfaceButton onClick={controller.cancelDiscard}>
-              Keep editing
-            </ConsoleSurfaceButton>
-            <ConsoleSurfaceButton
-              onClick={controller.discardProfileAndClose}
-              variant="danger"
-            >
-              Discard changes
-            </ConsoleSurfaceButton>
-          </>
-        }
-        kicker="Unsaved profile"
-        onClose={controller.cancelDiscard}
+      <TerasDraftCloseGuardDialog
         open={controller.discardGuardOpen}
+        kicker="Operator account"
         title="Discard profile changes?"
-      >
-        <ConsoleSurfaceChecklist
-          items={[
-            {
-              detail: "Display name and time preferences will return to their saved values.",
-              id: "discard-profile",
-              label: "Profile draft",
-              status: "UNSAVED",
-              tone: "warn",
-            },
-          ]}
-        />
-      </ConsoleSurfaceDialog>
+        description="Your display name and time preferences will return to their saved values."
+        keepEditingLabel="Keep editing"
+        leaveLabel="Discard changes"
+        onKeepEditing={controller.cancelDiscard}
+        onLeave={controller.discardProfileAndClose}
+      />
     </>
   );
 }

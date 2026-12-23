@@ -152,11 +152,11 @@ export function RepositoryProposalGatePanel({ subjectRef, custodyResults, custod
   ]} /> : null;
   return <TerasPanel frame="padded" treatment="rail" fit="content" tone={resolved ? "ok" : "warn"}>
     <TerasPanelHeader kicker="From Proposal" title={request?.title ?? (loadingOriginal ? "Repository request" : "Request unavailable")}
-      description={resolved ? request?.resolution ? "The repository requirement has been confirmed." : !inspected ? "The current Proposal records this repository requirement as resolved. Reading its original confirmation evidence." : "The current Proposal records this repository requirement as resolved. Its original confirmation receipt is not available in this view." : recovery ?
-        "Finish the interrupted confirmation using its original receipt and notes." :
+      description={resolved ? request?.resolution ? "The repository requirement has been confirmed." : !inspected ? "The current Proposal records this repository requirement as resolved. Reading its original confirmation evidence." : "The current Proposal records this repository requirement as resolved. Its original confirmation receipt is not available in this view." : unconfirmed ? "Your original repository choice and notes are preserved." : recovery ?
+        "Finish linking this repository using the saved request and notes." :
         hasRepositoryResult ? "Check whether this repository can be used for the Proposal, then confirm it." :
         "Create a repository, or attach one already created to fulfil this request."}
-      statusLabel={runtime.pending ? "Recording" : loadingOriginal ? "Loading" : unconfirmed ? "Confirmation unconfirmed" : !current ? "Read-only" : request ? resolved ? repositoryRequestStateLabel(request) : ready ? "Ready to confirm" : hasRepositoryResult ? "Repository verified" : custodyCurrent ? creationStatus : "Results unavailable" : "Unavailable"}
+      statusLabel={runtime.pending ? "Recording" : loadingOriginal ? "Loading" : unconfirmed ? "Needs checking" : !current ? "Read-only" : request ? resolved ? repositoryRequestStateLabel(request) : ready ? "Ready to confirm" : hasRepositoryResult ? "Repository verified" : custodyCurrent ? creationStatus : "Results unavailable" : "Unavailable"}
       statusTone={resolved ? "ok" : "warn"} />
     <TerasTrayStack spacing="loose" topOffset="section">
       <RepositoryPageControls page={historyPage} label="requests" />
@@ -169,10 +169,10 @@ export function RepositoryProposalGatePanel({ subjectRef, custodyResults, custod
           : undefined} /> : null}
       {runtime.error && !unconfirmed && !recovery ? <p role="alert">{runtime.error}</p> : null}
       {unconfirmed && inspectId ? <TerasContentTray kicker="Confirmation status" actionsLayout="inline"
-        title="Check the original confirmation"
-        description="We couldn’t tell whether confirmation was saved. Check the original confirmation before trying again."
+        title="Check the repository link"
+        description="We couldn’t verify the link. Check the original request before trying again."
         actions={<TerasActionButton emphasis="secondary" busy={runtime.checking} busyLabel="Checking…" disabled={runtime.checking}
-          onClick={() => void runtime.checkConfirmation(inspectId)}>Check confirmation</TerasActionButton>}>
+          onClick={() => void runtime.checkConfirmation(inspectId)}>Check repository link</TerasActionButton>}>
         {runtime.checking ? <TerasLoadingState announceOnly label="Checking the original confirmation…" /> : null}
         {runtime.error ? <p role="alert">{runtime.error}</p> : null}
       </TerasContentTray> : null}

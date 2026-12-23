@@ -1,5 +1,6 @@
 "use client";
 
+import {verifyIntakeRequest} from "../../operation-contracts/delivery-request.ts";
 import { useCallback, useRef, useState } from "react";
 
 import {
@@ -32,16 +33,8 @@ export function usePrototypeDeliveryLiveRuntime() {
       });
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) throw prototypeDeliveryClientError(body);
-      const result = assertPrototypeDeliveryResultMatchesPacket({
-        packet: request.packet,
-        result: assertPrototypeDeliveryApplicationResult(body),
-      });
-      const projection = { packet: request.packet, result };
-      setProjectionsByPrototypeId((current) => ({
-        ...current,
-        [request.packet.content.source.prototype_id]: projection,
-      }));
-      return result;
+      const source=request.packet.content.source;
+      return verifyIntakeRequest(body,"prototype:"+source.prototype_id,source.record_version);
     },
     [],
   );

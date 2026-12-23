@@ -1,4 +1,5 @@
 "use client";
+import type { IntakeRequest } from "../../../../operation-contracts/delivery-request.ts";
 
 import { useState } from "react";
 
@@ -20,11 +21,13 @@ import {
 } from "../../../work-model/proposal-source-projection-model.ts";
 type ProposalWorkflowDraftReceipt = {
   complete?: boolean;
+  intakeRequest?: IntakeRequest;
   receiptId: string;
   recordedAt: string;
 };
 
 type RecordProposalWorkflowReceipt = (input: {
+  previous?:string;
   payload: ProposalWorkflowApplyPayload;
   proposalId: string;
   source: ProposalWorkflowSourceSnapshot;
@@ -190,8 +193,10 @@ export function useProposalWorkflowDrafts({
   async function applyHandoffDraft(
     draft: ProposalHandoffDraft,
     source: ProposalWorkflowSourceSnapshot,
+    previous?:string,
   ) {
     const receipt = await recordWorkflowReceipt({
+      previous,
       payload: proposalHandoffApplyPayload(draft),
       proposalId: draft.proposalId,
       source,

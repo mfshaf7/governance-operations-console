@@ -1,3 +1,4 @@
+import {sampleIntakeRequest} from "../support/intake-request.mjs";
 import { proposalRequiredMove } from "../../src/domain-workspaces/proposal/read-model/proposal-required-move.ts";
 import { proposalStatusPillLabel } from "../../src/domain-workspaces/proposal/presentation/shared/proposal-display-model.ts";
 import { proposalWorkflowClosed } from "../../src/domain-workspaces/proposal/domain/proposal-types.ts";
@@ -349,7 +350,7 @@ test("case:console-proposal-delivery-application submits a stable version-bound 
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ init, url: String(url) });
-    return jsonResponse(proposalHandoffApplicationResult(), 201);
+    return jsonResponse(sampleIntakeRequest(), 202);
   };
 
   const result = await applyProposalDeliveryHandoff(
@@ -365,18 +366,19 @@ test("case:console-proposal-delivery-application submits a stable version-bound 
     { env, fetchImpl },
   );
 
-  const application = JSON.parse(String(calls[0].init.body));
+  const {kind,application} = JSON.parse(String(calls[0].init.body));
+  assert.equal(kind,"proposal");
   assert.equal(
     calls[0].url,
-    "http://127.0.0.1:8080/v1/proposals/idea-851/handoff/apply",
+    "http://127.0.0.1:8080/v1/delivery-intake/requests",
   );
   assert.equal(application.application_id, "proposal-application:851:delivery-1");
   assert.equal(application.operator.id, "governance-operations-console");
   assert.equal(application.operator.handle, undefined);
   assert.equal(application.source.handoff_packet_ref, handoffRef19);
   assert.equal(application.source.record_version, "version-19");
-  assert.equal(result.receipt.target_record_ref, "openproject://work_packages/901");
-  assert.equal(result.projection.handoff.state, "applied");
+  assert.equal(result.status,"pending");
+  assert.equal(result.target_ref,null);
 });
 
 test("case:console-proposal-delivery-application rejects an unproven target result", async () => {
@@ -397,7 +399,7 @@ test("case:console-proposal-delivery-application rejects an unproven target resu
       },
       { env, fetchImpl: async () => jsonResponse(malformed, 201) },
     ),
-    /handoff application result is invalid/i,
+    /Delivery request could not be verified/i,
   );
 });
 
@@ -1113,4 +1115,13 @@ test("capture checks the description before contacting the service and allows lo
   assert.equal((await lookupCapturedProposal(request, {env,fetchImpl:async()=>jsonResponse({...request,idea_id:"idea-851"})})).proposalId, "idea-851");
   assert.equal(await captureProposal({...request,body},{env,fetchImpl}), "idea-852");
   assert.equal(calls[1].body, body);
+});
+
+test("a Delivery link keeps the Proposal closed without claiming a transfer was recorded", async () => {
+  const {proposalRequiredMove} = await import("../../src/domain-workspaces/proposal/read-model/proposal-required-move.ts");
+  const move = proposalRequiredMove({status:"waiting-on-source",projectionState:"current",repoGate:{},
+    deliveryLink:{recordRef:"openproject://work_packages/71",sourceState:"unavailable"}});
+  assert.equal(move.target,"history");
+  assert.match(move.description,/links to Delivery/);
+  assert.doesNotMatch(move.description,/handoff is recorded/i);
 });

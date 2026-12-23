@@ -15,6 +15,9 @@ type Page = {
   more: boolean;
   partial: boolean;
 };
+export type ActivityReturn = {
+  id:string; search:string; area:string; person:string; page:number; revision?:string;
+};
 type Result = {
   scope: string;
   page?: Page;
@@ -23,10 +26,10 @@ type Result = {
   error?: "denied" | "failed" | "changed";
 };
 
-const historySize = 20;
+export const historySize = 20;
 const retainedEvents = 200;
 
-export function useActivityPage(enabled: boolean, scope: string) {
+export function useActivityPage(enabled: boolean, scope: string, position?: ActivityReturn) {
   const [result, update] = useState<Result>();
   const [loading, setLoading] = useState(false);
   const active = useRef<AbortController | null>(null);
@@ -38,19 +41,20 @@ export function useActivityPage(enabled: boolean, scope: string) {
     update({scope, next: 0, dropped: 0, error: "denied"});
   }, [scope]);
 
-  const read = useCallback(async (previous?: Result) => {
+  const read = useCallback(async (previous?: Result, resume?: ActivityReturn) => {
     if (!enabled || active.current || (previous && (previous.scope !== scope || !previous.page?.more))) return;
     const controller = new AbortController();
     active.current = controller;
     setLoading(true);
     const query = new URLSearchParams(scope);
     const history = query.get("view") === "history";
-    const offset = previous?.next ?? 0;
+    const offset = previous?.next ?? resume?.page ?? 0;
     const initial = {scope, next: 0, dropped: 0};
     if (history) {
       query.set("page", String(offset));
       query.set("limit", String(historySize));
-      if (previous?.page?.revision) query.set("revision", previous.page.revision);
+      const revision = previous?.page?.revision ?? resume?.revision;
+      if (offset && revision) query.set("revision", revision);
     }
     try {
       const response = await fetch("/api/delivery/activity?" + query, {
@@ -68,6 +72,10 @@ export function useActivityPage(enabled: boolean, scope: string) {
           new Set(page.events.map(event => event.id)).size !== page.events.length ||
           !page.events.every(event => event.id && event.area && event.subject && event.title && event.actor && event.outcome &&
             Number.isFinite(Date.parse(event.time)) && typeof event.mine === "boolean" && event.target?.surfaceId)) throw Error();
+      if (resume && offset && page.revision !== resume.revision) {
+        update({...initial, error:"changed"});
+        return;
+      }
       const prior = previous?.page;
       const last = prior?.events.at(-1), first = page.events[0];
       if (prior && (page.revision !== prior.revision || !last || !first ||
@@ -77,7 +85,7 @@ export function useActivityPage(enabled: boolean, scope: string) {
         return;
       }
       const events = prior ? [...prior.events, ...page.events] : page.events;
-      update({scope, next: offset + 1, dropped: (previous?.dropped ?? 0) + Math.max(0, events.length - retainedEvents),
+      update({scope, next: offset + 1, dropped: (previous?.dropped ?? offset * historySize) + Math.max(0, events.length - retainedEvents),
         page: {...page, events: events.slice(-retainedEvents), partial: page.partial || Boolean(prior?.partial)}});
     } catch {
       if (!controller.signal.aborted) update(old => ({...(old?.scope === scope ? old : initial), error:"failed"}));
@@ -89,10 +97,10 @@ export function useActivityPage(enabled: boolean, scope: string) {
   const refresh = useCallback(() => { void read(); }, [read]);
   useEffect(() => {
     update(undefined);
-    if (enabled) refresh();
+    if (enabled) void read(undefined, position);
     else setLoading(false);
     return () => { active.current?.abort(); active.current = null; };
-  }, [enabled, refresh]);
+  }, [enabled, read, position]);
   return {
     page: current?.page, error: current?.error, loading: enabled && (loading || !current), refresh, invalidate,
     cursor: current?.page?.more ? String(current.next) : null,

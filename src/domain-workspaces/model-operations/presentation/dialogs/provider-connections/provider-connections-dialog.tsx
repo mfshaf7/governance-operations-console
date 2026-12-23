@@ -2,7 +2,7 @@
 import { modelTextHint } from "../../shared/model-input-feedback.ts";
 import { useEffect, useRef, useState } from "react";
 import {
-  TerasReadFailure, TerasReadNotice, TerasActionButton, TerasActionRow, TerasDialog, TerasDraftCloseGuardDialog, TerasEmptyState, TerasLoadingState,
+  TerasPanel, TerasPanelHeader, TerasTrayStack, TerasReadFailure, TerasReadNotice, TerasActionButton, TerasActionRow, TerasDialog, TerasDraftCloseGuardDialog, TerasEmptyState, TerasLoadingState,
   TerasFieldStack, TerasDialogMetadata, TerasSelectField, TerasTextField,
 } from "@/teras";
 import type { useProviderConnections } from "../../../live-runtime/use-provider-connections.ts";
@@ -51,6 +51,8 @@ export function ProviderConnectionsDialog({ open, onClose, runtime, registry, re
       setConfirmation(null);
     }
   }, [snapshot, runtime.fresh, changesBlocked]);
+  const registerFailed = Boolean(runtime.registryError && !registryFresh);
+  const confirmedWithReadIssue = runtime.receipt && (runtime.readFailure || registerFailed);
   const retryRead = () => { void runtime.refresh().catch(() => undefined); };
   const close = () => { setApiKey(""); setConfirmation(null); onClose(); };
   const act = (action: ConnectionAction) => { if (item) { setApiKey(""); void runtime.submit(action, { connection_id: item.connection_id }); } };
@@ -62,11 +64,25 @@ export function ProviderConnectionsDialog({ open, onClose, runtime, registry, re
         ? <TerasReadFailure {...runtime.readFailure} busy={runtime.reading} onRetry={retryRead} />
         : <TerasLoadingState label="Loading provider connections…" skeleton="details" />
       : <TerasFieldStack>
-        {runtime.readFailure ? <TerasReadNotice title="Showing the last verified connections"
-          reason={runtime.readFailure.detail} label="Retry connections" busy={runtime.reading} onRetry={retryRead} /> : null}
-        {runtime.registryError && !registryFresh ? <TerasReadNotice title="Model register unavailable"
-          reason={runtime.registryError} label="Retry model register" busy={runtime.pending || registryBusy}
-          onRetry={() => void runtime.refreshRegistry()} /> : null}
+        {confirmedWithReadIssue ? (
+          <TerasPanel frame="padded" treatment="rail" tone="ok" fit="content">
+            <TerasPanelHeader kicker="Connection change" title="Change saved" statusLabel="Confirmed" statusTone="ok"
+              description={runtime.readFailure && registerFailed ? "The connection list and model register could not refresh. Refresh them before making another change."
+                : runtime.readFailure ? "Refresh the connection list before making another change." : "Refresh the model register to see the latest changes."} />
+            <TerasTrayStack topOffset="section">
+              <TerasActionRow>
+                {runtime.readFailure && <TerasActionButton emphasis="secondary" busy={runtime.reading} busyLabel="Refreshing…" disabled={runtime.pending} onClick={retryRead}>Retry connections</TerasActionButton>}
+                {registerFailed && <TerasActionButton emphasis="secondary" busy={registryBusy} busyLabel="Refreshing…" disabled={runtime.pending} onClick={() => void runtime.refreshRegistry()}>Retry model register</TerasActionButton>}
+              </TerasActionRow>
+            </TerasTrayStack>
+          </TerasPanel>
+        ) : <>
+          {runtime.readFailure ? <TerasReadNotice title="Showing the last verified connections"
+            reason={runtime.readFailure.detail} label="Retry connections" busy={runtime.reading} onRetry={retryRead} /> : null}
+          {runtime.registryError && !registryFresh ? <TerasReadNotice title="Model register unavailable"
+            reason={runtime.registryError} label="Retry model register" busy={runtime.pending || registryBusy}
+            onRetry={() => void runtime.refreshRegistry()} /> : null}
+        </>}
         {preview ? <TerasEmptyState>Design preview: inspect a sample connection or draft a new one. Key storage and provider changes are disabled.</TerasEmptyState>:null}
         <TerasSelectField label="Named connection" value={connectionId} disabled={runtime.pending}
           options={[{ value: "", label: "Add a new connection" }, ...(snapshot?.connections ?? []).map(value => ({ value: value.connection_id, label: value.name }))]}
@@ -115,7 +131,7 @@ export function ProviderConnectionsDialog({ open, onClose, runtime, registry, re
         keepEditingLabel="Cancel" leaveLabel={removing ? "Remove connection" : "Disconnect"}
         onKeepEditing={() => setConfirmation(null)}
         onLeave={() => { act(confirmation.action); setConfirmation(null); }} />
-      : <TerasDialog open title="Connection changed" kicker="API connections" width="standard" height="content" contentOverflow="auto"
+      : <TerasDialog open title="Connection changed" kicker="API connections" width="compact" height="content" contentOverflow="auto"
           description="Review the current connection before confirming this change. Nothing was submitted."
           onClose={() => setConfirmation(null)} actions={<TerasActionButton onClick={() => setConfirmation(null)}>Back to connections</TerasActionButton>} />
       : null}

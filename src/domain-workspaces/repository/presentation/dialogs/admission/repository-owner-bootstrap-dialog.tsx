@@ -613,10 +613,12 @@ export function RepositoryOwnerBootstrapDialog({ ownerRepo, custodyRequestId, op
     </TerasActionRow>}>
     <TerasNoteField label="Withdrawal reason (at least 20 characters)" value={reason} onValueChange={setReason} minimumHeight="short" maxLength={4096} helper={repositoryTextHint(reason, 4096)} />
   </TerasDialog>
-  <TerasDraftCloseGuardDialog open={discardAction !== null} title={needsRefresh ? "Leave this unconfirmed request?" : active ? "Discard verification draft?" : "Discard setup draft?"}
+  <TerasDraftCloseGuardDialog open={discardAction !== null} title={needsRefresh && !stalePlan ? "Leave this unconfirmed request?" : active ? "Discard verification draft?" : "Discard setup draft?"}
     kicker={needsRefresh ? "Outcome not confirmed" : "Unsaved changes"}
     description={stalePlan ? "Discarding this draft loses your edits. Copy any changes you want to keep before continuing." : needsRefresh ? "The save may already be recorded. You can check this exact request when you reopen the dialog." : "This plan has not been submitted. Keep editing, or discard this draft and return to the repository."}
-    leaveLabel={needsRefresh ? "Return to repository" : "Discard Draft"} onKeepEditing={() => setDiscardAction(null)}
+    destructive={!needsRefresh || stalePlan}
+    keepEditingLabel={needsRefresh && !stalePlan ? "Stay here" : "Keep Editing"}
+    leaveLabel={needsRefresh && !stalePlan ? "Return to repository" : "Discard Draft"} onKeepEditing={() => setDiscardAction(null)}
     onLeave={() => { const proceed = discardAction; setDiscardAction(null); proceed?.(); }} /></>;
 }
 

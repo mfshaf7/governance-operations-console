@@ -1,11 +1,14 @@
 "use client";
 
+import {useIntakeStatus} from "../../../../operation-integrations/use-intake-status.ts";
+import { IntakeSubmissionDialog } from "../../../../operation-integrations/intake-submission-dialog.tsx";
+import { requestMessage, type IntakeRequest } from "../../../../operation-contracts/delivery-request.ts";
 import { useEffect, useState } from "react";
 import { usePrototypeWorkflowDraftSource } from "../shared/use-prototype-workflow-draft-source.ts";
 import { PrototypeWorkflowSourceWarning } from "../shared/prototype-workflow-source-warning.tsx";
 
 import {
-  TerasDraftCloseGuardDialog,
+  TerasDraftCloseGuardDialog,TerasActionButton,TerasLoadingState,
   TerasWizardFooter,
   TerasWizardModal,
 } from "@/teras";
@@ -66,7 +69,7 @@ export function PrototypeMovementRequestModal({
     record: PrototypeRecord,
     commandId: PrototypeCommandId,
     draft: PrototypeMovementRequestDraftInput,
-  ) => Promise<void> | void;
+  ) => Promise<void | IntakeRequest> | void;
   record: PrototypeRecord | null;
   sourceDeliveryPacket: PrototypeDeliveryPacketProjection | null;
 }) {
@@ -83,6 +86,7 @@ export function PrototypeMovementRequestModal({
   );
 
   useEffect(() => {
+    setFeedback(undefined);
     if (record) {
       setActiveStep(prototypeMovementRequestActiveStep(record));
       setCloseGuardIntent(null);
@@ -93,6 +97,9 @@ export function PrototypeMovementRequestModal({
     }
   }, [record, sourceDeliveryPacket]);
 
+  const [feedback, setFeedback] = useState<IntakeRequest>();
+  const source=sourceDeliveryPacket?.packet.content.source;
+  const intake=useIntakeStatus(source&&record&&!prototypeMovementRequestHasRecordedOutput(record)?"prototype:"+source.prototype_id:null,source?.record_version);
   if (!record) {
     return null;
   }
@@ -148,6 +155,11 @@ export function PrototypeMovementRequestModal({
     command,
     sourceDeliveryPacket: Boolean(sourceDeliveryPacket),
   });
+  if(intake.row || intake.failed || intake.pending){
+    authorityStatus.description=intake.row?requestMessage(intake.row):intake.failed?"Could not check Delivery Intake.":"Checking Delivery Intake…";
+    authorityStatus.label=intake.failed?"Check failed":intake.pending?"Checking":intake.previous?"Closed":"Sent";
+    authorityStatus.tone=intake.failed?"warn":"info";
+  }
   const intentStatus = movementRequestIntentStatus(record);
   const packetStatus = movementRequestPacketStatus({
     actionLabel: actionState.label,
@@ -225,7 +237,7 @@ export function PrototypeMovementRequestModal({
 
   async function recordMovementRequest() {
     if (
-      sourceStale || !requestReady ||
+      intake.locked || sourceStale || !requestReady ||
       applicationPending ||
       (!sourceDeliveryPacket && command.disabledReason)
     ) {
@@ -235,17 +247,22 @@ export function PrototypeMovementRequestModal({
     setApplicationError(null);
     setApplicationPending(true);
     try {
-      await onRecordReceipt(activeRecord, command.id, {
+      const sent = await onRecordReceipt(activeRecord, command.id, {
+        previous:intake.previous,
         movementIntent: draft.movementIntent,
         requestReason: draft.requestReason,
         targetLane: movementTarget.targetLane,
         targetOwner: movementTarget.targetOwner,
       });
+      if (sourceDeliveryPacket && sent) {
+        intake.refresh();
+        setFeedback(sent);
+      }
     } catch (error) {
       setApplicationError(
         error instanceof Error
           ? error.message
-          : "OOS rejected the Prototype Delivery application.",
+          : "Check Delivery Intake before retrying the handoff.",
       );
     } finally {
       setApplicationPending(false);
@@ -254,11 +271,11 @@ export function PrototypeMovementRequestModal({
 
   return (
     <>
-      <TerasWizardModal busy={applicationPending} busyLabel="Reading movement progress…"
+      <TerasWizardModal busy={applicationPending} busyLabel="Sending to Delivery Intake…"
         activeStepId={activeStep}
         description={
           sourceDeliveryPacket
-            ? "Review the source-authoritative Prototype packet before OOS applies it to Workspace Delivery ART."
+            ? "Review this Prototype before sending it to Delivery Intake. Work Design starts after acceptance."
             : "Prepare a structured Delivery handoff preview. Local fixtures do not claim target application or durable receipts."
         }
         footer={
@@ -268,13 +285,13 @@ export function PrototypeMovementRequestModal({
                 ? {
                     dataAction: command.id,
                     disabled:
-                      sourceStale || applicationPending ||
+                      intake.locked || sourceStale || applicationPending ||
                       !requestReady ||
                       (!sourceDeliveryPacket && Boolean(command.disabledReason)),
                     label: applicationPending
-                      ? "Applying Handoff..."
+                      ? "Sending…"
                       : sourceDeliveryPacket
-                        ? "Apply Delivery Handoff"
+                        ? intake.failed?"Check unavailable":intake.pending?"Checking…":intake.previous?"Send again for review":intake.row?"Sent to Intake":"Send to Delivery Intake"
                       : command.label,
                     onClick: recordMovementRequest,
                     tone: command.tone === "danger" ? "danger" : "accent",
@@ -330,6 +347,8 @@ export function PrototypeMovementRequestModal({
         subject={prototypeWorkflowSubject(record)}
         support={
           <><PrototypeWorkflowSourceWarning stale={sourceStale} dirty={draftDirty} busy={applicationPending} onReload={reloadSource} />
+          {intake.pending?<TerasLoadingState compact label="Checking Delivery Intake…"/>:intake.failed?
+            <TerasActionButton onClick={intake.refresh}>Retry Intake check</TerasActionButton>:null}
           <PrototypeMovementRequestSupportPanels
             activeStep={activeStep}
             authorityStatus={authorityStatus}
@@ -364,6 +383,7 @@ export function PrototypeMovementRequestModal({
           sourceDeliveryPacket={Boolean(sourceDeliveryPacket)}
         />
       </TerasWizardModal>
+      {feedback ? <IntakeSubmissionDialog request={feedback} onClose={() => setFeedback(undefined)} /> : null}
       <TerasDraftCloseGuardDialog
         description="This local Movement Request draft has changes that are not recorded. Leaving now will discard those edits."
         kicker="Movement Request"

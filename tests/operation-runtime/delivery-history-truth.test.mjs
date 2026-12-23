@@ -170,7 +170,34 @@ test("Intake deep links distinguish Epic targets from Proposal, Prototype and pa
     assert.equal(focusedHandoff([target,other],key),target);
   }
   assert.equal(focusedHandoff([target,other],"prototype://alpha"),other);
+  const studio = {...other,source_ref:"record://prototypes/proposal-71"};
+  assert.equal(focusedHandoff([target,studio],"prototype-proposal-71"),studio);
+  assert.equal(focusedHandoff([target,studio],"prototype-proposal-7"),null);
+  assert.equal(focusedHandoff([target,studio],"prototype-../proposal-71"),null);
   assert.equal(focusedHandoff([target,other],"idea-71"),null);
   assert.equal(focusedHandoff([target,other],"packet:"),null);
   assert.equal(focusedHandoff([target,target],"idea-9"),null);
+});
+
+test("Intake recognises a verified link without inventing a receipt or confusing it with an Epic", async () => {
+  const {assertIntakeRegister, focusedHandoff, intakeQuery, intakeSelection} =
+    await import("../../src/domain-workspaces/delivery/live-runtime/intake-register-contract.ts");
+  const query = new URLSearchParams({view:"register"});
+  const target = {delivery_id:"delivery-71", title:"Budget", owner:null, source_kind:"proposal",
+    source_id:null, source_ref:null, receipt_ref:null, status:"unverified", linked_proposal_ref:"openproject://work_packages/9"};
+  const data = {schema_version:1, workflow_id:"delivery-intake-register", scope:"history", owners:[],
+    ...intakeSelection(query), rows:[target], total:1, counts:{consumed:0,unverified:1},
+    next_cursor:null, projected_at:at, revision:"a".repeat(64)};
+  const {rows} = assertIntakeRegister(data,query);
+  assert.equal(focusedHandoff(rows,"idea-9"),target);
+  assert.equal(focusedHandoff(rows,"idea-71"),null);
+  assert.equal(focusedHandoff(rows,"delivery-9"),null);
+  for (const change of [{source_kind:"prototype"},{linked_proposal_ref:ref},{linked_proposal_ref:"idea-9"},{receipt_ref:"receipt:unknown"}]) {
+    assert.throws(()=>assertIntakeRegister({...data,rows:[{...target,...change}]},query),/does not match/);
+  }
+  const posted={...target,status:"consumed",receipt_ref:"receipt:x",source_id:"packet:x",source_ref:target.linked_proposal_ref};
+  assert.throws(()=>assertIntakeRegister({...data,counts:{consumed:1,unverified:0},rows:[posted]},query),/does not match/);
+  assert.equal(intakeQuery("A".repeat(129)),"a".repeat(128));
+  assert.equal(intakeQuery("İ".repeat(128)).length,128);
+  assert.equal(intakeQuery("a".repeat(127)+"🚀"),"a".repeat(127));
 });

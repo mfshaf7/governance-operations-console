@@ -200,7 +200,7 @@ export function proposalHandoffStepProjection({
     confirmation = { title: "Ready to hand off", description: "Send the handoff to the selected workspace.", statusLabel: "Ready", tone: "info" };
   }
   const primaryActionLabel = !prototypeTarget
-    ? "Hand off to Delivery"
+    ? "Send to Delivery Intake"
     : targetCheck
       ? targetCheck.state === "checking" ? "Checking handoff…" : "Handoff unavailable"
     : targetApplicationPending

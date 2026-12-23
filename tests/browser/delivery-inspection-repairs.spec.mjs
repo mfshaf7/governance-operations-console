@@ -1,3 +1,4 @@
+import {sampleIntakeRequest} from "../support/intake-request.mjs";
 import { test, expect } from "../support/filled-surface-layout.mjs";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
@@ -7,7 +8,7 @@ const require = createRequire(import.meta.url);
 const { deliveryReadModel } = require("../../src/domain-workspaces/delivery/read-model/projections/root-projection.ts");
 const base = process.env.CONSOLE_TEST_BASE_URL ?? "http://127.0.0.1:3320";
 test.setTimeout(120_000);
-test.use({ viewport: { width: 1700, height: 1000 }, actionTimeout: 15000, navigationTimeout: 60000 });
+test.use({ actionTimeout: 15000, navigationTimeout: 60000 });
 
 // Isolated presentation tests. Synthetic owner responses prove browser behaviour,
 // never a successful live owner command or operating qualification.
@@ -25,6 +26,12 @@ async function deliveryHarness(page, { live = false, online = false, disconnecte
       artifactType: "console-runtime-capability-projection", schemaVersion: 1,
       mode: live ? "live" : "disconnected-preview", capabilities: [],
     } });
+    if (path === "/api/delivery/intake/requests") {
+      const params=new URL(request.url()).searchParams;
+      if(request.method()!=="GET")return route.abort();
+      if(params.get("view")==="counts")return route.fulfill({json:{view:"counts",counts:{}}});
+      return route.fulfill({json:{view:params.get("view"),q:"",offset:0,limit:25,total:0,counts:{},rows:[]}});
+    }
     if (path === "/api/delivery/workspace") {
       const q=new URL(request.url()).searchParams;
       if (q.get("view") === "operating-summary" || q.get("view") === "retained-summary") {
@@ -914,7 +921,7 @@ test("long selected-package prose remains bounded with the complete original ava
   expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);
 });
 
-test("Home activity uses the shared timeline and keeps original event evidence behind disclosure", async ({ page }) => {
+test("Home activity uses the shared timeline and keeps original event evidence behind disclosure", { tag: "@smoke" }, async ({ page }) => {
   const event = {
     id: "event-17", area: "Intake", time: "2026-12-01T03:00:00Z",
     title: "Delivery received the handoff", subject: "Epic 39", outcome: "Recorded",
@@ -1096,6 +1103,7 @@ for(const width of [1280,1700])test(`Intake history replaces pages and keeps old
    return route.fulfill({json:intakeRegisterPage(records,q)});
  });
  await h.section("intake");
+  await h.workspace.locator("button").filter({hasText:/^Linked Epics$/i}).click();
  const footer=h.workspace.getByRole("navigation",{name:"Delivery Intake register pages",exact:true});
  await expect(h.workspace.locator('[aria-label="Delivery workspace summary"] [data-teras-summary-value]')).toHaveText(["61","0"]);
  await expect(h.workspace.getByRole("button",{name:"Filter Intake status",exact:true})).toBeVisible();
@@ -1156,7 +1164,7 @@ for(const width of[1280,1700])test(`Delivery package and Intake history selector
  await h.refresh();await h.section('work-design');const pager=h.workspace.getByRole('navigation',{name:'Work Design packages pages',exact:true});await expect(pager.getByRole('status')).toContainText('Showing 1–25');const columns=await h.workspace.getByRole('columnheader').allTextContents();await pager.getByRole('button',{name:'Work Design packages rows per page',exact:true}).click();await page.getByRole('option',{name:'100',exact:true}).click();await expect(pager.getByRole('status')).toContainText('Showing 1–100');await expect(h.workspace.locator('[data-delivery-surface-register] tbody tr')).toHaveCount(100);await pager.getByRole('button',{name:'Next',exact:true}).click();await expect(pager.getByRole('status')).toContainText('Showing 101–131');await expect(h.workspace.getByRole('columnheader')).toHaveText(columns);
  const source=structuredClone(h.model.intake_sources[0]),sources=Array.from({length:131},(_,i)=>({...source,accepted_source_id:'sized-source:'+i,delivery_package_id:'delivery-'+(8000+i),title:'Sized Intake source '+i,intake_status:'consumed',evidence_refs:['receipt:sized-'+i]}));
  await page.route('**/api/delivery/intake?**',r=>r.fulfill({json:intakeRegisterPage(sources,new URL(r.request().url()).searchParams)}));
- await h.section('intake');const intake=h.workspace.getByRole('navigation',{name:'Delivery Intake register pages',exact:true});await expect(intake.getByRole('status')).toContainText('Showing 1–25');await intake.getByRole('button',{name:'Delivery Intake register rows per page',exact:true}).click();await page.getByRole('option',{name:'100',exact:true}).click();await expect(intake.getByRole('status')).toContainText('Showing 1–100');await intake.getByRole('button',{name:'Next',exact:true}).click();await expect(intake.getByRole('status')).toContainText('Showing 101–131');expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);await h.workspace.screenshot({path:test.info().outputPath('page-size-delivery.png')});
+ await h.section('intake');await h.workspace.locator("button").filter({hasText:/^Linked Epics$/i}).click();const intake=h.workspace.getByRole('navigation',{name:'Delivery Intake register pages',exact:true});await expect(intake.getByRole('status')).toContainText('Showing 1–25');await intake.getByRole('button',{name:'Delivery Intake register rows per page',exact:true}).click();await page.getByRole('option',{name:'100',exact:true}).click();await expect(intake.getByRole('status')).toContainText('Showing 1–100');await intake.getByRole('button',{name:'Next',exact:true}).click();await expect(intake.getByRole('status')).toContainText('Showing 101–131');expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);await h.workspace.screenshot({path:test.info().outputPath('page-size-delivery.png')});
 });
 
 test("package 812 uses the Work Board to inspect child work and keeps the package blocker visible",async({page},info)=>{
@@ -1182,7 +1190,7 @@ test("package 812 uses the Work Board to inspect child work and keeps the packag
  expect(h.writes).toEqual([]);expect(h.errors).toEqual([]);
 });
 
-test("Intake filters and receipt inspection share one register and clear protected evidence on denial",async({page})=>{
+test("Intake filters and receipt inspection share one register and clear protected evidence on denial", { tag: "@smoke" }, async({page})=>{
   const h=await deliveryHarness(page,{live:true});
   const base={source_kind:"proposal",owner:"workspace-a",intake_status:"consumed",accepted_source_id:"packet:sample",
     source_ref:"record://proposal/example",delivery_package_id:"delivery-307",title:"Budget review",evidence_refs:["receipt:sample"]};
@@ -1210,12 +1218,13 @@ test("Intake filters and receipt inspection share one register and clear protect
       sources:[receipt],issues:[],observed_at:new Date().toISOString(),source_revision:"sha256:"+"a".repeat(64)}}});
   });
   await h.section("intake");
+  await h.workspace.locator("button").filter({hasText:/^Linked Epics$/i}).click();
   const w=h.workspace, table=w.getByRole("table",{name:"Delivery intake",exact:true});
   await expect(table).toContainText("Archive a project");
   await w.getByRole("button",{name:/Unverified\s*1/i}).click();
   await expect(table).not.toContainText("Budget review");
   const dropdown=w.getByRole("button",{name:"Filter Intake status",exact:true});
-  await expect(dropdown).toContainText("Unverified");
+  await expect(dropdown).toContainText("Receipt unverified");
   await dropdown.click();await page.getByRole("option",{name:"Recorded",exact:true}).click();
   await expect(w.getByRole("button",{name:/Recorded\s*1/i})).toHaveAttribute("aria-pressed","true");
   await expect(table).toContainText("Budget review");
@@ -1247,7 +1256,7 @@ test("Intake filters and receipt inspection share one register and clear protect
   expect(h.errors).toEqual([]);
 });
 
-test("Intake centers a blocked register, keeps recovery beside retained rows and retries the same read",async({page})=>{
+test("Intake centers a blocked register, keeps recovery beside retained rows and retries the same read", { tag: "@smoke" }, async({page})=>{
   const h=await deliveryHarness(page,{live:true});
   const rows=Array.from({length:45},(_,i)=>({
     source_kind:"proposal",owner:"workspace-a",intake_status:"consumed",accepted_source_id:"packet:"+i,
@@ -1264,6 +1273,7 @@ test("Intake centers a blocked register, keeps recovery beside retained rows and
     return route.fulfill({json:intakeRegisterPage(rows,q)});
   });
   await h.section("intake");
+  await h.workspace.locator("button").filter({hasText:/^Linked Epics$/i}).click();
   const w=h.workspace, table=w.getByRole("table",{name:"Delivery intake",exact:true});
   const footer=w.getByRole("navigation",{name:"Delivery Intake register pages",exact:true});
   const retry=footer.getByRole("button",{name:"Retry",exact:true});
@@ -1279,8 +1289,8 @@ test("Intake centers a blocked register, keeps recovery beside retained rows and
   const errorColor=await explanation.evaluate(el=>getComputedStyle(el).color);
   await expect(w).not.toContainText("No handoffs match");
   await expect(w).not.toContainText("private upstream detail");
-  await w.getByRole("button",{name:"Open Projection status details"}).click();
-  const status=page.getByRole("dialog",{name:"Handoff register"});
+  await w.getByRole("button",{name:"Open Intake status details"}).click();
+  const status=page.getByRole("dialog",{name:"Intake register"});
   await status.getByText("Technical details",{exact:true}).click();
   await expect(status).toContainText("request:sample");
   await page.keyboard.press("Escape");
@@ -1342,4 +1352,210 @@ test("saved manual checks recover after a read failure and protect unrecorded re
   expect(attempts).toBe(2);
   expect(h.writes).toEqual([]);
   expect(h.errors).toEqual([]);
+});
+
+test("Intake preserves the selected Epic and tells the operator when a refresh removes it", { tag: "@smoke" }, async({page})=>{
+  const h=await deliveryHarness(page,{live:true});
+  const records=[307,325].map(id=>({source_kind:"proposal",owner:"sample",intake_status:"unverified",
+    accepted_source_id:null,source_ref:null,evidence_refs:[],title:"Plan "+id,delivery_package_id:"delivery-"+id}));
+  let fail=false;
+  const seen=[];
+  await page.route("**/api/delivery/intake?**",route=>{
+    const q=new URL(route.request().url()).searchParams;
+    if(q.get("view")==="register"){
+      seen.push(q.get("q"));
+      if(fail)return route.fulfill({status:503,json:{error:"Unavailable"}});
+      const payload=intakeRegisterPage(records,q);
+      for(const row of payload.projection.rows)row.linked_proposal_ref="openproject://work_packages/"+(Number(row.delivery_id.slice(9))-1);
+      return route.fulfill({json:payload});
+    }
+    expect(q.get("delivery_id")).toBe("delivery-325");
+    const target="openproject://work_packages/325";
+    return route.fulfill({json:{mode:"live",projection:{page:{number:1,has_more:false},inspected_target_refs:[target],
+      sources:[],issues:[{target_ref:target,state:"unavailable",reason:"link-only",detail:"Linked",linked_proposal_ref:"openproject://work_packages/324"}],
+      observed_at:new Date().toISOString(),source_revision:"sha256:"+"b".repeat(64)}}});
+  });
+  await h.section("intake");
+  await h.workspace.locator("button").filter({hasText:/^Linked Epics$/i}).click();
+  const register=h.workspace.locator('[data-delivery-surface-register="intake"]');
+  const second=register.getByRole("row").filter({hasText:"Plan 325"});
+  const box=register.getByRole("searchbox");
+  await box.fill("x".repeat(145));
+  await expect.poll(()=>seen.at(-1)).toBe("x".repeat(128));
+  await box.fill("");
+  await second.click();
+  await h.section("work-design");
+  await h.section("intake");
+  await h.workspace.locator("button").filter({hasText:/^Linked Epics$/i}).click();
+  await expect(second).toHaveAttribute("aria-selected","true");
+  await second.getByRole("button",{name:"Inspect"}).click();
+  const dialog=page.getByRole("dialog",{name:"Handoff summary",exact:true});
+  await expect(dialog).toContainText("Linked without a receipt");
+  const original=dialog.getByRole("button",{name:"Open Proposal #324"});
+  await expect(original).toBeEnabled();
+  const refresh=()=>page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+  fail=true;
+  await refresh();
+  await expect(dialog).toContainText("The register could not be refreshed");
+  await expect(original).toHaveCount(0);
+  fail=false;
+  await dialog.getByRole("button",{name:"Retry",exact:true}).click();
+  await expect(original).toBeEnabled();
+  records.pop();
+  await refresh();
+  await expect(dialog).toHaveCount(0);
+  await expect(register.getByText(/The selected Epic is no longer/)).toBeFocused();
+  await expect(register.locator('tr[aria-selected="true"]')).toHaveCount(0);
+  expect(h.writes).toEqual([]);
+  expect(h.errors).toEqual([]);
+});
+
+for (const reducedMotion of ["no-preference","reduce"]) {
+  test(`Intake loading with ${reducedMotion} distinguishes user actions from background checks`, {tag:"@smoke"}, async ({page}) => {
+    await page.emulateMedia({reducedMotion});
+    const h = await deliveryHarness(page,{live:true});
+    const rows = Array.from({length:30},(_,i)=>({
+      source_kind:"proposal", owner:"sample", intake_status:"consumed", accepted_source_id:"packet:"+i,
+      source_ref:"record://proposal/"+i, delivery_package_id:"delivery-"+(300+i), title:"Saved handoff "+i,
+      evidence_refs:["receipt:"+i],
+    }));
+    const reads = [];
+    await page.route("**/api/delivery/intake?**", route => {reads.push(route);});
+    async function answer(next, status=200) {
+      await expect.poll(()=>reads.length).toBe(1);
+      const route = reads.shift();
+      const q = new URL(route.request().url()).searchParams;
+      expect(q.get("delivery_id") ?? q.get("view")).toBe(next);
+      await route.fulfill({status,json:status===200 ? intakeRegisterPage(rows,q) : {error:"Read unavailable"}});
+    }
+    async function waiting(region, label) {
+      const message = region.getByRole("status").filter({hasText:label});
+      await expect(message).toBeVisible();
+      const signal = message.locator("[data-teras-loading-signal]");
+      await expect(signal).toBeVisible();
+      await expect.poll(()=>signal.evaluate(el=>el.getAnimations({subtree:true}).some(a=>a.playState==="running")))
+        .toBe(reducedMotion==="no-preference");
+    }
+    await h.section("intake");
+  await h.workspace.locator("button").filter({hasText:/^Linked Epics$/i}).click();
+    const register = h.workspace.locator('[data-delivery-surface-register="intake"]');
+    const table = register.getByRole("table",{name:"Delivery intake",exact:true});
+    const footer = register.getByRole("navigation",{name:"Delivery Intake register pages"});
+    const next = footer.getByRole("button",{name:"Next",exact:true});
+    await waiting(register,"Loading handoffs");
+    await waiting(register,"Preparing handoff details");
+    await answer("register");
+    await expect(table).toContainText("Saved handoff 0");
+    await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+    await expect.poll(()=>reads.length).toBe(1);
+    await expect(footer).toContainText("Page 1");
+    await expect(next).toBeEnabled();
+    await expect(register.locator("[data-teras-loading-signal]")).toHaveCount(0);
+    await answer("register");
+    await next.click();
+    await waiting(footer,"Loading page");
+    await expect(next).toBeDisabled();
+    await expect(table).toContainText("Saved handoff 0");
+    await answer("register",503);
+    await footer.getByRole("button",{name:"Retry",exact:true}).click();
+    await waiting(footer,"Loading page");
+    await answer("register");
+    await expect(table).toContainText("Saved handoff 25");
+    await table.getByRole("button",{name:"Inspect",exact:true}).first().click();
+    const receipt = page.getByRole("dialog",{name:"Handoff summary",exact:true});
+    await waiting(receipt,"Checking the original receipt");
+    await answer("delivery-325",503);
+    await expect(receipt.getByRole("alert")).toContainText("Receipt unavailable");
+    await expect(receipt.locator("[data-teras-loading-signal]")).toHaveCount(0);
+    await receipt.getByRole("button",{name:"Back to Intake"}).click();
+    const search = register.getByRole("searchbox");
+    await search.fill("Saved handoff 9");
+    await waiting(register,"Loading handoffs");
+    await expect(table).toBeHidden();
+    await answer("register");
+    await expect(table).toContainText("Saved handoff 9");
+    await expect(search).toBeFocused();
+    expect(h.errors).toEqual([]);
+    expect(h.writes).toEqual([]);
+  });
+}
+
+test("Intake waits for a decision, enforces a decline reason and keeps closed requests separate", {tag:"@smoke"}, async ({page})=>{
+  const h=await deliveryHarness(page,{live:true});
+  let current=sampleIntakeRequest({can_withdraw:false});
+  const commands=[];
+  await page.route("**/api/delivery/intake/requests**",async route=>{
+    const req=route.request();
+    if(req.method()==="POST"){
+      const command=req.postDataJSON();
+      commands.push(command);
+      current={...current,status:"declined",reason:command.reason,reviewer:"operator:review",decided_at:new Date().toISOString()};
+      return route.fulfill({json:current});
+    }
+    const q=new URL(req.url()).searchParams;
+    const view=q.get("view");
+    const counts={[current.status]:1};
+    if(view==="counts")return route.fulfill({json:{view,counts}});
+    const rows=(view==="pending")===(current.status==="pending")?[current]:[];
+    return route.fulfill({json:{view,q:"",limit:25,offset:0,total:rows.length,counts,rows}});
+  });
+  await h.section("intake");
+  const table=h.workspace.getByRole("table",{name:"Delivery requests",exact:true});
+  const review=page.getByRole("dialog",{name:"Review handoff",exact:true});
+  await table.getByText("Review",{exact:true}).click();
+  await expect(review.getByText("Withdraw",{exact:true})).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(review).toBeHidden();
+  await table.getByText("Review",{exact:true}).click();
+  await review.getByText("Decline",{exact:true}).click();
+  const confirm=review.getByRole("button",{name:"Confirm decline"});
+  await expect(confirm).toBeDisabled();
+  await review.locator("textarea").fill("Already covered.");
+  expect(commands).toEqual([]);
+  await confirm.click();
+  const closed=page.getByRole("dialog",{name:"Declined",exact:true});
+  await expect(closed).toContainText("Already covered.");
+  await page.keyboard.press("Escape");
+  await expect(h.workspace).toContainText("No handoffs are waiting");
+  await h.workspace.locator("button").filter({hasText:/^Decisions$/i}).click();
+  await expect(table).toContainText("Review the pilot");
+  expect(commands).toEqual([{id:current.id,action:"decline",reason:"Already covered."}]);
+  expect(h.writes).toEqual([]);
+});
+
+test("Intake hides unconfirmed targets and allows only resuming the original acceptance", {tag:"@smoke"}, async ({page})=>{
+  const h=await deliveryHarness(page,{live:true});
+  const row=sampleIntakeRequest({kind:"prototype",source_id:"pilot",can_withdraw:false});
+  let current=row;
+  const commands=[];
+  await page.route("**/api/delivery/intake/requests**",async route=>{
+    const req=route.request();
+    if(req.method()==="POST"){
+      commands.push(req.postDataJSON());
+      current={...row,status:"applying",reviewer:"operator:review",decided_at:new Date().toISOString(),can_resume:true};
+      if(commands.length===1)return route.fulfill({status:503,json:{error:"Unconfirmed"}});
+      current={...current,can_resume:false,status:"accepted",receipt_ref:"test:receipt",target_ref:"openproject://work_packages/901"};
+      return route.fulfill({json:current});
+    }
+    const q=new URL(req.url()).searchParams;
+    const view=q.get("view"), counts={[current.status]:1};
+    if(view==="counts")return route.fulfill({json:{view,counts}});
+    const rows=current.status==="accepted"?[]:[current];
+    return route.fulfill({json:{view,q:"",limit:25,offset:0,total:rows.length,counts,rows}});
+  });
+  await h.section("intake");
+  const table=h.workspace.getByRole("table",{name:"Delivery requests",exact:true});
+  await table.getByText("Review",{exact:true}).click();
+  await page.getByText("Accept for Work Design",{exact:true}).click();
+  await expect(page.getByText("Open Work Design",{exact:true})).toHaveCount(0);
+  await page.getByRole("button",{name:"Reload Intake"}).click();
+  await table.getByText("Check",{exact:true}).click();
+  const dialog=page.getByRole("dialog",{name:"Finish acceptance"});
+  await expect(dialog.getByText("Decline",{exact:true})).toHaveCount(0);
+  await dialog.getByText("Resume acceptance",{exact:true}).click();
+  const done=page.getByRole("dialog",{name:"Accepted",exact:true});
+  await expect(done).toContainText("Epic #901");
+  await expect(done.getByText("Open Work Design",{exact:true})).toBeEnabled();
+  expect(commands).toEqual([1,2].map(()=>({id:row.id,action:"accept"})));
+  expect(h.writes).toEqual([]);
 });

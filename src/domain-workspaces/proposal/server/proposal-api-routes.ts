@@ -333,7 +333,7 @@ export async function applyProposalDeliveryHandoffRoute(
     const result = await applyProposalDeliveryHandoff(body);
     return NextResponse.json(result, {
       headers: noStoreHeaders,
-      status: result.replayed ? 200 : 201,
+      status: 202,
     });
   } catch (error) {
     return proposalErrorResponse(error);
@@ -420,6 +420,7 @@ function assertHandoffApplicationRequest(
     !isRecord(value) ||
     value.proposalId !== proposalId ||
     !isRecord(value.source) ||
+    (value.previous!==undefined && (typeof value.previous!=="string"||!/^[a-f0-9-]{36}$/.test(value.previous))) ||
     typeof value.source.handoffPacketRef !== "string" ||
     typeof value.source.recordRef !== "string" ||
     typeof value.source.recordVersion !== "string" ||

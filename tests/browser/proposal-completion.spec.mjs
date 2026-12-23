@@ -1,8 +1,9 @@
+import {sampleIntakeRequest} from "../support/intake-request.mjs";
+import { checkIntakeEntry, watchIntakeEntry } from "../support/intake-entry.mjs";
 import { test, expect } from "@playwright/test";
 import { proposalCompletionRecord, proposalCompletionRoute } from "../support/proposal-completion-fixture.mjs";
 
 const base = process.env.CONSOLE_TEST_BASE_URL ?? "http://127.0.0.1:4317";
-test.use({ viewport: { width: 1700, height: 1000 } });
 test.setTimeout(90000);
 
 async function checkHubHistory(page) {
@@ -116,7 +117,7 @@ for (const target of ["delivery", "prototype"]) test(`completed ${target} handof
   expect(writes).toEqual([]);
 });
 
-test("confirmed Delivery handoff keeps the reviewed summary open", async ({page}) => {
+async function applyDeliveryHandoff(page) {
   const record = proposalCompletionRecord({
     status: "accepted", record_version: "version-18", route: proposalCompletionRoute(),
     handoff: { state: "ready", packet_ref: "proposal-handoff:idea-851:version-17", target_receipt_ref: null, target_record_ref: null },
@@ -128,6 +129,8 @@ test("confirmed Delivery handoff keeps the reviewed summary open", async ({page}
     summary: "Review the pilot results before extending the work.", occurred_at: "2026-06-21T06:00:00Z",
   };
   record.history.events = [prepared];
+  let pending=null;
+  await page.route("**/api/delivery/intake/requests?**",route=>route.fulfill({json:{source:"proposal:idea-851",request:pending}}));
   const writes = await openProposal(page, record);
   await page.locator('[data-proposal-hub-primary-action="true"]').click();
   const handoff = page.getByRole("dialog", { name: "Proposal Handoff", exact: true });
@@ -139,30 +142,29 @@ test("confirmed Delivery handoff keeps the reviewed summary open", async ({page}
       recordRef: "openproject://work_packages/851", recordVersion: "version-18", status: "accepted",
     }});
     applications++;
-    const event = { ...prepared, event_id: "proposal-event:851:applied", event_type: "handoff-applied",
-      record_version: "version-19", command_id: "command:apply", receipt_refs: ["receipt:target"],
-      summary: "Applied the prepared Proposal handoff to Delivery.", occurred_at: "2026-06-21T07:00:00Z" };
-    const targetRef = "openproject://work_packages/901";
-    record.projection = { ...record.projection, record_version: "version-19", handoff: { ...record.projection.handoff,
-      state: "applied", target_receipt_ref: "receipt:target", target_record_ref: targetRef } };
-    record.history = { ...record.history, record_version: "version-19", events: [prepared, event] };
-    await route.fulfill({ status: 201, json: {
-      schema_version: 1, application_id: "application:fixture", replayed: false, event,
-      projection: record.projection, history: record.history,
-      receipt: { owner: "operator-orchestration-service", receipt_ref: "receipt:target", recorded_at: event.occurred_at,
-        source_record_ref: record.projection.record_ref, source_record_version: "version-19", target_record_ref: targetRef,
-        target_record_system: "openproject" },
-    } });
+    pending = sampleIntakeRequest({source_version:"version-18", title:record.projection.title});
+    await route.fulfill({status:202,json:pending});
   });
-  await handoff.getByRole("button", { name: "Hand off to Delivery", exact: true }).click();
-  const result = page.getByRole("dialog", { name: "Handed off to Delivery", exact: true });
-  await expect(result).toContainText("Epic #901");
+  await handoff.getByRole("button", { name: "Send to Delivery Intake", exact: true }).click();
+  const result = page.getByRole("dialog", { name: "Sent to Delivery Intake", exact: true });
+  const receipt = result.getByRole("region", { name: "Delivery request" });
+  await expect(receipt).toHaveAttribute("data-treatment", "rail");
+  await expect(receipt).toContainText(record.projection.title);
+  await expect(receipt).toContainText("Awaiting review");
+  await expect(receipt).toContainText("Work Design starts only after acceptance.");
+  await expect(result.getByRole("button", { name: "Back to handoff" })).toBeEnabled();
+  await expect(result).not.toContainText("Epic #");
+  return {result,handoff,prepared,writes,applicationCount:()=>applications};
+}
+
+test("Proposal sends one request and shows pending instead of an Epic", async ({page}) => {
+  const {result,handoff,prepared,writes,applicationCount}=await applyDeliveryHandoff(page);
   await page.keyboard.press("Escape");
   await expect(result).toBeHidden();
-  await expect(handoff.getByRole("table", { name: "Handoff summary facts" })).toContainText("Epic #901");
-  await expect(handoff.getByRole("article", { name: "Handoff notes", exact: true })).toHaveText(prepared.summary);
-  await expect(handoff.getByRole("button", { name: "Hand off to Delivery", exact: true })).toHaveCount(0);
-  expect(applications).toBe(1);
+  await expect(handoff).toContainText("Awaiting review in Delivery");
+  await expect(handoff.getByRole("article",{name:"Handoff notes",exact:true})).toHaveText(prepared.summary);
+  await expect(handoff.getByRole("button",{name:"Send to Delivery Intake",exact:true})).toHaveCount(0);
+  expect(applicationCount()).toBe(1);
   expect(writes).toEqual([]);
 });
 
@@ -413,4 +415,17 @@ test("Proposal title shows a small count and both capture fields stop typing and
   await expect(save).toBeEnabled();
   await description.fill("   ");
   await expect(save).toBeDisabled();
+});
+
+test("Intake links from a confirmed Proposal to the correct Epic without applying twice", {tag:"@smoke"}, async ({page}) => {
+  await page.route("**/api/console/capabilities", route => route.fulfill({json:{
+    artifactType:"console-runtime-capability-projection",schemaVersion:1,mode:"live",capabilities:[],
+  }}));
+  const reads = await watchIntakeEntry(page);
+  const record = proposalCompletionRecord({status:"accepted",record_version:"version-19",route:proposalCompletionRoute(),handoff:{state:"applied",packet_ref:"proposal-handoff:idea-851:version-17",target_receipt_ref:"receipt:example",target_record_ref:"openproject://work_packages/901"}});
+  const writes=await openProposal(page,record);
+  await page.getByRole("dialog",{name:"Proposal Hub",exact:true}).getByRole("button",{name:/Handoff.*Archive/}).click();
+  await page.getByRole("button",{name:"Intake History",exact:true}).click();
+  await checkIntakeEntry(page,reads,"delivery-901");
+  expect(writes).toEqual([]);
 });

@@ -1,3 +1,4 @@
+import {verifyIntakeRequest,type IntakeRequest} from "../../operation-contracts/delivery-request.ts";
 import { proposalDescriptionLimit, proposalDescriptionValid, proposalTitleLimit, proposalTitleValid } from "../work-model/proposal-text-limits.ts";
 import { readTargetResult } from "../live-runtime/proposal-target-read.ts";
 import {
@@ -19,7 +20,6 @@ import {
 
 import {
   assertProposalOosCommandResult,
-  assertProposalOosHandoffApplicationResult,
   assertProposalOosHistory,
   assertProposalOosProjection,
   assertProposalTargetApplicationResult,
@@ -31,7 +31,6 @@ import type {
   ProposalLiveHandoffApplicationRequest,
   ProposalLiveRecord,
   ProposalOosCommandResult,
-  ProposalOosHandoffApplicationResult,
   ProposalOosProjection,
   ProposalOosRoute,
   ProposalLiveTargetApplicationRequest,
@@ -288,13 +287,14 @@ export async function applyProposalDeliveryHandoff(
     env = process.env,
     fetchImpl = fetch,
   }: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch } = {},
-): Promise<ProposalOosHandoffApplicationResult> {
+): Promise<IntakeRequest> {
   const config = resolveProposalOosConfig(env);
   const result = await proposalOosRequest(
     config,
-    `/v1/proposals/${encodeURIComponent(request.proposalId)}/handoff/apply`,
+    "/v1/delivery-intake/requests",
     {
-      body: JSON.stringify({
+      headers:request.previous?{"x-intake-previous":request.previous}:undefined,
+      body: JSON.stringify({kind:"proposal",application:{
         application_id: proposalDeliveryApplicationId(request.proposalId),
         authority: {
           mutation_adapter: "operator-orchestration-service",
@@ -310,12 +310,12 @@ export async function applyProposalDeliveryHandoff(
           record_version: request.source.recordVersion,
           status: request.source.status,
         },
-      }),
+      }}),
       method: "POST",
     },
     fetchImpl,
   );
-  return assertProposalOosHandoffApplicationResult(result);
+  return verifyIntakeRequest(result,"proposal:"+request.proposalId,request.source.recordVersion);
 }
 
 export async function startProposalTargetApplication(

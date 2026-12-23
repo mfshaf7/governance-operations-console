@@ -117,9 +117,9 @@ lifecycle-transition, or OOS receipts. When OOS or the owning backend returns a
 durable receipt or refreshed projection, the backend projection wins. The
 local receipt or packet must then be removed, ignored, or reconciled against
 the returned projection version. Live OOS Handoff prepares a canonical target
-packet. For a Delivery route, the same operator action then calls the OOS
-Delivery application boundary with a stable application identity and the
-refreshed source version. The Console does not claim application until OOS
+packet. For Delivery, send a request bound to that packet and source version.
+The request waits in Delivery Intake for explicit acceptance. The sender
+can withdraw while pending or review a decline and send again. The Console does not claim application until OOS
 returns a target record and durable receipt. Prototype uses the separate reviewed
 target-application path and requires its owner receipt. Neither target's
 application marks the Proposal implemented.
@@ -280,8 +280,8 @@ Proposal active workflow steps:
 3. Handoff
    - reviews already selected route and repository gate
    - records a version-bound prepared-handoff result through OOS in live mode
-   - applies a prepared Delivery handoff through the separate OOS application
-     route using one stable application identity
+   - sends a prepared Delivery handoff to Intake for an explicit decision
+     and keeps the stable application identity for recovery
    - records a clearly local receipt in disconnected preview
    - does not choose a new route or create/mutate a repository
    - opens the exact Repository request where a new repository is required.

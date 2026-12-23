@@ -52,3 +52,27 @@ for(const width of [1280,1700])test(`history uses readable sections, explicit ch
 test('explicit reason records evidence automatically; uncertain action reads and retries the same command, then shows canonical success',async({page})=>{
  const {history,writes,errors}=await open(page);await history.getByRole('button',{name:'Review action',exact:true}).click();await page.getByRole('option',{name:'Approve request',exact:true}).click();const submit=history.getByRole('button',{name:'Record reviewed action',exact:true});await history.getByRole('textbox',{name:'Review reason',exact:true}).fill('Reviewed the actual request.');await expect(history.getByRole('textbox',{name:'Decision evidence reference',exact:true})).toHaveCount(0);await expect(submit).toBeEnabled();await submit.click();await expect(history.getByText('Action result needs checking',{exact:true})).toBeVisible();await expect(history.getByRole('button',{name:'Review action',exact:true})).toBeDisabled();await history.getByRole('button',{name:'Check original action',exact:true}).click();await expect(history.getByRole('button',{name:'Retry original reviewed action',exact:true})).toBeEnabled();await history.getByRole('button',{name:'Retry original reviewed action',exact:true}).click();await expect(history.getByText('Review recorded',{exact:true})).toBeVisible();await history.getByRole('button',{name:'View request history',exact:true}).click();await expect(page.getByRole('dialog',{name:'Request history',exact:true}).getByText('Original recorded approval.',{exact:true})).toBeVisible();await page.getByRole('dialog',{name:'Request history',exact:true}).getByRole('button',{name:'Back to request',exact:true}).click();await expect(history.getByRole('button',{name:'Review action',exact:true})).toHaveCount(0);await expect(history.getByRole('button',{name:'Verify implementation',exact:true})).toHaveCount(0);expect(writes.length).toBe(2);expect(writes[0]).toEqual(writes[1]);expect(errors).toEqual([]);
 });
+
+test("review draft survives Escape and an interrupted decision is never offered for discard", async ({ page }) => {
+  const { history, writes } = await open(page);
+  await history.getByRole("button", { name: "Review action", exact: true }).click();
+  await page.getByRole("option", { name: "Approve request", exact: true }).click();
+  const reason = history.getByRole("textbox", { name: "Review reason", exact: true });
+  await reason.fill("Reviewed the actual request.");
+  await page.keyboard.press("Escape");
+  const guard = page.getByRole("alertdialog", { name: "Discard this review draft?" });
+  await expect(guard.getByRole("button", { name: "Keep editing" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(guard).toBeHidden();
+  await expect(reason).toHaveValue("Reviewed the actual request.");
+  expect(writes).toEqual([]);
+  await history.getByRole("button", { name: "Record reviewed action", exact: true }).click();
+  await expect(history.getByText("Action result needs checking", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  const leave = page.getByRole("alertdialog", { name: "Leave this review?" });
+  await expect(leave.getByRole("button", { name: "Stay here" })).toBeFocused();
+  await expect(leave.getByText(/discard/i)).toHaveCount(0);
+  await leave.getByRole("button", { name: "Leave review", exact: true }).click();
+  await expect(history).toBeHidden();
+  expect(writes).toHaveLength(1);
+});

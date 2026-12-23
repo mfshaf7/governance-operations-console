@@ -17,7 +17,7 @@ export function AgentNewConversationDialog({
       <TerasDialog
         title="Start a new conversation?"
         kicker="Unsent message"
-        description="Starting a new conversation discards the message you are still writing."
+        description="Your unsent message will be discarded."
         open={confirmationOpen}
         onClose={cancel}
         role="alertdialog"

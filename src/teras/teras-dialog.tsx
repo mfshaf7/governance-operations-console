@@ -23,6 +23,7 @@ export function TerasDialog({
   height,
   kicker,
   onClose,
+  onEscape,
   open,
   role = "dialog",
   title,
@@ -40,6 +41,7 @@ export function TerasDialog({
   height: "content" | "fill";
   kicker: string;
   onClose?: () => void;
+  onEscape?: () => void;
   open: boolean;
   role?: "alertdialog" | "dialog";
   title: ReactNode;
@@ -54,7 +56,7 @@ export function TerasDialog({
       ariaLabelledBy={titleId}
       className={styles.terasDialogNativeSurface}
       closeDisabled={closeDisabled}
-      onRequestClose={onClose}
+      onRequestClose={onEscape ?? onClose}
       open={open}
       role={role}
     >
@@ -103,6 +105,7 @@ export function TerasDraftCloseGuardDialog({
   keepEditingLabel = "Keep Editing",
   kicker,
   leaveLabel = "Leave",
+  destructive = true,
   onKeepEditing,
   onLeave,
   open,
@@ -112,6 +115,7 @@ export function TerasDraftCloseGuardDialog({
   keepEditingLabel?: ReactNode;
   kicker: string;
   leaveLabel?: ReactNode;
+  destructive?: boolean;
   onKeepEditing: () => void;
   onLeave: () => void;
   open: boolean;
@@ -121,10 +125,10 @@ export function TerasDraftCloseGuardDialog({
     <TerasDialog
       actions={
         <>
-          <TerasActionButton autoFocus onClick={onKeepEditing} emphasis="secondary">
+          <TerasActionButton autoFocus onClick={onKeepEditing} emphasis={destructive ? "secondary" : "primary"}>
             {keepEditingLabel}
           </TerasActionButton>
-          <TerasActionButton onClick={onLeave} tone="danger" emphasis="primary">
+          <TerasActionButton onClick={onLeave} tone={destructive ? "danger" : "accent"} emphasis={destructive ? "primary" : "secondary"}>
             {leaveLabel}
           </TerasActionButton>
         </>
@@ -134,6 +138,7 @@ export function TerasDraftCloseGuardDialog({
       height="content"
       kicker={kicker}
       open={open}
+      onEscape={onKeepEditing}
       role="alertdialog"
       title={title}
       width="compact"

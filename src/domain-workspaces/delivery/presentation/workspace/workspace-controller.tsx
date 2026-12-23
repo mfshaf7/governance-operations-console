@@ -47,16 +47,26 @@ import type {
 export function DeliveryWorkspaceController({
   contract,
   entryIntent,
+  onOpenProposal,
   onClose,
 }: {
   contract: OperationWorkbenchDomainContract;
   entryIntent: ConsoleSurfaceEntryIntent | null;
+  onOpenProposal?: (proposalId:string) => void;
   onClose: () => void;
 }) {
   const consoleRuntime = useConsoleRuntimeCapabilities();
   const entrySurface = entryIntent ? deliverySurfaceIdFromRequiredMove(entryIntent.requiredMoveRef) : null;
   const [activeWorkspaceSurfaceId, setActiveWorkspaceSurfaceId] =
     useWorkspaceViewState<DeliveryWorkspaceSurfaceId>("delivery:activeWorkspaceSurfaceId", entrySurface ?? "home");
+  // An explicit destination takes precedence over the last tab on entry.
+  // Do not start the saved tab's reads while the new selection is applied.
+  const entryKey = entryIntent ? JSON.stringify([entryIntent.requiredMoveRef, entryIntent.subjectRef]) : null;
+  const [lastEntryKey, setLastEntryKey] = useState<string | null>(null);
+  if (entryKey !== lastEntryKey) {
+    setLastEntryKey(entryKey);
+    if (entrySurface && entrySurface !== activeWorkspaceSurfaceId) setActiveWorkspaceSurfaceId(entrySurface);
+  }
   const liveEnabled = consoleRuntime.status === "current" && consoleRuntime.projection?.mode === "live";
   const independent = ["catalog", "pi-planning", "intake", "execution-board"].includes(activeWorkspaceSurfaceId);
   const live = useDeliveryWorkspaceLiveRuntime(liveEnabled, !independent);
@@ -90,6 +100,7 @@ export function DeliveryWorkspaceController({
 
   return (
     <AvailableDeliveryWorkspaceController
+      onOpenProposal={onOpenProposal}
       activeWorkspaceSurfaceId={activeWorkspaceSurfaceId}
       setActiveWorkspaceSurfaceId={setActiveWorkspaceSurfaceId}
       baseModel={baseModel}
@@ -118,6 +129,7 @@ function AvailableDeliveryWorkspaceController({
   baseModel,
   contract,
   entryIntent,
+  onOpenProposal,
   onClose,
 }: {
   activeWorkspaceSurfaceId: DeliveryWorkspaceSurfaceId;
@@ -131,6 +143,7 @@ function AvailableDeliveryWorkspaceController({
   baseModel: DeliveryReadModel;
   contract: OperationWorkbenchDomainContract;
   entryIntent: ConsoleSurfaceEntryIntent | null;
+  onOpenProposal?: (proposalId:string) => void;
   onClose: () => void;
 }) {
   const localProjection = useSyncExternalStore(
@@ -231,6 +244,7 @@ function AvailableDeliveryWorkspaceController({
 
   return (
     <DeliveryWorkspaceModal
+      onOpenProposal={onOpenProposal}
       activeSurfaceId={activeWorkspaceSurfaceId}
       currentInventoryAvailable={currentInventoryAvailable}
       operatingReadPending={operatingReadPending}

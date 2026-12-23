@@ -267,7 +267,8 @@ test('Model event inspection keeps recovery and sign-in bound to the latest stat
   await button('Inspect event 1, Request accepted').click();
   const details = history.getByRole('region',{name:'Event details'});
   await expect(details).toContainText('Queued');
-  await expect(button('Cancel operation')).toBeEnabled();
+  await expect(button('Cancel sign-in')).toBeEnabled();
+  await expect(button('Cancel operation')).toHaveCount(0);
   await expect(button('Open account sign-in')).toBeEnabled();
   const update = (state, next_action, type) => {
     row.state = state;
@@ -283,18 +284,22 @@ test('Model event inspection keeps recovery and sign-in bound to the latest stat
     await page.screenshot({path:test.info().outputPath('operation-wait.png')});
     const waiting=button('Checking…');
     await expect(waiting).toBeDisabled();
-    await expect(button('Cancel operation')).toBeDisabled();
+    await expect(button('Cancel sign-in')).toBeDisabled();
     await expect(button('Open account sign-in')).toBeDisabled();
     await page.clock.fastForward(4500);
     expect(requestReads).toHaveLength(2);
   } finally {release();}
   await expect(button('Reconcile original operation')).toBeEnabled();
   await expect(button('Open account sign-in')).toHaveCount(0);
+  await expect(button('Cancel sign-in')).toHaveCount(0);
+  await expect(button('Cancel operation')).toHaveCount(0);
   await expect(history).not.toContainText('SAMPLE-CODE');
   await expect(details).toContainText('Queued');
   update('retryable','retry-or-cancel','owner-progress-stopped');
   await button('Check original request').click();
   await expect(button('Retry original request')).toBeEnabled();
+  await expect(button('Cancel operation')).toBeEnabled();
+  await expect(button('Cancel sign-in')).toHaveCount(0);
   await expect(button('Reconcile original operation')).toHaveCount(0);
   await expect(details).toContainText('Queued');
   update('cancelled','complete','cancelled-before-owner-dispatch');

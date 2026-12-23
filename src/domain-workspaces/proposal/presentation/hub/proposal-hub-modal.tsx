@@ -1,8 +1,11 @@
 "use client";
 
+import {useIntakeStatus} from "../../../operation-integrations/use-intake-status.ts";
+import { IntakeSubmissionDialog } from "../../../operation-integrations/intake-submission-dialog.tsx";
+import { requestMessage, type IntakeRequest } from "../../../operation-contracts/delivery-request.ts";
 import type { TargetCheck } from "../../live-runtime/use-proposal-target-read.ts";
 import { TerasReadFailure } from "@/teras";
-import { TerasModalShell, TerasLoadingState, TerasContentTray, TerasActionButton, TerasDialog, TerasReadoutField } from "@/teras";
+import { TerasModalShell, TerasLoadingState, TerasContentTray, TerasActionButton, TerasDialog, TerasDialogMetadata, TerasReadoutField } from "@/teras";
 
 import type {
   ProposalDecisionDraft,
@@ -65,8 +68,8 @@ export function ProposalHubModal({
     routeSelectionDraft: ProposalRouteSelectionDraft | null;
   }) => Promise<void>;
   onApplyHandoffDraft: (
-    draft: ProposalHandoffDraft,
-  ) => Promise<{ complete: boolean }>;
+    draft: ProposalHandoffDraft, previous?:string,
+  ) => Promise<{ complete: boolean; intakeRequest?: IntakeRequest }>;
   onCancelTargetApplication: () => Promise<void>;
   onApplyTriageDraft: (draft: ProposalTriageDraft) => Promise<void>;
   onChangeDecisionDraft: (draft: ProposalDecisionDraft) => void;
@@ -102,6 +105,8 @@ export function ProposalHubModal({
     triageDraft,
   });
 
+  const intake=useIntakeStatus(!previewMode&&proposal&&routeSelectionDraft?.routeTarget==="Delivery"&&
+    !confirmedHandoff&&!handoffDraft?.appliedAt&&preparedHandoff?"proposal:"+proposal.id:null, controller?.operation.intakeRequest ?? controller?.operation.result);
   if (!proposal || !controller) {
     return sourceLoading || sourceError ? (
       <TerasModalShell surfaceId="proposal-workflow-source" title="Proposal Hub" kicker="Selected Proposal"
@@ -125,19 +130,25 @@ export function ProposalHubModal({
     footerMove,
     handoffReadOnly,
     handoffStepAvailable,
-    hubProjection,
+    hubProjection:baseHub,
     progressSteps,
     requestClose,
     requestWorkflowStep,
     returnToRegister,
     returnToHub,
     runFooterMove,
-    runCurrentMove,
+    runCurrentMove:runDefaultMove,
     shellDescription,
     shellTitle,
     triageReadOnly,
   } = controller;
+  const hubProjection={...baseHub};
+  if (intake.row) {
+    hubProjection.currentMove = {...hubProjection.currentMove, buttonLabel:"Review handoff",target:"handoff",
+      title:intake.previous?"Previous handoff closed":"Delivery Intake",description:requestMessage(intake.row),tone:"info"};
+  }
   const { currentMove } = hubProjection;
+  const runCurrentMove=intake.row?()=>requestWorkflowStep("handoff"):runDefaultMove;
   const handoffOutcome = controller.operation.handoffResult ? confirmedHandoff : null;
   const workItem = handoffOutcome?.target === "delivery"
     ? /^openproject:\/\/work_packages\/([1-9][0-9]*)$/.exec(handoffOutcome.recordRef)?.[1] : null;
@@ -148,21 +159,28 @@ export function ProposalHubModal({
   const recoveryTitle = failure?.outcome === "source-changed" ? "Proposal changed" :
     failure?.outcome === "unconfirmed" ? "Check the original update" :
     operation.retry ? "Original update awaiting confirmation" : "Update rejected";
-  const feedback = (
+  const returnLabel = activeWorkflowStep === "disposition" ? "Open disposition"
+    : activeWorkflowStep === "history" ? "Open history"
+    : activeWorkflowStep === "handoff" ? "View handoff"
+    : activeWorkflowStep === "triage" ? "Back to triage" : "Back to hub";
+  const feedback = operation.intakeRequest && !operation.dismissed ? (
+    <IntakeSubmissionDialog request={operation.intakeRequest} onClose={controller.dismissOperation} />
+  ) : (
     <TerasDialog
       open={!operation.dismissed && Boolean(operation.pending || operation.error || operation.result)}
       busy={operation.pending}
       busyLabel={operation.label}
       closeDisabled={operation.pending}
       height="content"
-      width="standard"
+      width={operation.error || handoffOutcome ? "standard" : "compact"}
       contentOverflow="auto"
-      kicker="Proposal update"
+      kicker="Proposals"
       title={operation.pending ? "Updating proposal" : operation.error ? recoveryTitle :
         handoffOutcome?.target === "delivery" ? "Handed off to Delivery" :
-        handoffOutcome?.target === "prototype" ? "Handed off to Prototype Studio" : "Update recorded"}
-      description={operation.pending ? "Please wait while the owner checks the request." :
-        operation.error ?? (workItem ? `Delivery recorded Intake and created Epic #${workItem}. Continue in Work Design.` :
+        handoffOutcome?.target === "prototype" ? "Handed off to Prototype Studio" : operation.outcomeTitle}
+      description={operation.pending ? undefined :
+        failure?.outcome === "source-changed" ? "This proposal changed while you were working. Check the latest version before saving." :
+        operation.error ?? (workItem ? `Delivery recorded the handoff to Epic #${workItem}. Continue in Work Design.` :
           handoffOutcome ? "Prototype Studio confirmed the new entry." : operation.result)}
       onClose={operation.pending ? undefined : controller.dismissOperation}
       actions={operation.pending ? undefined : <>
@@ -176,10 +194,12 @@ export function ProposalHubModal({
             operation.retry ? <TerasActionButton onClick={operation.retry}>Retry original update</TerasActionButton> :
             failure?.outcome === "source-changed" ?
               <TerasActionButton onClick={() => { onRetrySource?.(); onInspectProposal(proposal); }}>Review current proposal</TerasActionButton> :
-              <TerasActionButton onClick={controller.dismissOperation}>{operation.error ? "Back to draft" : "Continue"}</TerasActionButton>}
+              <TerasActionButton onClick={controller.dismissOperation}>{operation.error ? "Back to draft" : returnLabel}</TerasActionButton>}
         </>}
       </>}
     >
+      {operation.result && !operation.error && !operation.pending ?
+        <TerasDialogMetadata ariaLabel="Updated proposal" items={[{label: "Proposal", value: proposal.title}]} /> : null}
       {failure?.outcome === "source-changed" && operation.originalInput ?
         <TerasReadoutField label="Your original input" value={operation.originalInput} scrollHeight="medium" surface="field" format="literal" /> : null}
     </TerasDialog>
@@ -238,7 +258,8 @@ export function ProposalHubModal({
             confirmedHandoff={confirmedHandoff}
             decisionDraft={activeDecisionDraft}
             draft={activeHandoffDraft}
-            onApplyDraft={applyHandoffDraft}
+            intake={intake}
+            onApplyDraft={()=>void applyHandoffDraft(intake.previous)}
             onChangeDraft={onChangeHandoffDraft}
             onOpenDetails={() => onInspectProposal(proposal)}
             onOpenRepositorySurface={onOpenRepositorySurface}
@@ -251,7 +272,7 @@ export function ProposalHubModal({
             workflowReady={handoffStepAvailable}
             repositoryGateResolution={repositoryGateResolution}
             routeSelectionDraft={activeRouteSelectionDraft}
-            onCancelTargetApplication={()=>void controller.runOperation("Cancelling target request…",onCancelTargetApplication,"Cancellation result refreshed. Review the target status.")}
+            onCancelTargetApplication={()=>void controller.runOperation("Checking cancellation…", "Handoff status updated", onCancelTargetApplication, "Review the handoff to see whether cancellation took effect.")}
             targetApplication={targetApplication}
             targetCheck={targetCheck}
             targetApplicationError={targetApplicationError}
